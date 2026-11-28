@@ -258,7 +258,7 @@ func _clear_autoload_runtime_references() -> void:
         if actors is Dictionary:
             for actor in actors.values():
                 if is_instance_valid(actor) and actor is Node:
-                    var actor_parent := actor.get_parent()
+                    var actor_parent: Node = actor.get_parent()
                     if is_instance_valid(actor_parent):
                         actor_parent.remove_child(actor)
                     actor.free()
