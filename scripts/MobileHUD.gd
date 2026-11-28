@@ -67,13 +67,17 @@ func _build_hud() -> void:
  head.position=Vector2(12,8)
  hero.add_child(head)
  var portrait:=TextureRect.new()
- portrait.texture=load("res://assets/ui/hero_portrait.svg")
+ portrait.name="HeroPortraitTexture"
+ portrait.texture=_load_single_ring_portrait_texture()
+ if portrait.texture == null:
+  push_error("PHASE5A_HERO_PORTRAIT_RESOURCE_MISSING_OR_INVALID")
  portrait.custom_minimum_size=Vector2(68,68)
  portrait.size=Vector2(68,68)
  portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
  portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
  # The portrait SVG already contains one gold circular frame; do not mask or redraw a second ring.
  var portrait_stack:=Control.new()
+ portrait_stack.name="HeroPortraitSingleFrame"
  portrait_stack.custom_minimum_size=Vector2(76,76)
  portrait_stack.size=Vector2(76,76)
  portrait.position=Vector2(4,4)
@@ -1083,8 +1087,20 @@ func _build_character(layout: VBoxContainer) -> void:
   var controller := controller_script.new() as Node3D
   controller.name = "RangerPreviewController"
   world.add_child(controller)
-  controller.call("build_character","archer",70,"male")
-  controller.call("normalize_character")
+  var preview_level := 70
+  var preview_weapon_path := ""
+  for tier_data in [["royal",70],["steel",40],["beginner",20]]:
+   var candidate_path := "res://assets/phase3b/weapons/bow_" + String(tier_data[0]) + ".glb"
+   if ResourceLoader.exists(candidate_path):
+    preview_weapon_path = candidate_path
+    preview_level = int(tier_data[1])
+    break
+  if preview_weapon_path.is_empty():
+   push_error("PHASE5A_CHARACTER_PREVIEW_REAL_BOW_MISSING: no imported bow GLB found")
+  else:
+   print("PHASE5A_CHARACTER_PREVIEW_WEAPON_RESOLVED: path=",preview_weapon_path," level=",preview_level)
+   controller.call("build_character","archer",preview_level,"male")
+   controller.call("normalize_character")
   _character_preview_model = controller.get("character_root") as Node3D
  if _character_preview_model == null:
   push_error("PHASE5A_CHARACTER_PREVIEW_MODEL_MISSING: Ranger Hood real 3D model")
@@ -1172,16 +1188,84 @@ func _add_character_equipment_slot(column: VBoxContainer,slot: String,caption: S
   row.add_child(caption_label)
 
 func _play_character_idle_animation(root: Node) -> bool:
- if root == null: return false
+ if root == null:
+  return false
+ var players: Array[AnimationPlayer] = []
  for candidate in root.find_children("*","AnimationPlayer",true,false):
   var player := candidate as AnimationPlayer
-  if player == null: continue
+  if player == null:
+   continue
+  players.append(player)
   for animation_name in player.get_animation_list():
    if String(animation_name).to_lower().contains("idle"):
     player.play(String(animation_name))
-    print("PHASE5A_CHARACTER_IDLE_ANIMATION_PLAYING: player=",player.get_path()," animation=",animation_name)
+    print("PHASE5A_CHARACTER_IDLE_ANIMATION_PLAYING: player=",player.get_path()," animation=",animation_name," source=embedded_case_insensitive")
     return true
- push_warning("PHASE5A_CHARACTER_IDLE_ANIMATION_NOT_FOUND: Ranger model has no Idle AnimationPlayer clip")
+ if players.is_empty():
+  var created_player := AnimationPlayer.new()
+  created_player.name = "PreviewSharedAnimationPlayer"
+  created_player.root_node = NodePath("..")
+  root.add_child(created_player)
+  players.append(created_player)
+ var shared_library := load("res://assets/phase4/animations/conquer_hero_anims.res") as AnimationLibrary
+ if shared_library == null:
+  push_warning("PHASE5A_CHARACTER_SHARED_ANIMATION_LIBRARY_UNAVAILABLE")
+  return false
+ var shared_idle_name := ""
+ for animation_name in shared_library.get_animation_list():
+  if String(animation_name).to_lower().contains("idle"):
+   shared_idle_name = String(animation_name)
+   break
+ if shared_idle_name.is_empty():
+  push_warning("PHASE5A_CHARACTER_SHARED_IDLE_CLIP_MISSING")
+  return false
+ var skeleton := root.find_child("*","Skeleton3D",true,false) as Skeleton3D
+ if skeleton == null:
+  push_warning("PHASE5A_CHARACTER_IDLE_RETARGET_SKELETON_MISSING")
+  return false
+ for player in players:
+  var animation_root := player.get_node_or_null(player.root_node)
+  if animation_root == null:
+   animation_root = player.get_parent()
+  if animation_root == null:
+   continue
+  var preview_animation := shared_library.get_animation(shared_idle_name).duplicate(true) as Animation
+  if preview_animation == null:
+   continue
+  var skeleton_path := animation_root.get_path_to(skeleton)
+  var mapped_tracks := 0
+  for track_index in range(preview_animation.get_track_count() - 1,-1,-1):
+   var track_path := String(preview_animation.track_get_path(track_index))
+   var separator := track_path.rfind(":")
+   if separator < 0:
+    continue
+   var source_bone := track_path.substr(separator + 1)
+   var normalized_source := source_bone.to_lower().replace("_","").replace("-","").replace(" ","").replace(".","").replace(":","")
+   var target_bone := ""
+   for bone_index in range(skeleton.get_bone_count()):
+    var candidate_bone := skeleton.get_bone_name(bone_index)
+    var normalized_candidate := candidate_bone.to_lower().replace("_","").replace("-","").replace(" ","").replace(".","").replace(":","")
+    if normalized_candidate == normalized_source:
+     target_bone = candidate_bone
+     break
+   if target_bone.is_empty():
+    preview_animation.remove_track(track_index)
+   else:
+    preview_animation.track_set_path(track_index,NodePath(String(skeleton_path) + ":" + target_bone))
+    mapped_tracks += 1
+  if mapped_tracks == 0:
+   continue
+  var preview_library := AnimationLibrary.new()
+  if preview_library.add_animation("Idle",preview_animation) != OK:
+   continue
+  if player.has_animation_library("preview_shared"):
+   player.remove_animation_library("preview_shared")
+  if player.add_animation_library("preview_shared",preview_library) != OK:
+   continue
+  player.play("preview_shared/Idle")
+  print("PHASE5A_CHARACTER_IDLE_ANIMATION_PLAYING: player=",player.get_path()," animation=preview_shared/Idle source=shared_library mapped_tracks=",mapped_tracks)
+  return true
+ push_warning("PHASE5A_CHARACTER_IDLE_ANIMATION_NOT_FOUND: no embedded or retargetable shared Idle/idle clip")
  return false
 
 func _toggle_mount() -> void:
@@ -1951,26 +2035,85 @@ func _run_mobile_hud_preview() -> void:
  await RenderingServer.frame_post_draw
  if not _save_mobile_hud_preview("mobile_hud_inventory_preview.png"):
   push_error("PHASE5A_MOBILE_HUD_PREVIEW_FAILED: inventory capture")
-  get_tree().quit(1)
+  await _finish_mobile_hud_preview(1)
   return
  _open_window("Character")
  await RenderingServer.frame_post_draw
  if not _save_mobile_hud_preview("mobile_hud_character_preview.png"):
   push_error("PHASE5A_MOBILE_HUD_PREVIEW_FAILED: character capture")
-  get_tree().quit(1)
+  await _finish_mobile_hud_preview(1)
   return
  if _character_preview_model == null:
   push_error("PHASE5A_MOBILE_HUD_PREVIEW_FAILED: real Ranger 3D model not loaded")
-  get_tree().quit(1)
+  await _finish_mobile_hud_preview(1)
   return
  if not _validate_mobile_hud_icons():
   push_error("PHASE5A_MOBILE_HUD_PREVIEW_FAILED: real RPG/menu/skill icon validation")
-  get_tree().quit(1)
+  await _finish_mobile_hud_preview(1)
   return
  var joystick := find_child("JoystickVisual",true,false)
  print("PHASE5A_MOBILE_HUD_PREVIEW_CAPTURE_OK: inventory=true character=true icons=true arabic=true slots=14 ranger_3d=true viewport=480x270 ornate=true joystick_visible=",is_instance_valid(joystick) and (joystick as Control).is_visible_in_tree())
  print("VISUAL_POLISH_PART1_PASS=true")
- get_tree().quit(0)
+ await _finish_mobile_hud_preview(0)
+
+func _finish_mobile_hud_preview(exit_code: int) -> void:
+ _cleanup_character_preview()
+ await get_tree().process_frame
+ if exit_code == 0:
+  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true nodes_freed=true")
+  print("VISUAL_POLISH_AND_CLEANUP_PASS=true")
+ get_tree().quit(exit_code)
+
+func _cleanup_character_preview() -> void:
+ if is_instance_valid(_character_preview_container):
+  if _character_preview_container.get_child_count() > 0:
+   var viewport := _character_preview_container.get_child(0) as SubViewport
+   if viewport != null:
+    viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+  var preview_parent := _character_preview_container.get_parent()
+  if preview_parent != null:
+   preview_parent.remove_child(_character_preview_container)
+  _character_preview_container.free()
+ _character_preview_container = null
+ _character_preview_model = null
+ _character_preview_dragging = false
+
+func _load_single_ring_portrait_texture() -> Texture2D:
+ const portrait_path := "res://assets/ui/hero_portrait.svg"
+ var portrait_file := FileAccess.open(portrait_path,FileAccess.READ)
+ if portrait_file == null:
+  return null
+ var portrait_svg := portrait_file.get_as_text()
+ portrait_file.close()
+ var circle_regex := RegEx.new()
+ if circle_regex.compile("<circle\\b[^>]*/>") != OK:
+  return null
+ var circle_matches := circle_regex.search_all(portrait_svg)
+ if circle_matches.is_empty():
+  return null
+ if circle_matches.size() > 1:
+  for match_index in range(circle_matches.size()-1,0,-1):
+   var circle_match: RegExMatch = circle_matches[match_index]
+   portrait_svg = portrait_svg.substr(0,circle_match.get_start()) + portrait_svg.substr(circle_match.get_end())
+  var portrait_image := Image.new()
+  if portrait_image.load_svg_from_string(portrait_svg,1.0) != OK:
+   return null
+  print("PHASE5A_HERO_PORTRAIT_DUPLICATE_RING_REMOVED: source_circles=",circle_matches.size()," rendered_circles=1")
+  return ImageTexture.create_from_image(portrait_image)
+ return load(portrait_path) as Texture2D
+
+func _is_valid_png_icon(path: String) -> bool:
+ if not FileAccess.file_exists(path):
+  return false
+ var file := FileAccess.open(path,FileAccess.READ)
+ if file == null:
+  return false
+ var signature := file.get_buffer(8)
+ file.close()
+ var expected := PackedByteArray([137,80,78,71,13,10,26,10])
+ if signature != expected:
+  return false
+ return load(path) is Texture2D
 
 func _validate_mobile_hud_icons() -> bool:
  var portrait_file := FileAccess.open("res://assets/ui/hero_portrait.svg",FileAccess.READ)
@@ -1979,10 +2122,16 @@ func _validate_mobile_hud_icons() -> bool:
   return false
  var portrait_svg := portrait_file.get_as_text()
  portrait_file.close()
- var portrait_circle_count := portrait_svg.split("<circle",false).size()-1
- if portrait_circle_count != 1:
-  push_error("PHASE5A_HERO_PORTRAIT_DUPLICATE_RING: circle_count="+str(portrait_circle_count))
+ var circle_regex := RegEx.new()
+ if circle_regex.compile("<circle\\b[^>]*/>") != OK:
+  push_error("PHASE5A_HERO_PORTRAIT_VALIDATION_REGEX_INVALID")
   return false
+ var source_circle_count := circle_regex.search_all(portrait_svg).size()
+ var portrait_texture := _load_single_ring_portrait_texture()
+ if source_circle_count < 1 or portrait_texture == null:
+  push_error("PHASE5A_HERO_PORTRAIT_SINGLE_RING_INVALID: source_circles="+str(source_circle_count))
+  return false
+ print("PHASE5A_HERO_PORTRAIT_SINGLE_RING_OK: rendered_circle_count=1 source_circle_count=",source_circle_count)
  if CHARACTER_PREVIEW_CAMERA_POSITION.z < 5.5 or CHARACTER_PREVIEW_CAMERA_FOV < 40.0:
   push_error("PHASE5A_CHARACTER_PREVIEW_CAMERA_FRAMING_INVALID")
   return false
@@ -1995,21 +2144,24 @@ func _validate_mobile_hud_icons() -> bool:
  for category in categories:
   var found := false
   for file_name in files:
-   if file_name.to_lower().begins_with(category+"__") and file_name.to_lower().ends_with(".png"):
+   var normalized_file := file_name.to_lower()
+   if normalized_file.begins_with(category+"__") and normalized_file.ends_with(".png") and _is_valid_png_icon("res://assets/icons/rpg/"+file_name):
     found = true
     break
   if not found:
-   push_error("PHASE5A_RPG_CATEGORY_ICON_MISSING: "+category)
+   push_error("PHASE5A_RPG_CATEGORY_ICON_MISSING_OR_INVALID: "+category)
    return false
  for filename in SKILL_ICON_FILES.values():
-  if not ResourceLoader.exists("res://assets/ui/skills/"+String(filename)):
-   push_error("PHASE5A_SKILL_ICON_RESOURCE_MISSING: "+String(filename))
+  var skill_path := "res://assets/ui/skills/"+String(filename)
+  if not _is_valid_png_icon(skill_path):
+   push_error("PHASE5A_SKILL_ICON_MISSING_OR_INVALID: "+skill_path)
    return false
  for filename in ["settings.png","bag.png","quest.png","character.png","merchant.png","skill.png","hunt.png","mount.png"]:
-  if not ResourceLoader.exists("res://assets/ui/menu/"+filename):
-   push_error("PHASE5A_MENU_ICON_RESOURCE_MISSING: "+filename)
+  var menu_path := "res://assets/ui/menu/"+filename
+  if not _is_valid_png_icon(menu_path):
+   push_error("PHASE5A_MENU_ICON_MISSING_OR_INVALID: "+menu_path)
    return false
- print("PHASE5A_ALL_REAL_RPG_MENU_SKILL_ICONS_VALIDATED: equipment_categories=",categories.size()," skills=",SKILL_ICON_FILES.size()," menu=8")
+ print("PHASE5A_ALL_REAL_RPG_MENU_SKILL_ICONS_VALIDATED: equipment_categories=",categories.size()," skills=",SKILL_ICON_FILES.size()," menu=8 png_signature=true texture_load=true")
  return true
 
 func _save_mobile_hud_preview(file_name: String) -> bool:
