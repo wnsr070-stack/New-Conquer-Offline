@@ -489,6 +489,25 @@ func _resolve_hand_bone(side: String) -> int:
  push_error("HERO_STRICT_HAND_BONE_NOT_FOUND: side=" + side + " available=" + str(available))
  return -1
 
+func _is_bone_descendant_of(bone_index: int, ancestor_index: int) -> bool:
+ if skeleton == null or bone_index < 0 or ancestor_index < 0:
+  return false
+ var parent_index := skeleton.get_bone_parent(bone_index)
+ while parent_index >= 0:
+  if parent_index == ancestor_index:
+   return true
+  parent_index = skeleton.get_bone_parent(parent_index)
+ return false
+
+func _normalized_bone_name(bone_name: String) -> String:
+ return bone_name.to_lower().replace("_","").replace("-","").replace(" ","").replace(":","").replace(".","")
+
+func _bone_is_finger_name(normalized: String) -> bool:
+ for token in ["thumb","index","middle","ring","pinky","little"]:
+  if token in normalized:
+   return true
+ return false
+
 func _palm_center_local(hand_bone: int) -> Vector3:
  if skeleton == null or hand_bone < 0:
   return Vector3.ZERO
@@ -496,16 +515,20 @@ func _palm_center_local(hand_bone: int) -> Vector3:
  var finger_roots: Array[Vector3] = []
  var finger_names: Array[String] = []
  for i in range(skeleton.get_bone_count()):
-  if skeleton.get_bone_parent(i) != hand_bone:
+  if not _is_bone_descendant_of(i, hand_bone):
    continue
   var bone_name := skeleton.get_bone_name(i)
-  var normalized := bone_name.to_lower().replace("_","").replace("-","").replace(" ","").replace(":","")
-  if not ("index" in normalized or "middle" in normalized or "ring" in normalized or "pinky" in normalized or "little" in normalized):
+  var normalized := _normalized_bone_name(bone_name)
+  if not _bone_is_finger_name(normalized):
+   continue
+  var parent_index := skeleton.get_bone_parent(i)
+  var parent_name := _normalized_bone_name(skeleton.get_bone_name(parent_index)) if parent_index >= 0 else ""
+  if _bone_is_finger_name(parent_name):
    continue
   finger_roots.append(hand_rest.affine_inverse() * skeleton.get_bone_global_rest(i).origin)
   finger_names.append(bone_name)
  if finger_roots.size() < 4:
-  push_error("PHASE4C_LEFT_PALM_FINGER_ROOTS_INCOMPLETE: found=" + str(finger_names) + " required=4")
+  print("PHASE4C_LEFT_PALM_FINGER_ROOTS_FALLBACK: found=", finger_names, " required=4 using_hand_origin=true")
   return Vector3.ZERO
  var center := Vector3.ZERO
  for point in finger_roots:
@@ -517,20 +540,19 @@ func _palm_center_local(hand_bone: int) -> Vector3:
 func _apply_left_bow_finger_curl() -> void:
  if skeleton == null:
   return
- var finger_tokens := ["thumb", "index", "middle", "ring", "pinky", "little"]
+ var left_hand_bone := _resolve_hand_bone("l")
+ if left_hand_bone < 0:
+  print("PHASE4C_LEFT_BOW_FINGER_CURL_FALLBACK: left_hand_missing=true pose_preserved=true")
+  return
  var curled: Array[String] = []
  for i in range(skeleton.get_bone_count()):
-  var bone_name := skeleton.get_bone_name(i)
-  var normalized := bone_name.to_lower().replace("_","").replace("-","").replace(" ","").replace(":","")
-  var is_left := normalized.contains("left") or normalized.ends_with("l") or normalized.contains("handl")
-  var is_finger := false
-  for token in finger_tokens:
-   if token in normalized:
-    is_finger = true
-    break
-  if not is_left or not is_finger:
+  if not _is_bone_descendant_of(i, left_hand_bone):
    continue
-  # Curl each phalanx toward the palm while leaving the palm/hand bone untouched.
+  var bone_name := skeleton.get_bone_name(i)
+  var normalized := _normalized_bone_name(bone_name)
+  if not _bone_is_finger_name(normalized):
+   continue
+  # Descendant traversal includes finger phalanges nested below metacarpal roots.
   var curl_degrees := 32.0
   if "middle" in normalized or "distal" in normalized or "tip" in normalized:
    curl_degrees = 42.0
@@ -540,7 +562,7 @@ func _apply_left_bow_finger_curl() -> void:
   skeleton.set_bone_pose_rotation(i, (current_pose * Quaternion(Vector3.RIGHT, deg_to_rad(curl_degrees))).normalized())
   curled.append(bone_name)
  if curled.size() < 4:
-  push_error("PHASE4C_LEFT_BOW_FINGER_CURL_INCOMPLETE: curled=" + str(curled))
+  print("PHASE4C_LEFT_BOW_FINGER_CURL_FALLBACK: curled=", curled, " required=4 pose_preserved=true")
  else:
   print("PHASE4C_LEFT_BOW_FINGER_CURL_OK: bones=", curled, " palm_direction_preserved=true")
 

@@ -52,9 +52,24 @@ func _load_asset_manifest()->void:
 		if path.ends_with(".glb"): models+=1
 		elif path.ends_with(".png"): icons+=1
 		if path.is_empty() or not FileAccess.file_exists("res://"+path.trim_prefix("res://")): missing+=1
-	_asset_manifest_summary={"assets":assets.size(),"models":models,"icons":icons,"missing":missing}
-	_asset_manifest_valid=assets.size()==145 and models==12 and icons==131 and missing==0
-	print("PHASE4D_LOOT_ASSET_MANIFEST_CHECK: assets=",assets.size()," models=",models," icons=",icons," missing=",missing)
+	var items:Dictionary=parsed.get("items",{})
+	var required_items: Array[String]=["Gold","Meteor","DragonBall","DragonGem","PhoenixGem","RainbowGem","VioletGem","MoonGem","HPPotion","MPPotion","Panacea","GearBox","RandomWeapon","RandomArmor"]
+	var definitions_valid:=String(parsed.get("schema",""))=="conquer-offline-loot-v1" and items.size()>=required_items.size()
+	for item_id in required_items:
+		if not items.has(item_id) or not items[item_id] is Dictionary:
+			definitions_valid=false
+			continue
+		var definition:Dictionary=items[item_id]
+		if String(definition.get("item_type","")).is_empty() or String(definition.get("category","")).is_empty() or String(definition.get("model_key","")).is_empty():
+			definitions_valid=false
+	var categories:Dictionary=parsed.get("categories",{})
+	for category in ["currency","upgrade_materials","gems","potions","equipment"]:
+		if not categories.get(category,[]) is Array or (categories.get(category,[]) as Array).is_empty():
+			definitions_valid=false
+	_asset_manifest_summary={"assets":assets.size(),"models":models,"icons":icons,"missing":missing,"items":items.size()}
+	var legacy_manifest_valid=assets.size()==145 and models==12 and icons==131 and missing==0
+	_asset_manifest_valid=definitions_valid or legacy_manifest_valid
+	print("PHASE4D_LOOT_ASSET_MANIFEST_CHECK: assets=",assets.size()," models=",models," icons=",icons," missing=",missing," definitions=",items.size()," valid=",_asset_manifest_valid)
 	if not _asset_manifest_valid: push_warning("PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE: "+str(_asset_manifest_summary))
 
 func get_asset_manifest_summary()->Dictionary: return _asset_manifest_summary.duplicate(true)

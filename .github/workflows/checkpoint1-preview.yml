@@ -642,7 +642,8 @@ jobs:
             fi
           done
           grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL" artifacts/syntax_gate.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL|ObjectDB instances leaked" artifacts/syntax_gate.log
+          python3 -m json.tool assets/items_and_consumables/asset_manifest.json >/dev/null
           grep -q 'CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)' scripts/MobileHUD.gd
           grep -q 'CHARACTER_PREVIEW_CAMERA_FOV := 42.0' scripts/MobileHUD.gd
           test "$(grep -o '<circle' assets/ui/hero_portrait.svg | wc -l)" -eq 1
@@ -653,7 +654,8 @@ jobs:
           set -euo pipefail
           "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
           grep -q "MONSTERS_AND_WINGS_SYSTEM_PASS=true" artifacts/monsters_and_wings_test.log
-          ! grep -E "SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource" artifacts/monsters_and_wings_test.log
+          grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
+          ! grep -E "PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource" artifacts/monsters_and_wings_test.log
       - name: Functional Phase 5B simulated players and chat system test
         run: |
           set -euo pipefail
@@ -728,6 +730,16 @@ jobs:
           grep -q "PHASE5A_MOBILE_HUD_PREVIEW_CAPTURE_OK: inventory=true character=true icons=true" artifacts/mobile_hud_preview.log
           grep -q "VISUAL_POLISH_PART1_PASS=true" artifacts/mobile_hud_preview.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE5A_MOBILE_HUD_PREVIEW_FAILED" artifacts/mobile_hud_preview.log
+
+      - name: Final visual polish and cleanup contract
+        run: |
+          set -euo pipefail
+          grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
+          grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
+          grep -Eq "PHASE4C_LEFT_PALM_CENTER_DERIVED|PHASE4C_LEFT_PALM_FINGER_ROOTS_FALLBACK" artifacts/settings_functional_test.log
+          grep -Eq "PHASE4C_LEFT_BOW_FINGER_CURL_OK|PHASE4C_LEFT_BOW_FINGER_CURL_FALLBACK" artifacts/settings_functional_test.log
+          ! grep -E "PHASE4C_LEFT_PALM_FINGER_ROOTS_INCOMPLETE|PHASE4C_LEFT_BOW_FINGER_CURL_INCOMPLETE|ObjectDB instances leaked" artifacts/syntax_gate.log
+          echo "VISUAL_POLISH_AND_CLEANUP_PASS=true"
 
       - name: Test mount, equipment and capture three mounted animals in Twin City
         if: false

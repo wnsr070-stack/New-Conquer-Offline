@@ -1,0 +1,170 @@
+{
+  "schema": "conquer-offline-loot-v1",
+  "version": 1,
+  "currency": {
+    "id": "Gold",
+    "display_name": "Gold",
+    "item_type": "Gold",
+    "stackable": true,
+    "max_stack": 100,
+    "model_key": "gold_small",
+    "model_variants": {
+      "small": "gold_coin_single.glb",
+      "medium": "gold_stack.glb",
+      "large": "gold_chest.glb"
+    }
+  },
+  "categories": {
+    "currency": [
+      "Gold"
+    ],
+    "upgrade_materials": [
+      "Meteor",
+      "DragonBall"
+    ],
+    "gems": [
+      "DragonGem",
+      "PhoenixGem",
+      "RainbowGem",
+      "VioletGem",
+      "MoonGem"
+    ],
+    "potions": [
+      "HPPotion",
+      "MPPotion",
+      "Panacea"
+    ],
+    "equipment": [
+      "GearBox",
+      "RandomWeapon",
+      "RandomArmor"
+    ]
+  },
+  "items": {
+    "Gold": {
+      "item_type": "Gold",
+      "category": "currency",
+      "rarity": "Normal",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gold_small"
+    },
+    "Meteor": {
+      "item_type": "Meteor",
+      "category": "upgrade_materials",
+      "rarity": "Super",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "meteor"
+    },
+    "DragonBall": {
+      "item_type": "Dragon Ball",
+      "category": "upgrade_materials",
+      "rarity": "Super",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "dragon_ball"
+    },
+    "DragonGem": {
+      "item_type": "Gems",
+      "category": "gems",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gem"
+    },
+    "PhoenixGem": {
+      "item_type": "Gems",
+      "category": "gems",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gem"
+    },
+    "RainbowGem": {
+      "item_type": "Gems",
+      "category": "gems",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gem"
+    },
+    "VioletGem": {
+      "item_type": "Gems",
+      "category": "gems",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gem"
+    },
+    "MoonGem": {
+      "item_type": "Gems",
+      "category": "gems",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gem"
+    },
+    "HPPotion": {
+      "item_type": "Potions",
+      "category": "potions",
+      "rarity": "Refined",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "potion"
+    },
+    "MPPotion": {
+      "item_type": "Potions",
+      "category": "potions",
+      "rarity": "Refined",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "potion"
+    },
+    "Panacea": {
+      "item_type": "Potions",
+      "category": "potions",
+      "rarity": "Refined",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "potion"
+    },
+    "GearBox": {
+      "item_type": "Gear",
+      "category": "equipment",
+      "rarity": "Super",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gear"
+    },
+    "RandomWeapon": {
+      "item_type": "Gear",
+      "category": "equipment",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gear"
+    },
+    "RandomArmor": {
+      "item_type": "Gear",
+      "category": "equipment",
+      "rarity": "Elite",
+      "stackable": true,
+      "max_stack": 100,
+      "model_key": "gear"
+    }
+  },
+  "model_files": {
+    "gold_small": "models/gold_coin_single.glb",
+    "gold_medium": "models/gold_stack.glb",
+    "gold_large": "models/gold_chest.glb",
+    "meteor": "models/meteor.glb",
+    "dragon_ball": "models/upgrade_crystal.glb",
+    "gem": "models/dragon_gem_crystal.glb",
+    "potion": "models/potion_green_bottle.glb",
+    "gear": "models/treasure_chest.glb"
+  },
+  "notes": [
+    "Definitions describe game item semantics and intended visual mappings; model files are supplied by the approved asset preparation workflow."
+  ]
+}
