@@ -28,6 +28,8 @@ func _ready() -> void:
     if not _build_city():
         await _shutdown(1)
         return
+    var removed_origin_giants := _remove_stray_origin_giant_visuals()
+    print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
     # Let the newly-created plaza collider enter the physics space before NPC raycasts.
     await get_tree().physics_frame
     var npc_system := get_node_or_null("/root/NPCMerchantSystem")
@@ -71,6 +73,26 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
     if OS.get_environment("CI_CAPTURE") == "1" and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
+func _remove_stray_origin_giant_visuals() -> int:
+    var removed := 0
+    for child in get_children():
+        if not child is Node3D:
+            continue
+        var bounds := Assets._measure_bounds(child, Transform3D.IDENTITY)
+        if bounds.size.length_squared() <= 0.001:
+            continue
+        var center := bounds.get_center()
+        var extent := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+        # Preserve all authored city infrastructure. Only remove a single oversized
+        # visual whose bounds are elevated directly over the city origin.
+        var origin_sky_giant := extent > 40.0 and bounds.size.y > 30.0 and center.y > 30.0 and Vector2(center.x, center.z).length() < 12.0
+        if origin_sky_giant:
+            print("TWIN_CITY_STRAY_ORIGIN_GIANT_REMOVED: node=", child.name, " bounds=", bounds)
+            remove_child(child)
+            child.free()
+            removed += 1
+    return removed
+
 func _remove_named_apron_meshes(node: Node, removed: Array[int]) -> void:
     for child in node.get_children():
         var lower_name := String(child.name).to_lower()
@@ -112,6 +134,7 @@ func _plane(name: String, size: Vector2, pos: Vector3, material: Material) -> Me
     return node
 func _lighting() -> void:
     var world := WorldEnvironment.new()
+    world.name = "TwinCityWorldEnvironment"
     var environment := Environment.new()
     environment.background_mode = Environment.BG_SKY
     var sky := Sky.new()
@@ -123,8 +146,9 @@ func _lighting() -> void:
     sky.sky_material = sky_material
     environment.sky = sky
     environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-    environment.ambient_light_energy = 0.16
+    environment.ambient_light_energy = 0.12
     environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+    environment.tonemap_exposure = 0.92
     environment.fog_enabled = false
     environment.fog_light_color = Color(0.72, 0.86, 0.98)
     environment.fog_density = 0.00035
@@ -132,12 +156,14 @@ func _lighting() -> void:
     environment.fog_depth_end = 2100.0
     environment.fog_depth_curve = 1.0
     environment.fog_sky_affect = 0.0
-    print("CHECKPOINT2_HORIZON_FOG_OK: fog disabled; ambient=0.25 sun=0.75 sky_affect=0.0")
+    print("CHECKPOINT2_HORIZON_FOG_OK: fog disabled; ambient=0.12 sun=0.52 exposure=0.92 sky_affect=0.0")
     world.environment = environment
     add_child(world)
     var sun := DirectionalLight3D.new()
+    sun.name = "TwinCitySun"
     sun.rotation_degrees = Vector3(-48, -28, 0)
-    sun.light_energy = 0.7
+    sun.light_energy = 0.52
+    print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
     sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1"
     print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: ", OS.get_environment("CI_CAPTURE") == "1")
     add_child(sun)

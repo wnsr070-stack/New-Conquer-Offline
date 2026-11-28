@@ -643,6 +643,11 @@ jobs:
           done
           grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL" artifacts/syntax_gate.log
+          grep -q 'CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)' scripts/MobileHUD.gd
+          grep -q 'CHARACTER_PREVIEW_CAMERA_FOV := 42.0' scripts/MobileHUD.gd
+          test "$(grep -o '<circle' assets/ui/hero_portrait.svg | wc -l)" -eq 1
+          grep -q 'environment.ambient_light_energy = 0.12' scripts/TwinCity.gd
+          grep -q 'sun.light_energy = 0.52' scripts/TwinCity.gd
       - name: Functional monster and wing system tests
         run: |
           set -euo pipefail
@@ -679,6 +684,8 @@ jobs:
           xvfb-run -a --server-args="-screen 0 1280x720x24" timeout 600s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://scripts/validate_mobile_hud.gd 2>&1 | tee artifacts/settings_functional_test.log
           grep -q "PHASE5A_MOBILE_HUD_PARSE_OK" artifacts/settings_functional_test.log
           grep -q "SETTINGS_FUNCTIONAL_TEST_PASS=true" artifacts/settings_functional_test.log
+          grep -q "TWIN_CITY_ORIGIN_GIANT_AUDIT_OK:" artifacts/settings_functional_test.log
+          grep -q "TWIN_CITY_LIGHTING_POLISH_OK:" artifacts/settings_functional_test.log
           ! grep -E "SCRIPT ERROR|Parse Error|SETTINGS_TEST_FAILED|Failed to load script|Failed loading resource|TWIN_CITY_HERO_CAPTURE_EMPTY" artifacts/settings_functional_test.log
       - name: Build locked shared animation resource
         run: |
@@ -707,7 +714,7 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE3A3_CAPTURE_FAILED|PHASE3A3_REQUIRED_ASSET_MISSING" artifacts/phase3a3.log
 
       - name: Render MobileHUD inventory and character preview
-        if: false
+        if: true
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -719,6 +726,7 @@ jobs:
             [ "$size" -gt 1024 ] || { echo "::error::Mobile HUD preview $image is too small: $size bytes"; exit 1; }
           done
           grep -q "PHASE5A_MOBILE_HUD_PREVIEW_CAPTURE_OK: inventory=true character=true icons=true" artifacts/mobile_hud_preview.log
+          grep -q "VISUAL_POLISH_PART1_PASS=true" artifacts/mobile_hud_preview.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE5A_MOBILE_HUD_PREVIEW_FAILED" artifacts/mobile_hud_preview.log
 
       - name: Test mount, equipment and capture three mounted animals in Twin City

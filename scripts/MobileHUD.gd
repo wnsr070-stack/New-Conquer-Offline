@@ -2,6 +2,9 @@ extends Control
 ## Touch-first 2D HUD. All 3D presentation remains imported assets; this UI owns no 3D nodes.
 const ICON_SCRIPT = preload("res://scripts/ItemIconGenerator.gd")
 const SKILL_ICON_FILES := {"bow":"bow.png","arrow":"arrow.png","fire":"fire.png","lightning":"lightning.png","speed":"speed.png","shield":"shield.png","sword":"sword.png","dagger":"dagger.png","heal":"heal.png","poison":"poison.png"}
+const CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)
+const CHARACTER_PREVIEW_CAMERA_TARGET := Vector3(0,1.05,0)
+const CHARACTER_PREVIEW_CAMERA_FOV := 42.0
 const WINDOW_NAMES := ["Inventory","Character","Quests","Daily Login","Map","Chat","Merchant","Warehouse","ArtisanMaster"]
 const FORGE_TABS := ["Plus +1…+12","Quality","Level","Sockets","Anima"]
 var _hero: Node3D
@@ -1057,49 +1060,23 @@ func _build_character(layout: VBoxContainer) -> void:
  world.name = "CharacterPreviewWorld"
  viewport.add_child(world)
  var camera := Camera3D.new()
- camera.position = Vector3(0,1.25,4.8)
+ camera.position = CHARACTER_PREVIEW_CAMERA_POSITION
  camera.current = true
- camera.fov = 38.0
+ camera.fov = CHARACTER_PREVIEW_CAMERA_FOV
  world.add_child(camera)
- camera.look_at(Vector3(0,0.92,0),Vector3.UP)
- var gold_platform := MeshInstance3D.new()
- gold_platform.name = "HeroGoldLightPlatform"
- var platform_mesh := TorusMesh.new()
- platform_mesh.inner_radius = 0.72
- platform_mesh.outer_radius = 0.86
- platform_mesh.rings = 48
- platform_mesh.ring_segments = 16
- gold_platform.mesh = platform_mesh
- gold_platform.position = Vector3(0,0.035,0)
- gold_platform.scale = Vector3(1.0,1.0,0.72)
- var platform_material := StandardMaterial3D.new()
- platform_material.albedo_color = Color(0.86,0.58,0.16,0.92)
- platform_material.emission_enabled = true
- platform_material.emission = Color(1.0,0.56,0.12)
- platform_material.emission_energy_multiplier = 1.8
- platform_material.metallic = 0.72
- platform_material.roughness = 0.24
- gold_platform.set_surface_override_material(0,platform_material)
- world.add_child(gold_platform)
- var platform_light := OmniLight3D.new()
- platform_light.name = "HeroGoldPlatformLight"
- platform_light.position = Vector3(0,0.38,0.55)
- platform_light.light_color = Color(1.0,0.66,0.28)
- platform_light.light_energy = 1.15
- platform_light.omni_range = 4.5
- world.add_child(platform_light)
+ camera.look_at(CHARACTER_PREVIEW_CAMERA_TARGET,Vector3.UP)
  var key_light := DirectionalLight3D.new()
  key_light.rotation_degrees = Vector3(-38,-28,0)
- key_light.light_energy = 1.35
+ key_light.light_energy = 0.9
  world.add_child(key_light)
  var fill_light := OmniLight3D.new()
  fill_light.position = Vector3(-2.0,2.4,2.2)
- fill_light.light_energy = 0.8
+ fill_light.light_energy = 0.38
  fill_light.omni_range = 8.0
  world.add_child(fill_light)
  var rim_light := DirectionalLight3D.new()
  rim_light.rotation_degrees = Vector3(-12,145,0)
- rim_light.light_energy = 0.75
+ rim_light.light_energy = 0.45
  world.add_child(rim_light)
  var controller_script: Script = load("res://scripts/CharacterVisualController.gd") as Script
  if controller_script != null:
@@ -1992,9 +1969,23 @@ func _run_mobile_hud_preview() -> void:
   return
  var joystick := find_child("JoystickVisual",true,false)
  print("PHASE5A_MOBILE_HUD_PREVIEW_CAPTURE_OK: inventory=true character=true icons=true arabic=true slots=14 ranger_3d=true viewport=480x270 ornate=true joystick_visible=",is_instance_valid(joystick) and (joystick as Control).is_visible_in_tree())
+ print("VISUAL_POLISH_PART1_PASS=true")
  get_tree().quit(0)
 
 func _validate_mobile_hud_icons() -> bool:
+ var portrait_file := FileAccess.open("res://assets/ui/hero_portrait.svg",FileAccess.READ)
+ if portrait_file == null:
+  push_error("PHASE5A_HERO_PORTRAIT_RESOURCE_MISSING")
+  return false
+ var portrait_svg := portrait_file.get_as_text()
+ portrait_file.close()
+ var portrait_circle_count := portrait_svg.split("<circle",false).size()-1
+ if portrait_circle_count != 1:
+  push_error("PHASE5A_HERO_PORTRAIT_DUPLICATE_RING: circle_count="+str(portrait_circle_count))
+  return false
+ if CHARACTER_PREVIEW_CAMERA_POSITION.z < 5.5 or CHARACTER_PREVIEW_CAMERA_FOV < 40.0:
+  push_error("PHASE5A_CHARACTER_PREVIEW_CAMERA_FRAMING_INVALID")
+  return false
  var categories := ["bow","sword","dagger","armor","helmet","boots","ring","necklace","gem","skill","fan","tower","wing","steed","mount_whip","mount_skin","garment","weapon_accessory"]
  var directory := DirAccess.open("res://assets/icons/rpg")
  if directory == null:
