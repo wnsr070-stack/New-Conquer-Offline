@@ -73,9 +73,9 @@ func _run_functional_tests() -> void:
     settings.set_setting("music_muted", true)
     settings.set_setting("sfx_volume", 60.0)
     settings.set_setting("sfx_muted", true)
-    var music_bus := AudioServer.get_bus_index("Music")
+    var music_bus := AudioServer.get_bus_index("BGM")
     var sfx_bus := AudioServer.get_bus_index("SFX")
-    _check(music_bus >= 0 and AudioServer.is_bus_mute(music_bus) and absf(AudioServer.get_bus_volume_db(music_bus) - linear_to_db(0.3)) < 0.2, "Music AudioServer volume and mute")
+    _check(music_bus >= 0 and AudioServer.is_bus_mute(music_bus) and absf(AudioServer.get_bus_volume_db(music_bus) - linear_to_db(0.3)) < 0.2, "BGM AudioServer volume and mute")
     _check(sfx_bus >= 0 and AudioServer.is_bus_mute(sfx_bus) and absf(AudioServer.get_bus_volume_db(sfx_bus) - linear_to_db(0.6)) < 0.2, "SFX AudioServer volume and mute")
 
     # Add real Godot nodes so the settings system applies to their live properties.
