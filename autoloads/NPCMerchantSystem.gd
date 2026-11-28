@@ -449,12 +449,6 @@ func interact(npc_id: String) -> bool:
  quest_npc_interacted.emit(npc_id,String(definition.role))
  return true
 
-func clear_cache() -> void:
- # Drop all references without casting or touching nodes that may already be freed.
- _npc_nodes.clear()
- _city_root = null
- print("NPC_MERCHANT_SYSTEM_CACHE_CLEARED: registry=0 city_root=null")
-
 func get_transport_destinations() -> Array[String]:
  return ["TwinCity","PhoenixCastle","ApeMountain","DesertCity","BirdIsland","Market"]
 
