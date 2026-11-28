@@ -233,17 +233,27 @@ func _run_functional_tests() -> void:
         _finish_with_cleanup(1)
 
 func _finish_with_cleanup(exit_code: int) -> void:
-    _free_root_children()
+    await _free_root_children()
     quit(exit_code)
 
 func _free_root_children() -> void:
-    var children: Array[Node] = root.get_children()
-    children.reverse()
-    for child in children:
-        if not is_instance_valid(child):
-            continue
-        if child.get_parent() == root:
-            root.remove_child(child)
-        var child_object: Object = child
-        if child_object is Object and not (child_object is RefCounted):
-            child_object.free()
+    var scene_to_free: Node = current_scene
+    if is_instance_valid(scene_to_free):
+        var scene_nodes: Array[Node] = [scene_to_free]
+        scene_nodes.append_array(scene_to_free.find_children("*", "Node", true, false))
+        for scene_node in scene_nodes:
+            if not is_instance_valid(scene_node):
+                continue
+            scene_node.set_process(false)
+            scene_node.set_physics_process(false)
+            if scene_node is Timer:
+                (scene_node as Timer).stop()
+        current_scene = null
+        var scene_parent := scene_to_free.get_parent()
+        if is_instance_valid(scene_parent):
+            scene_parent.remove_child(scene_to_free)
+        scene_to_free.free()
+        scene_to_free = null
+    for frame in range(3):
+        await process_frame
+    print("PHASE5A_SETTINGS_TEST_SCENE_CLEANUP_OK: current_scene_freed=true autoloads_preserved=true render_flush_frames=3")

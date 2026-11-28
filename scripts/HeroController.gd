@@ -50,6 +50,7 @@ func _ready() -> void:
  _ensure_input_actions()
  print("INPUTMAP_MOVEMENT_ACTIONS_READY: move_forward,move_back,move_left,move_right")
  await _load_assassin_hero()
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  _restore_saved_world_position()
  _setup_camera()
  _build_player_nameplate()
@@ -62,11 +63,13 @@ func _ready() -> void:
  print("HERO_CONTROLLER_READY: classes=Archer,Trojan,Warrior,Taoist stamina=100")
 
 func _measure_hero_local_aabb() -> AABB:
+ if not is_instance_valid(hero_model):
+  return AABB()
  var bounds := AABB()
  var found := false
  for node in hero_model.find_children("*", "MeshInstance3D", true, false):
   var mesh_instance := node as MeshInstance3D
-  if mesh_instance.mesh == null:
+  if not is_instance_valid(mesh_instance) or mesh_instance.mesh == null:
    continue
   var local_box := mesh_instance.get_aabb()
   var relative_transform := hero_model.global_transform.affine_inverse() * mesh_instance.global_transform
@@ -81,6 +84,8 @@ func _measure_hero_local_aabb() -> AABB:
  return bounds if found else AABB()
 
 func _measure_hero_global_aabb_height() -> float:
+ if not is_instance_valid(hero_model):
+  return 0.0
  var min_y := INF
  var max_y := -INF
  for node in hero_model.find_children("*", "MeshInstance3D", true, false):
@@ -101,13 +106,14 @@ func _measure_hero_global_aabb_height() -> float:
  return max_y - min_y
 
 func _normalize_hero_scale() -> void:
- if hero_model == null:
+ if not is_instance_valid(hero_model):
   return
  # GLB's scene root can carry a 100x unit-conversion scale. Remove that outer
  # scale before measuring; retain authored child transforms and the skin rig.
  hero_model.scale = Vector3.ONE
  hero_model.force_update_transform()
  await get_tree().process_frame
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var local_bounds := _measure_hero_local_aabb()
  if local_bounds.size.y <= 0.000001:
   push_error("HERO_AABB_HEIGHT_MEASUREMENT_FAILED: bounds=" + str(local_bounds))
@@ -117,6 +123,7 @@ func _normalize_hero_scale() -> void:
  hero_model.scale = Vector3.ONE * factor
  hero_model.force_update_transform()
  await get_tree().process_frame
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var measured_world_height := _measure_hero_global_aabb_height()
  if measured_world_height <= 0.000001:
   push_error("HERO_GLOBAL_AABB_HEIGHT_MEASUREMENT_FAILED")
@@ -126,6 +133,7 @@ func _normalize_hero_scale() -> void:
  hero_model.scale *= correction
  hero_model.force_update_transform()
  await get_tree().process_frame
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  measured_model_height = _measure_hero_global_aabb_height()
  var global_scale := hero_model.global_transform.basis.get_scale()
  print("HERO_AABB_SCALE_APPLIED: target_world_height=1.75 global_aabb_height=", measured_model_height, " root_scale=", hero_model.scale, " global_scale=", global_scale, " correction=", correction)
@@ -148,21 +156,31 @@ func _load_assassin_hero() -> void:
  hero_model.set_meta("hero_assassin_rig",true)
  add_child(hero_model)
  await get_tree().process_frame
- _normalize_hero_scale()
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ await _normalize_hero_scale()
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ if not is_instance_valid(hero_model): return
  var found := hero_model.find_children("*","Skeleton3D",true,false)
  if found.is_empty():
   push_error("HERO_ASSASSIN_SKELETON_MISSING")
   return
  skeleton = found[0] as Skeleton3D
+ if not is_instance_valid(skeleton):
+  push_error("HERO_ASSASSIN_SKELETON_INVALID")
+  return
  var bone_names: Array[String] = []
  for index in range(skeleton.get_bone_count()):
   bone_names.append(skeleton.get_bone_name(index))
  print("HERO_ASSASSIN_SKELETON_BONES: count=",bone_names.size()," names=",bone_names)
+ if not is_instance_valid(hero_model) or not is_instance_valid(skeleton): return
  var players := hero_model.find_children("*","AnimationPlayer",true,false)
  if players.is_empty():
   push_error("HERO_ASSASSIN_ANIMATION_PLAYER_MISSING")
   return
  animation_player = players[0] as AnimationPlayer
+ if not is_instance_valid(animation_player):
+  push_error("HERO_ASSASSIN_ANIMATION_PLAYER_INVALID")
+  return
  animation_player.root_node = animation_player.get_path_to(hero_model)
  var imported_clips := animation_player.get_animation_list()
  var run_clip := _find_animation_name("run")
@@ -174,6 +192,7 @@ func _load_assassin_hero() -> void:
  _attach_retargeted_conquer_animations()
  animation_player.play(walk_clip)
  await get_tree().process_frame
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: walk_run=true combat_library=retargeted")
  print("HERO_ASSASSIN_PRIMARY_MODEL_READY: npc_model_preserved=Male_Ranger.glb")
 
@@ -181,7 +200,7 @@ func _normalize_bone_name(value: String) -> String:
  return value.to_lower().replace("_","").replace("-","").replace(" ","").replace(":","").replace(".","").replace("|","")
 
 func _find_animation_name(token: String) -> String:
- if animation_player == null:
+ if not is_instance_valid(animation_player):
   return ""
  for animation_name in animation_player.get_animation_list():
   var normalized := _normalize_bone_name(String(animation_name))
@@ -190,6 +209,7 @@ func _find_animation_name(token: String) -> String:
  return ""
 
 func _resolve_assassin_bone(source_name: String) -> String:
+ if not is_instance_valid(skeleton): return ""
  var aliases := {
   "pelvis":["pelvis","hips"],
   "spine01":["spine_01","spine1","spine"],
@@ -223,6 +243,7 @@ func _resolve_assassin_bone(source_name: String) -> String:
  return ""
 
 func _attach_retargeted_conquer_animations() -> void:
+ if not is_instance_valid(hero_model) or not is_instance_valid(skeleton) or not is_instance_valid(animation_player): return
  if not ResourceLoader.exists(ANIMS):
   push_error("HERO_CONQUER_ANIMATION_LIBRARY_MISSING")
   return
@@ -567,7 +588,7 @@ func _apply_left_bow_finger_curl() -> void:
   print("PHASE4C_LEFT_BOW_FINGER_CURL_OK: bones=", curled, " palm_direction_preserved=true")
 
 func _attach_weapon(hand_side: String,family: String) -> void:
- if skeleton == null:
+ if not is_instance_valid(skeleton):
   push_error("HERO_WEAPON_SKELETON_MISSING: " + family)
   return
  var bone := _resolve_hand_bone(hand_side)
@@ -666,8 +687,11 @@ func _attach_weapon(hand_side: String,family: String) -> void:
  weapon.set_meta("phase4a_grip_local", grip)
  weapon.set_meta("phase4a_mesh_count", _count_weapon_meshes(weapon))
  weapon_nodes.append(socket)
+ if not is_instance_valid(skeleton) or not is_instance_valid(socket) or not is_instance_valid(weapon): return
  skeleton.force_update_all_bone_transforms()
  await get_tree().process_frame
+ if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ if not is_instance_valid(skeleton) or not is_instance_valid(socket) or not is_instance_valid(weapon): return
  skeleton.force_update_all_bone_transforms()
  print("HERO_REAL_HAND_BONE_RESOLVED: side=", hand_side, " bone_index=", bone, " bone_name=", actual_bone)
  print("HERO_WEAPON_BONE_ATTACHMENT_CREATED: ", socket_id, " parent=Skeleton3D bone=", actual_bone)

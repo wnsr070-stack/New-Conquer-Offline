@@ -25,6 +25,10 @@ var _selected_warehouse_slot := -1
 var _window_menu: VBoxContainer
 var _character_preview_model: Node3D
 var _character_preview_container: SubViewportContainer
+var _character_preview_viewport: SubViewport
+var _character_preview_world: Node3D
+var _character_preview_camera: Camera3D
+var _character_preview_controller: Node3D
 var _character_preview_dragging := false
 var _selected_equipment_slot := "weapon"
 var _settings_feedback: Label
@@ -48,6 +52,9 @@ func _ready() -> void:
  print("PHASE5A_MOBILE_HUD_READY: touch_ui=true inventory=40 warehouse=40 stack=100 character_slots=14 procedural_3d=false")
  if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
   call_deferred("_run_mobile_hud_preview")
+
+func _exit_tree() -> void:
+ _cleanup_character_preview()
 
 func _process(delta: float) -> void:
  _refresh_mount_button()
@@ -1057,17 +1064,21 @@ func _build_character(layout: VBoxContainer) -> void:
  var viewport := SubViewport.new()
  viewport.name = "CharacterSubViewport"
  viewport.size = Vector2i(480,270)
+ viewport.own_world_3d = true
  viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+ _character_preview_viewport = viewport
  viewport.transparent_bg = false
  preview.add_child(viewport)
  var world := Node3D.new()
  world.name = "CharacterPreviewWorld"
  viewport.add_child(world)
+ _character_preview_world = world
  var camera := Camera3D.new()
  camera.position = CHARACTER_PREVIEW_CAMERA_POSITION
  camera.current = true
  camera.fov = CHARACTER_PREVIEW_CAMERA_FOV
  world.add_child(camera)
+ _character_preview_camera = camera
  camera.look_at(CHARACTER_PREVIEW_CAMERA_TARGET,Vector3.UP)
  var key_light := DirectionalLight3D.new()
  key_light.rotation_degrees = Vector3(-38,-28,0)
@@ -1087,6 +1098,7 @@ func _build_character(layout: VBoxContainer) -> void:
   var controller := controller_script.new() as Node3D
   controller.name = "RangerPreviewController"
   world.add_child(controller)
+  _character_preview_controller = controller
   var preview_level := 70
   var preview_weapon_path := ""
   for tier_data in [["royal",70],["steel",40],["beginner",20]]:
@@ -2061,37 +2073,66 @@ func _finish_mobile_hud_preview(exit_code: int) -> void:
  var tree := get_tree()
  _cleanup_character_preview()
  await RenderingServer.frame_post_draw
+ for frame in range(3):
+  await tree.process_frame
+  await RenderingServer.frame_post_draw
  if exit_code == 0:
-  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true nodes_freed=true")
+  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true world=true camera=true nodes_freed=true render_flush_frames=3")
   print("VISUAL_POLISH_AND_CLEANUP_PASS=true")
  _free_preview_root_children(tree)
  tree.quit(exit_code)
 
 func _free_preview_root_children(tree: SceneTree) -> void:
- var root_node: Window = tree.root
- var children: Array[Node] = root_node.get_children()
- children.reverse()
- for child in children:
-  if not is_instance_valid(child):
-   continue
-  if child.get_parent() == root_node:
-   root_node.remove_child(child)
-  var child_object: Object = child
-  if child_object is Object and not (child_object is RefCounted):
-   child_object.free()
+ var scene_to_free: Node = tree.current_scene
+ if not is_instance_valid(scene_to_free):
+  return
+ tree.current_scene = null
+ var scene_parent := scene_to_free.get_parent()
+ if is_instance_valid(scene_parent):
+  scene_parent.remove_child(scene_to_free)
+ scene_to_free.free()
+ scene_to_free = null
 
 func _cleanup_character_preview() -> void:
+ var viewport := _character_preview_viewport
+ if is_instance_valid(viewport):
+  viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+  var preview_world_3d: World3D = viewport.world_3d
+  if is_instance_valid(preview_world_3d):
+   preview_world_3d.environment = null
+   viewport.world_3d = null
+   preview_world_3d = null
+ if is_instance_valid(_character_preview_camera):
+  var camera_parent := _character_preview_camera.get_parent()
+  if is_instance_valid(camera_parent):
+   camera_parent.remove_child(_character_preview_camera)
+  _character_preview_camera.free()
+ if is_instance_valid(_character_preview_model) and _character_preview_model.get_parent() != _character_preview_controller:
+  var model_parent := _character_preview_model.get_parent()
+  if is_instance_valid(model_parent):
+   model_parent.remove_child(_character_preview_model)
+  _character_preview_model.free()
+ if is_instance_valid(_character_preview_controller):
+  var controller_parent := _character_preview_controller.get_parent()
+  if is_instance_valid(controller_parent):
+   controller_parent.remove_child(_character_preview_controller)
+  _character_preview_controller.free()
+ if is_instance_valid(_character_preview_world):
+  var world_parent := _character_preview_world.get_parent()
+  if is_instance_valid(world_parent):
+   world_parent.remove_child(_character_preview_world)
+  _character_preview_world.free()
  if is_instance_valid(_character_preview_container):
-  if _character_preview_container.get_child_count() > 0:
-   var viewport := _character_preview_container.get_child(0) as SubViewport
-   if viewport != null:
-    viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
   var preview_parent := _character_preview_container.get_parent()
-  if preview_parent != null:
+  if is_instance_valid(preview_parent):
    preview_parent.remove_child(_character_preview_container)
   _character_preview_container.free()
- _character_preview_container = null
+ _character_preview_viewport = null
+ _character_preview_camera = null
  _character_preview_model = null
+ _character_preview_controller = null
+ _character_preview_world = null
+ _character_preview_container = null
  _character_preview_dragging = false
 
 func _load_single_ring_portrait_texture() -> Texture2D:

@@ -53,60 +53,98 @@ func _initialize() -> void:
  call_deferred("_build")
 
 func _build() -> void:
- var male := _load_rig(MALE_MODEL)
- if male == null: _finish_with_cleanup(2); return
+ var male: Dictionary = await _load_rig(MALE_MODEL)
+ if male.is_empty(): await _finish_with_cleanup(2); return
  var skeleton := male["skeleton"] as Skeleton3D
  var female_skeleton := skeleton
  var mapping := _resolve_bones(skeleton)
  if mapping.size() < 18:
   push_error("RANGER_RIG_BONE_MAPPING_INCOMPLETE: " + str(mapping))
-  _finish_with_cleanup(4, male.get("root") as Node); return
+  await _finish_with_cleanup(4, male); return
  for key in mapping:
   if female_skeleton.find_bone(str(mapping[key])) < 0:
    push_error("RANGER_GENDER_RIG_MISMATCH: " + str(key) + " -> " + str(mapping[key]))
-   _finish_with_cleanup(5, male.get("root") as Node); return
+   await _finish_with_cleanup(5, male); return
  var library := AnimationLibrary.new()
  for clip in CLIPS:
   var animation := _make_animation(clip, skeleton, male["skeleton_path"], mapping)
   var err := library.add_animation(clip, animation)
-  if err != OK: push_error("ANIMATION_ADD_FAILED: " + clip); _finish_with_cleanup(6, male.get("root") as Node); return
+  if err != OK: push_error("ANIMATION_ADD_FAILED: " + clip); await _finish_with_cleanup(6, male); return
  DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/phase4/animations"))
  var save_err := ResourceSaver.save(library, OUTPUT)
- if save_err != OK: push_error("ANIMATION_SAVE_FAILED: " + str(save_err)); _finish_with_cleanup(7, male.get("root") as Node); return
+ if save_err != OK: push_error("ANIMATION_SAVE_FAILED: " + str(save_err)); await _finish_with_cleanup(7, male); return
  var loaded := ResourceLoader.load(OUTPUT, "AnimationLibrary", ResourceLoader.CACHE_MODE_IGNORE) as AnimationLibrary
  if loaded == null or loaded.get_animation_list().size() != CLIPS.size():
-  push_error("ANIMATION_RELOAD_VALIDATION_FAILED"); _finish_with_cleanup(8, male.get("root") as Node); return
+  push_error("ANIMATION_RELOAD_VALIDATION_FAILED"); await _finish_with_cleanup(8, male); return
  print("PHASE4A_ANIMATION_LIBRARY_OK: animations=", CLIPS.size(), " mapped_bones=", mapping.size(), " rig=Male_Ranger_only")
- _finish_with_cleanup(0, male.get("root") as Node)
+ loaded = null
+ library = null
+ skeleton = null
+ female_skeleton = null
+ mapping.clear()
+ await _finish_with_cleanup(0, male)
 
-func _finish_with_cleanup(exit_code: int, rig_root: Node = null) -> void:
- var rig_object: Object = rig_root if rig_root != null else null
- if is_instance_valid(rig_object) and rig_object is Object and not (rig_object is RefCounted):
-  if rig_root.get_parent() != null:
-   rig_root.get_parent().remove_child(rig_root)
-  rig_object.free()
- var children: Array[Node] = root.get_children()
- children.reverse()
- for child in children:
-  if not is_instance_valid(child):
-   continue
-  if child.get_parent() == root:
-   root.remove_child(child)
-  var child_object: Object = child
-  if child_object is Object and not (child_object is RefCounted):
-   child_object.free()
+func _finish_with_cleanup(exit_code: int, rig_data: Dictionary = {}) -> void:
+ var rig_root: Node = rig_data.get("root") as Node
+ if is_instance_valid(rig_root):
+  var rig_parent := rig_root.get_parent()
+  if is_instance_valid(rig_parent):
+   rig_parent.remove_child(rig_root)
+  rig_root.free()
+ rig_data.clear()
+ rig_root = null
+ await process_frame
+ await process_frame
+ await RenderingServer.frame_post_draw
+ print("PHASE4A_ANIMATION_BUILDER_CLEANUP_OK: rig_freed=true resources_released=true render_flush_frames=2")
  quit(exit_code)
 
 func _load_rig(path: String) -> Dictionary:
  var packed := ResourceLoader.load(path) as PackedScene
- if packed == null: push_error("RANGER_MODEL_NOT_IMPORTED: " + path); return {}
- var root := packed.instantiate()
- var skeletons := root.find_children("*", "Skeleton3D", true, false)
- if skeletons.is_empty(): push_error("RANGER_SKELETON_MISSING: " + path); root.free(); return {}
+ if packed == null:
+  push_error("RANGER_MODEL_NOT_IMPORTED: " + path)
+  return {}
+ var rig_root := packed.instantiate()
+ packed = null
+ if not is_instance_valid(rig_root):
+  push_error("RANGER_RIG_INSTANCE_INVALID: " + path)
+  return {}
+ root.add_child(rig_root)
+ await process_frame
+ if not is_instance_valid(rig_root):
+  push_error("RANGER_RIG_INVALID_AFTER_IMPORT_FRAME: " + path)
+  return {}
+ var null_mesh_nodes: Array[Node] = []
+ for mesh_node in rig_root.find_children("*", "MeshInstance3D", true, false):
+  if not is_instance_valid(mesh_node):
+   continue
+  var mesh_instance := mesh_node as MeshInstance3D
+  if mesh_instance.mesh == null:
+   null_mesh_nodes.append(mesh_instance)
+ for null_mesh_node in null_mesh_nodes:
+  if not is_instance_valid(null_mesh_node):
+   continue
+  var mesh_parent := null_mesh_node.get_parent()
+  if is_instance_valid(mesh_parent):
+   mesh_parent.remove_child(null_mesh_node)
+  null_mesh_node.free()
+ var skeletons := rig_root.find_children("*", "Skeleton3D", true, false)
+ if skeletons.is_empty():
+  push_error("RANGER_SKELETON_MISSING: " + path)
+  var rig_parent := rig_root.get_parent()
+  if is_instance_valid(rig_parent): rig_parent.remove_child(rig_root)
+  rig_root.free()
+  rig_root = null
+  return {}
  var skeleton := skeletons[0] as Skeleton3D
- var result := {"skeleton":skeleton, "skeleton_path":root.get_path_to(skeleton)}
- # Keep instance alive while building the rest-pose transforms.
- return {"root":root, "skeleton":skeleton, "skeleton_path":root.get_path_to(skeleton)}
+ if not is_instance_valid(skeleton):
+  push_error("RANGER_SKELETON_INVALID: " + path)
+  var rig_parent := rig_root.get_parent()
+  if is_instance_valid(rig_parent): rig_parent.remove_child(rig_root)
+  rig_root.free()
+  rig_root = null
+  return {}
+ return {"root":rig_root, "skeleton":skeleton, "skeleton_path":rig_root.get_path_to(skeleton)}
 
 func _resolve_bones(skeleton: Skeleton3D) -> Dictionary:
  var aliases := {
