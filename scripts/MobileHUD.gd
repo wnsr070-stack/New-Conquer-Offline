@@ -2073,61 +2073,37 @@ func _finish_mobile_hud_preview(exit_code: int) -> void:
  var tree := get_tree()
  _cleanup_character_preview()
  _prepare_autoload_runtime_cleanup(tree)
- await tree.process_frame
- await tree.process_frame
- if exit_code == 0:
-  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true world=true camera=true nodes_freed=true process_frames=2")
-  print("VISUAL_POLISH_AND_CLEANUP_PASS=true")
+ _clear_mobile_hud_member_references()
  _free_preview_root_children(tree)
+ for frame in range(3):
+  await tree.process_frame
+ if exit_code == 0:
+  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true world=true camera=true nodes_freed=true process_frames=3")
+  print("VISUAL_POLISH_AND_CLEANUP_PASS=true")
  tree.quit(exit_code)
 
+func _clear_mobile_hud_member_references() -> void:
+ _hero = null
+ _window_layer = null
+ _status_label = null
+ _quest_panel = null
+ _minimap_label = null
+ _window_menu = null
+ _settings_feedback = null
+ _auto_hunt_button = null
+ _mount_button = null
+ _chat_log_label = null
+ _simulated_chat_lines.clear()
+
 func _prepare_autoload_runtime_cleanup(tree: SceneTree) -> void:
- var simulated := tree.root.get_node_or_null("SimulatedPlayersSystem")
- if simulated != null:
-  simulated.set_process(false)
-  simulated.set_physics_process(false)
-  if simulated.has_method("_clear_runtime_actors"):
-   simulated.call("_clear_runtime_actors")
-  for property_name in ["_roster", "_active_actors", "_chat_history", "_mount_scenes"]:
-   var value: Variant = simulated.get(property_name)
-   if value is Array or value is Dictionary:
-    value.clear()
-  simulated.set("_hero_scene", null)
-  simulated.set("_scene_root", null)
- var audio := tree.root.get_node_or_null("AudioManager")
- if audio != null:
-  audio.set_process(false)
-  audio.set_physics_process(false)
-  var tween: Variant = audio.get("_bgm_tween")
-  if tween is Tween and tween.is_valid():
-   tween.kill()
-  for property_name in ["_bgm_players", "_sfx_pool"]:
-   var players: Variant = audio.get(property_name)
-   if players is Array:
-    for player in players:
-     if is_instance_valid(player) and player is AudioStreamPlayer:
-      player.stop()
-    players.clear()
-  for property_name in ["_bgm_streams", "_bound_button_ids"]:
-   var value: Variant = audio.get(property_name)
-   if value is Dictionary:
-    value.clear()
-  audio.set("_bgm_tween", null)
- var loot := tree.root.get_node_or_null("LootDropManager")
- if loot != null and loot.has_method("clear_cache"):
-  loot.call("clear_cache")
- var nodes: Array[Node] = []
- for root_child in tree.root.get_children():
-  nodes.append(root_child)
-  nodes.append_array(root_child.find_children("*", "Node", true, false))
- for node in nodes:
-  if is_instance_valid(node):
-   node.set_process(false)
-   node.set_physics_process(false)
-   if node is Timer:
-    (node as Timer).stop()
-   elif node is AudioStreamPlayer:
-    (node as AudioStreamPlayer).stop()
+ for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager"]:
+  var manager: Node = tree.root.get_node_or_null(String(autoload_name))
+  if manager == null:
+   continue
+  manager.set_process(false)
+  manager.set_physics_process(false)
+  if manager.has_method("clear_cache"):
+   manager.call("clear_cache")
 
 func _free_preview_root_children(tree: SceneTree) -> void:
  tree.current_scene = null

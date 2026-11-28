@@ -636,27 +636,27 @@ jobs:
         run: |
           set -euo pipefail
           set -o pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://scripts/ci_validate_all_scripts.gd 2>&1 | tee artifacts/syntax_gate.log
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/ci_validate_all_scripts.gd 2>&1 | tee artifacts/syntax_gate.log
           grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL|ObjectDB instances leaked" artifacts/syntax_gate.log
           python3 -m json.tool assets/items_and_consumables/asset_manifest.json >/dev/null
       - name: Functional monster and wing system tests
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
           grep -q "MONSTERS_AND_WINGS_SYSTEM_PASS=true" artifacts/monsters_and_wings_test.log
           grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
           ! grep -E "PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource" artifacts/monsters_and_wings_test.log
       - name: Functional Phase 5B simulated players and chat system test
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://ci/phase5b_simulated_players_test.gd 2>&1 | tee artifacts/phase5b_simulated_players_test.log
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/phase5b_simulated_players_test.gd 2>&1 | tee artifacts/phase5b_simulated_players_test.log
           grep -q "PHASE5B_SIMULATED_PLAYERS_PASS=true" artifacts/phase5b_simulated_players_test.log
           ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_SIMULATED_PLAYERS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_simulated_players_test.log
       - name: Functional Phase 5C audio manager test
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --audio-driver Dummy --script res://ci/phase5c_audio_test.gd 2>&1 | tee artifacts/phase5c_audio_test.log
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --audio-driver Dummy --script res://ci/phase5c_audio_test.gd 2>&1 | tee artifacts/phase5c_audio_test.log
           grep -q "PHASE5C_AUDIO_PASS=true" artifacts/phase5c_audio_test.log
           ! grep -E "SCRIPT ERROR|Parse Error|PHASE5C_AUDIO_FAIL|Failed to load script|Failed loading resource" artifacts/phase5c_audio_test.log
       - name: Upload Phase 5C audio test log
@@ -674,7 +674,7 @@ jobs:
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a --server-args="-screen 0 1280x720x24" timeout 600s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://scripts/validate_mobile_hud.gd 2>&1 | tee artifacts/settings_functional_test.log
+          xvfb-run -a --server-args="-screen 0 1280x720x24" timeout 600s "$GODOT_BIN" --verbose --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://scripts/validate_mobile_hud.gd 2>&1 | tee artifacts/settings_functional_test.log
           grep -q "PHASE5A_MOBILE_HUD_PARSE_OK" artifacts/settings_functional_test.log
           grep -q "SETTINGS_FUNCTIONAL_TEST_PASS=true" artifacts/settings_functional_test.log
           grep -q "TWIN_CITY_ORIGIN_GIANT_AUDIT_OK:" artifacts/settings_functional_test.log
@@ -683,7 +683,7 @@ jobs:
       - name: Build locked shared animation resource
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroAnimationBuilder.gd 2>&1 | tee artifacts/hero_animation_build.log
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroAnimationBuilder.gd 2>&1 | tee artifacts/hero_animation_build.log
           test -s assets/phase4/animations/conquer_hero_anims.res
           grep -q "PHASE4A_ANIMATION_LIBRARY_OK" artifacts/hero_animation_build.log
       - name: Render Twin City and capture six views
@@ -711,7 +711,7 @@ jobs:
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a -s "-screen 0 1600x900x24" timeout 1500s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1600x900 -- --preview-mobile-hud 2>&1 | tee artifacts/mobile_hud_preview.log
+          xvfb-run -a -s "-screen 0 1600x900x24" timeout 1500s "$GODOT_BIN" --verbose --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1600x900 -- --preview-mobile-hud 2>&1 | tee artifacts/mobile_hud_preview.log
           test -s artifacts/mobile_hud_inventory_preview.png
           test -s artifacts/mobile_hud_character_preview.png
           for image in mobile_hud_inventory_preview.png mobile_hud_character_preview.png; do

@@ -322,6 +322,29 @@ func _clear_runtime_actors() -> void:
 		_release_actor(String(actor_id))
 	_active_actors.clear()
 
+func clear_cache() -> void:
+	set_process(false)
+	set_physics_process(false)
+	for actor_id in _active_actors.keys().duplicate():
+		var actor_value: Variant = _active_actors.get(actor_id)
+		if not is_instance_valid(actor_value) or not actor_value is Node:
+			continue
+		var actor := actor_value as Node
+		var actor_parent: Node = actor.get_parent()
+		if is_instance_valid(actor_parent):
+			actor_parent.remove_child(actor)
+		actor.free()
+	_active_actors.clear()
+	_roster.clear()
+	_chat_history.clear()
+	_mount_scenes.clear()
+	_hero_scene = null
+	_scene_root = null
+	print("PHASE5B_SIMULATED_PLAYERS_CLEANUP_OK: actors=0 roster=0 chat=0 mount_scenes=0 hero_scene=null scene_root=null")
+
+func _exit_tree() -> void:
+	clear_cache()
+
 func _update_active_actors(delta: float, hero: Node3D) -> void:
 	for actor_id in _active_actors.keys():
 		var actor := _active_actors[actor_id] as Node3D

@@ -30,6 +30,25 @@ func _ready() -> void:
   gear.equipment_changed.connect(_on_equipment_changed)
  print("MOUNT_SYSTEM_READY: offline=true cc0_models=3")
 
+func clear_cache() -> void:
+ if is_instance_valid(mount_visual):
+  var mount_parent: Node = mount_visual.get_parent()
+  if is_instance_valid(mount_parent):
+   mount_parent.remove_child(mount_visual)
+  mount_visual.free()
+ mount_visual = null
+ if is_instance_valid(hero):
+  hero.set("move_speed",_base_move_speed)
+ hero = null
+ _hero_model = null
+ _rider_original_bone_rotations.clear()
+ mounted = false
+ active_mount_type = ""
+ print("MOUNT_SYSTEM_CLEANUP_OK: mount_visual=null hero=null model=null bone_rotations=0")
+
+func _exit_tree() -> void:
+ clear_cache()
+
 func bind_hero(value: Node3D) -> void:
  if not value is CharacterBody3D: return
  hero = value as CharacterBody3D

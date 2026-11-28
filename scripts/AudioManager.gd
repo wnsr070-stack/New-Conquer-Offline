@@ -333,9 +333,31 @@ func get_sfx_bus_index() -> int:
 	return AudioServer.get_bus_index("SFX")
 
 func clear_cache() -> void:
-	if _bgm_tween != null and _bgm_tween.is_running():
+	if _bgm_tween != null and _bgm_tween.is_valid():
 		_bgm_tween.kill()
-	for player in _bgm_players:
+	_bgm_tween = null
+	for player in _bgm_players.duplicate():
+		if not is_instance_valid(player):
+			continue
 		player.stop()
-	for player in _sfx_pool:
+		if player.get_parent() == self:
+			remove_child(player)
+		player.free()
+	_bgm_players.clear()
+	for player in _sfx_pool.duplicate():
+		if not is_instance_valid(player):
+			continue
 		player.stop()
+		if player.get_parent() == self:
+			remove_child(player)
+		player.free()
+	_sfx_pool.clear()
+	_bgm_streams.clear()
+	_bound_button_ids.clear()
+	_active_bgm_index = -1
+	_sfx_cursor = 0
+	_current_bgm_name = ""
+	_last_sfx_name = ""
+
+func _exit_tree() -> void:
+	clear_cache()

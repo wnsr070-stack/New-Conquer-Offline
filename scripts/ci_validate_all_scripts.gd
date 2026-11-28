@@ -49,13 +49,30 @@ func _scan_directory(directory_path: String) -> bool:
 				directory.list_dir_end()
 				return false
 			print("GODOT_GDSCRIPT_SYNTAX_OK: ", path)
+			script = null
+			loaded = null
 		entry = directory.get_next()
 	directory.list_dir_end()
 	return true
 
 func _finish_with_cleanup(exit_code: int) -> void:
+	_clear_autoload_runtime_references()
 	_free_root_children()
+	failures.clear()
+	checked = 0
+	for frame in range(3):
+		await process_frame
 	quit(exit_code)
+
+func _clear_autoload_runtime_references() -> void:
+	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager"]:
+		var manager: Node = root.get_node_or_null(String(autoload_name))
+		if manager == null:
+			continue
+		manager.set_process(false)
+		manager.set_physics_process(false)
+		if manager.has_method("clear_cache"):
+			manager.call("clear_cache")
 
 func _free_root_children() -> void:
 	var children: Array[Node] = root.get_children()
@@ -65,6 +82,5 @@ func _free_root_children() -> void:
 			continue
 		if child.get_parent() == root:
 			root.remove_child(child)
-		var child_object: Object = child
-		if child_object is Object and not (child_object is RefCounted):
-			child_object.free()
+		child.free()
+	children.clear()

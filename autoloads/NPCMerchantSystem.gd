@@ -105,8 +105,10 @@ func _ready() -> void:
  print("NPC_MERCHANT_SYSTEM_READY: imported_character_models_only=true")
 
 func _exit_tree() -> void:
- # The city may already have freed its children before this autoload exits.
- # Validate every Variant before casting or dereferencing it.
+ clear_cache()
+
+func clear_cache() -> void:
+ # The city scene may own live NPCs; only free detached roots here.
  for npc_value: Variant in _npc_nodes.values():
   if not is_instance_valid(npc_value):
    continue

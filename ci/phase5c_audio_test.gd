@@ -59,47 +59,14 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
-	var simulated := root.get_node_or_null("SimulatedPlayersSystem")
-	if simulated != null:
-		simulated.set_process(false)
-		simulated.set_physics_process(false)
-		var actors: Variant = simulated.get("_active_actors")
-		if actors is Dictionary:
-			for actor in actors.values():
-				if is_instance_valid(actor) and actor is Node:
-					var actor_parent: Node = actor.get_parent()
-					if is_instance_valid(actor_parent):
-						actor_parent.remove_child(actor)
-					actor.free()
-			actors.clear()
-		for property_name in ["_roster", "_chat_history", "_mount_scenes"]:
-			var value: Variant = simulated.get(property_name)
-			if value is Array or value is Dictionary:
-				value.clear()
-		simulated.set("_hero_scene", null)
-		simulated.set("_scene_root", null)
-	var audio := root.get_node_or_null("AudioManager")
-	if audio != null:
-		audio.set_process(false)
-		audio.set_physics_process(false)
-		var tween: Variant = audio.get("_bgm_tween")
-		if tween is Tween and tween.is_valid():
-			tween.kill()
-		for property_name in ["_bgm_players", "_sfx_pool"]:
-			var players: Variant = audio.get(property_name)
-			if players is Array:
-				for player in players:
-					if is_instance_valid(player) and player is AudioStreamPlayer:
-						player.stop()
-				players.clear()
-		for property_name in ["_bgm_streams", "_bound_button_ids"]:
-			var value: Variant = audio.get(property_name)
-			if value is Dictionary:
-				value.clear()
-		audio.set("_bgm_tween", null)
-	var loot := root.get_node_or_null("LootDropManager")
-	if loot != null and loot.has_method("clear_cache"):
-		loot.call("clear_cache")
+	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager"]:
+		var manager: Node = root.get_node_or_null(String(autoload_name))
+		if manager == null:
+			continue
+		manager.set_process(false)
+		manager.set_physics_process(false)
+		if manager.has_method("clear_cache"):
+			manager.call("clear_cache")
 
 func _stop_all_root_processing() -> void:
 	var nodes: Array[Node] = []
@@ -124,5 +91,6 @@ func _free_root_children() -> void:
 		var child := root_node.get_child(i)
 		root_node.remove_child(child)
 		child.free()
+	await process_frame
 	await process_frame
 	await process_frame

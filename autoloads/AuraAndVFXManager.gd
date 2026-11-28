@@ -37,10 +37,10 @@ func cleanup_all() -> void:
  for node in _active_effect_roots:
   if not is_instance_valid(node):
    continue
-  if node.is_inside_tree():
-   node.queue_free()
-  else:
-   node.free()
+  var node_parent: Node = node.get_parent()
+  if is_instance_valid(node_parent):
+   node_parent.remove_child(node)
+  node.free()
   freed_roots += 1
  _active_effect_roots.clear()
  # Drop every strong cache reference. SpriteFrames owns its AtlasTexture frames,
