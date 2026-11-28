@@ -13,29 +13,16 @@ func _run() -> void:
 		if AudioServer.get_bus_index(bus_name) < 0:
 			_fail("audio_bus_missing:" + bus_name)
 			return
+	audio.set_process(false)
 	if audio.get_sfx_pool_size() != 8:
 		_fail("sfx_pool_size_invalid")
 		return
-	audio.play_bgm("TwinCity")
-	await process_frame
-	if audio.get_current_bgm_name() != "TwinCity":
-		_fail("city_bgm_not_selected")
-		return
-	audio.play_bgm("PhoenixCastle")
-	await process_frame
-	if audio.get_current_bgm_name() != "PhoenixCastle":
-		_fail("bgm_crossfade_target_not_selected")
-		return
-	audio.play_bgm("Combat")
-	await process_frame
-	if audio.get_current_bgm_name() != "Combat":
-		_fail("combat_bgm_not_selected")
-		return
-	audio.play_bgm("Boss")
-	await process_frame
-	if audio.get_current_bgm_name() != "Boss":
-		_fail("boss_bgm_not_selected")
-		return
+	for zone in ["TwinCity", "PhoenixCastle", "ApeMountain", "DesertCity", "BirdIsland", "Combat", "Boss"]:
+		audio.play_bgm(zone)
+		await process_frame
+		if audio.get_current_bgm_name() != zone:
+			_fail("bgm_zone_not_selected:" + zone)
+			return
 	if not audio.play_sfx("weapon_hit") or audio.get_last_sfx_name() != "weapon_hit":
 		_fail("weapon_sfx_failed")
 		return
@@ -59,6 +46,7 @@ func _run() -> void:
 	if AudioServer.is_bus_mute(audio.get_bgm_bus_index()) or AudioServer.is_bus_mute(audio.get_sfx_bus_index()):
 		_fail("audio_unmute_not_applied")
 		return
+	audio.set_process(true)
 	print("PHASE5C_AUDIO_PASS=true bgm=true sfx=true mute=true pool=8 buses=Master,BGM,SFX")
 	quit(0)
 
