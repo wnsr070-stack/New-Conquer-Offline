@@ -55,17 +55,74 @@ func _fail(reason: String) -> void:
 	_finish_with_cleanup(1)
 
 func _finish_with_cleanup(exit_code: int) -> void:
-	_free_root_children()
+	await _free_root_children()
 	quit(exit_code)
 
+func _clear_autoload_runtime_references() -> void:
+	var simulated := root.get_node_or_null("SimulatedPlayersSystem")
+	if simulated != null:
+		simulated.set_process(false)
+		simulated.set_physics_process(false)
+		var actors: Variant = simulated.get("_active_actors")
+		if actors is Dictionary:
+			for actor in actors.values():
+				if is_instance_valid(actor) and actor is Node:
+					var actor_parent := actor.get_parent()
+					if is_instance_valid(actor_parent):
+						actor_parent.remove_child(actor)
+					actor.free()
+			actors.clear()
+		for property_name in ["_roster", "_chat_history", "_mount_scenes"]:
+			var value: Variant = simulated.get(property_name)
+			if value is Array or value is Dictionary:
+				value.clear()
+		simulated.set("_hero_scene", null)
+		simulated.set("_scene_root", null)
+	var audio := root.get_node_or_null("AudioManager")
+	if audio != null:
+		audio.set_process(false)
+		audio.set_physics_process(false)
+		var tween: Variant = audio.get("_bgm_tween")
+		if tween is Tween and tween.is_valid():
+			tween.kill()
+		for property_name in ["_bgm_players", "_sfx_pool"]:
+			var players: Variant = audio.get(property_name)
+			if players is Array:
+				for player in players:
+					if is_instance_valid(player) and player is AudioStreamPlayer:
+						player.stop()
+				players.clear()
+		for property_name in ["_bgm_streams", "_bound_button_ids"]:
+			var value: Variant = audio.get(property_name)
+			if value is Dictionary:
+				value.clear()
+		audio.set("_bgm_tween", null)
+	var loot := root.get_node_or_null("LootDropManager")
+	if loot != null and loot.has_method("clear_cache"):
+		loot.call("clear_cache")
+
+func _stop_all_root_processing() -> void:
+	var nodes: Array[Node] = []
+	for root_child in root.get_children():
+		nodes.append(root_child)
+		nodes.append_array(root_child.find_children("*", "Node", true, false))
+	for node in nodes:
+		if is_instance_valid(node):
+			node.set_process(false)
+			node.set_physics_process(false)
+			if node is Timer:
+				(node as Timer).stop()
+			elif node is AudioStreamPlayer:
+				(node as AudioStreamPlayer).stop()
+
 func _free_root_children() -> void:
-	var children: Array[Node] = root.get_children()
-	children.reverse()
-	for child in children:
-		if not is_instance_valid(child):
-			continue
-		if child.get_parent() == root:
-			root.remove_child(child)
-		var child_object: Object = child
-		if child_object is Object and not (child_object is RefCounted):
-			child_object.free()
+	current_scene = null
+	_clear_autoload_runtime_references()
+	_stop_all_root_processing()
+	var root_node := root
+	for i in range(root_node.get_child_count() - 1, -1, -1):
+		var child := root_node.get_child(i)
+		root_node.remove_child(child)
+		child.free()
+	await process_frame
+	await process_frame

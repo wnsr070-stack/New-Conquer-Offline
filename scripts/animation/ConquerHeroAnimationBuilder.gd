@@ -95,9 +95,20 @@ func _finish_with_cleanup(exit_code: int, rig_data: Dictionary = {}) -> void:
  rig_root = null
  await process_frame
  await process_frame
- await RenderingServer.frame_post_draw
- print("PHASE4A_ANIMATION_BUILDER_CLEANUP_OK: rig_freed=true resources_released=true render_flush_frames=2")
+ print("PHASE4A_ANIMATION_BUILDER_CLEANUP_OK: rig_freed=true process_frames=2")
  quit(exit_code)
+
+func _remove_null_mesh_instances_recursive(parent: Node) -> void:
+ var children: Array[Node] = []
+ for child in parent.get_children():
+  children.append(child)
+ for child in children:
+  if not is_instance_valid(child):
+   continue
+  _remove_null_mesh_instances_recursive(child)
+  if child is MeshInstance3D and (child as MeshInstance3D).mesh == null:
+   parent.remove_child(child)
+   child.free()
 
 func _load_rig(path: String) -> Dictionary:
  var packed := ResourceLoader.load(path) as PackedScene
@@ -109,25 +120,12 @@ func _load_rig(path: String) -> Dictionary:
  if not is_instance_valid(rig_root):
   push_error("RANGER_RIG_INSTANCE_INVALID: " + path)
   return {}
+ _remove_null_mesh_instances_recursive(rig_root)
  root.add_child(rig_root)
  await process_frame
  if not is_instance_valid(rig_root):
   push_error("RANGER_RIG_INVALID_AFTER_IMPORT_FRAME: " + path)
   return {}
- var null_mesh_nodes: Array[Node] = []
- for mesh_node in rig_root.find_children("*", "MeshInstance3D", true, false):
-  if not is_instance_valid(mesh_node):
-   continue
-  var mesh_instance := mesh_node as MeshInstance3D
-  if mesh_instance.mesh == null:
-   null_mesh_nodes.append(mesh_instance)
- for null_mesh_node in null_mesh_nodes:
-  if not is_instance_valid(null_mesh_node):
-   continue
-  var mesh_parent := null_mesh_node.get_parent()
-  if is_instance_valid(mesh_parent):
-   mesh_parent.remove_child(null_mesh_node)
-  null_mesh_node.free()
  var skeletons := rig_root.find_children("*", "Skeleton3D", true, false)
  if skeletons.is_empty():
   push_error("RANGER_SKELETON_MISSING: " + path)

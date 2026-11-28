@@ -689,7 +689,14 @@ func _attach_weapon(hand_side: String,family: String) -> void:
  weapon_nodes.append(socket)
  if not is_instance_valid(skeleton) or not is_instance_valid(socket) or not is_instance_valid(weapon): return
  skeleton.force_update_all_bone_transforms()
- await get_tree().process_frame
+ var attach_frame_timer := Timer.new()
+ attach_frame_timer.one_shot = true
+ attach_frame_timer.process_callback = Timer.TIMER_PROCESS_IDLE
+ add_child(attach_frame_timer)
+ attach_frame_timer.start(0.0)
+ await attach_frame_timer.timeout
+ if is_instance_valid(attach_frame_timer):
+  attach_frame_timer.queue_free()
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  if not is_instance_valid(skeleton) or not is_instance_valid(socket) or not is_instance_valid(weapon): return
  skeleton.force_update_all_bone_transforms()
