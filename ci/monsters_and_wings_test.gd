@@ -15,6 +15,14 @@ func _run() -> void:
 	if database == null or gear == null or state == null or quests == null or loot == null:
 		_fail("required_autoload_missing")
 		return
+	if not loot.is_asset_manifest_valid():
+		_fail("loot_asset_manifest_not_loaded_or_invalid: " + str(loot.get_asset_manifest_summary()))
+		return
+	var loot_manifest: Dictionary = loot.get_asset_manifest_summary()
+	if int(loot_manifest.get("definitions", 0)) != 14:
+		_fail("loot_asset_manifest_definition_count_invalid: " + str(loot_manifest))
+		return
+	print("PHASE4D_LOOT_RUNTIME_MANIFEST_ASSERT_OK: definitions=14 valid=true manager=LootDropManager")
 
 	for tier_id in ["wing_sky_feather", "wing_azure_dragon", "wing_celestial_phoenix"]:
 		for plus in range(0, 13):

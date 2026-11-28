@@ -2,37 +2,26 @@ extends SceneTree
 
 var failures: Array[String] = []
 var checked: int = 0
-var _owned_nodes: Array[Node] = []
+const EXCLUDED_GENERATED_DIRS := [".git", ".godot", ".cache", ".venv"]
 
 func _initialize() -> void:
 	call_deferred("_validate_all_scripts")
 
 func _validate_all_scripts() -> void:
-	_scan_directory("res://scripts")
-	_scan_directory("res://ci")
-	var exit_code := 0
-	if failures.is_empty():
-		print("GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true checked=", checked)
-	else:
-		for failure in failures:
-			push_error("GODOT_GDSCRIPT_SYNTAX_GATE_FAIL: " + failure)
-		exit_code = 1
-	await _cleanup_and_quit(exit_code)
+	var scan_ok := _scan_directory("res://")
+	if scan_ok and failures.is_empty():
+		print("GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true checked=", checked, " scope=res://")
+		quit(0)
+		return
+	for failure in failures:
+		push_error("GODOT_GDSCRIPT_SYNTAX_GATE_FAIL: " + failure)
+	quit(1)
 
-func _cleanup_and_quit(exit_code: int) -> void:
-	for node in _owned_nodes:
-		if is_instance_valid(node):
-			node.queue_free()
-	_owned_nodes.clear()
-	await process_frame
-	await process_frame
-	quit(exit_code)
-
-func _scan_directory(directory_path: String) -> void:
+func _scan_directory(directory_path: String) -> bool:
 	var directory := DirAccess.open(directory_path)
 	if directory == null:
-		failures.append("Cannot open directory: " + directory_path)
-		return
+		failures.append("Cannot open project directory: " + directory_path)
+		return false
 	directory.list_dir_begin()
 	var entry := directory.get_next()
 	while not entry.is_empty():
@@ -41,15 +30,25 @@ func _scan_directory(directory_path: String) -> void:
 			continue
 		var path := directory_path.path_join(entry)
 		if directory.current_is_dir():
-			_scan_directory(path)
+			if entry in EXCLUDED_GENERATED_DIRS:
+				entry = directory.get_next()
+				continue
+			if not _scan_directory(path):
+				directory.list_dir_end()
+				return false
 		elif entry.get_extension().to_lower() == "gd":
 			checked += 1
-			var resource: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
-			if resource == null or not (resource is GDScript):
-				failures.append(path)
-			else:
-				print("GODOT_GDSCRIPT_SYNTAX_OK: ", path)
-			resource = null
+			var loaded: Variant = load(path)
+			if not (loaded is GDScript):
+				failures.append("load(path) did not return GDScript: " + path)
+				directory.list_dir_end()
+				return false
+			var script := loaded as GDScript
+			if not script.can_instantiate():
+				failures.append("GDScript cannot instantiate: " + path)
+				directory.list_dir_end()
+				return false
+			print("GODOT_GDSCRIPT_SYNTAX_OK: ", path)
 		entry = directory.get_next()
 	directory.list_dir_end()
-	directory = null
+	return true
