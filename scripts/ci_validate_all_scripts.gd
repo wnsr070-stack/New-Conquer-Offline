@@ -11,11 +11,11 @@ func _validate_all_scripts() -> void:
 	var scan_ok := _scan_directory("res://")
 	if scan_ok and failures.is_empty():
 		print("GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true checked=", checked, " scope=res://")
-		quit(0)
+		_finish_with_cleanup(0)
 		return
 	for failure in failures:
 		push_error("GODOT_GDSCRIPT_SYNTAX_GATE_FAIL: " + failure)
-	quit(1)
+	_finish_with_cleanup(1)
 
 func _scan_directory(directory_path: String) -> bool:
 	var directory := DirAccess.open(directory_path)
@@ -52,3 +52,19 @@ func _scan_directory(directory_path: String) -> bool:
 		entry = directory.get_next()
 	directory.list_dir_end()
 	return true
+
+func _finish_with_cleanup(exit_code: int) -> void:
+	_free_root_children()
+	quit(exit_code)
+
+func _free_root_children() -> void:
+	var children: Array[Node] = root.get_children()
+	children.reverse()
+	for child in children:
+		if not is_instance_valid(child):
+			continue
+		if child.get_parent() == root:
+			root.remove_child(child)
+		var child_object: Object = child
+		if child_object is Object and not (child_object is RefCounted):
+			child_object.free()

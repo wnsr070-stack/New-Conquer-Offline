@@ -46,10 +46,26 @@ func _run() -> void:
 	if AudioServer.is_bus_mute(audio.get_bgm_bus_index()) or AudioServer.is_bus_mute(audio.get_sfx_bus_index()):
 		_fail("audio_unmute_not_applied")
 		return
-	audio.set_process(true)
+	audio.set_process(false)
 	print("PHASE5C_AUDIO_PASS=true bgm=true sfx=true mute=true pool=8 buses=Master,BGM,SFX")
-	quit(0)
+	_finish_with_cleanup(0)
 
 func _fail(reason: String) -> void:
 	push_error("PHASE5C_AUDIO_FAIL: " + reason)
-	quit(1)
+	_finish_with_cleanup(1)
+
+func _finish_with_cleanup(exit_code: int) -> void:
+	_free_root_children()
+	quit(exit_code)
+
+func _free_root_children() -> void:
+	var children: Array[Node] = root.get_children()
+	children.reverse()
+	for child in children:
+		if not is_instance_valid(child):
+			continue
+		if child.get_parent() == root:
+			root.remove_child(child)
+		var child_object: Object = child
+		if child_object is Object and not (child_object is RefCounted):
+			child_object.free()

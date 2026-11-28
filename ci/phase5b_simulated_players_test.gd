@@ -3,6 +3,7 @@ extends SceneTree
 const SimulatedPlayers = preload("res://scripts/SimulatedPlayersSystem.gd")
 
 var chat_events: Array[Dictionary] = []
+var _created_system: Variant = null
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -11,8 +12,11 @@ func _run() -> void:
 	await process_frame
 	var system: Node = root.get_node_or_null("SimulatedPlayersSystem")
 	if system == null:
-		system = SimulatedPlayers.new()
-		root.add_child(system)
+		var created_instance: Variant = SimulatedPlayers.new()
+		if created_instance is Object and not (created_instance is RefCounted):
+			_created_system = created_instance
+			system = created_instance as Node
+			root.add_child(system)
 		await process_frame
 	if system == null:
 		_fail("simulated_players_autoload_missing")
@@ -88,11 +92,33 @@ func _run() -> void:
 		_fail("chat_history_not_updated")
 		return
 	print("PHASE5B_SIMULATED_PLAYERS_PASS=true total=85 twin_city=30 subcities=40 wilderness=15 active_cap=30 activation=55m hunters_visible=4 movement=true chat=true visual_only_combat=true")
-	quit(0)
+	_finish_with_cleanup(0)
 
 func _on_chat_message(channel: String, speaker: String, message: String) -> void:
 	chat_events.append({"channel": channel, "speaker": speaker, "message": message})
 
 func _fail(reason: String) -> void:
 	push_error("PHASE5B_SIMULATED_PLAYERS_FAIL: " + reason)
-	quit(1)
+	_finish_with_cleanup(1)
+
+func _finish_with_cleanup(exit_code: int) -> void:
+	if is_instance_valid(_created_system) and _created_system is Object and not (_created_system is RefCounted):
+		var created_node := _created_system as Node
+		if created_node.get_parent() == root:
+			root.remove_child(created_node)
+		created_node.free()
+	_created_system = null
+	_free_root_children()
+	quit(exit_code)
+
+func _free_root_children() -> void:
+	var children: Array[Node] = root.get_children()
+	children.reverse()
+	for child in children:
+		if not is_instance_valid(child):
+			continue
+		if child.get_parent() == root:
+			root.remove_child(child)
+		var child_object: Object = child
+		if child_object is Object and not (child_object is RefCounted):
+			child_object.free()

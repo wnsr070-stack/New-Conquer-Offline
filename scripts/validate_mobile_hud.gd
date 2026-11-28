@@ -24,7 +24,7 @@ func _run_functional_tests() -> void:
     for script in scripts:
         _check(script != null, "required script preload")
     if not failures.is_empty():
-        quit(1)
+        _finish_with_cleanup(1)
         return
     print("PHASE5A_MOBILE_HUD_PARSE_OK")
 
@@ -39,7 +39,7 @@ func _run_functional_tests() -> void:
     var loot = root.get_node_or_null("LootDropManager")
     _check(settings != null and state != null and world_map != null and loot != null, "required autoloads available")
     if settings == null or state == null or world_map == null or loot == null:
-        quit(1)
+        _finish_with_cleanup(1)
         return
 
     # Wait for the actual scene HeroController; the loot test must not use a fake player.
@@ -55,7 +55,7 @@ func _run_functional_tests() -> void:
         await process_frame
     _check(gameplay_hero != null and gameplay_hero.get("camera_pivot") is Node3D, "live TwinCity HeroController initialized")
     if gameplay_hero == null:
-        quit(1)
+        _finish_with_cleanup(1)
         return
 
     settings.set_process(false)
@@ -164,7 +164,9 @@ func _run_functional_tests() -> void:
     var reloaded = GAME_SETTINGS_SCRIPT.new()
     reloaded._load_settings()
     _check(absf(float(reloaded.get_setting("camera_sensitivity")) - 1.7) < 0.001 and absf(float(reloaded.get_setting("music_volume")) - 42.0) < 0.001, "settings config reload preserves values")
-    reloaded.free()
+    var reloaded_object: Object = reloaded
+    if is_instance_valid(reloaded_object) and reloaded_object is Object and not (reloaded_object is RefCounted):
+        reloaded_object.free()
 
     # Restore the user's save/settings and clean up temporary test nodes before the scene reload.
     state.player_data = original_player_data
@@ -225,7 +227,23 @@ func _run_functional_tests() -> void:
 
     if failures.is_empty():
         print("SETTINGS_FUNCTIONAL_TEST_PASS=true")
-        quit(0)
+        _finish_with_cleanup(0)
     else:
         print("SETTINGS_FUNCTIONAL_TEST_PASS=false failures=", failures.size(), " details=", failures)
-        quit(1)
+        _finish_with_cleanup(1)
+
+func _finish_with_cleanup(exit_code: int) -> void:
+    _free_root_children()
+    quit(exit_code)
+
+func _free_root_children() -> void:
+    var children: Array[Node] = root.get_children()
+    children.reverse()
+    for child in children:
+        if not is_instance_valid(child):
+            continue
+        if child.get_parent() == root:
+            root.remove_child(child)
+        var child_object: Object = child
+        if child_object is Object and not (child_object is RefCounted):
+            child_object.free()

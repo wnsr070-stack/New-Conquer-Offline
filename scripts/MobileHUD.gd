@@ -2058,12 +2058,27 @@ func _run_mobile_hud_preview() -> void:
  await _finish_mobile_hud_preview(0)
 
 func _finish_mobile_hud_preview(exit_code: int) -> void:
+ var tree := get_tree()
  _cleanup_character_preview()
- await get_tree().process_frame
+ await RenderingServer.frame_post_draw
  if exit_code == 0:
   print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true nodes_freed=true")
   print("VISUAL_POLISH_AND_CLEANUP_PASS=true")
- get_tree().quit(exit_code)
+ _free_preview_root_children(tree)
+ tree.quit(exit_code)
+
+func _free_preview_root_children(tree: SceneTree) -> void:
+ var root_node: Window = tree.root
+ var children: Array[Node] = root_node.get_children()
+ children.reverse()
+ for child in children:
+  if not is_instance_valid(child):
+   continue
+  if child.get_parent() == root_node:
+   root_node.remove_child(child)
+  var child_object: Object = child
+  if child_object is Object and not (child_object is RefCounted):
+   child_object.free()
 
 func _cleanup_character_preview() -> void:
  if is_instance_valid(_character_preview_container):

@@ -148,8 +148,7 @@ func _run() -> void:
 		return
 
 	print("MONSTERS_AND_WINGS_SYSTEM_PASS=true wings=true tiers=3 plus=0..12 stats=true equip_unequip=true camps=40 activation=45m active_cap=80 major_bosses=4 reborn_drops=8")
-	_cleanup_test_state()
-	quit(0)
+	_finish_with_cleanup(0)
 
 func _cleanup_test_state() -> void:
 	if _gear_system != null and _has_original_equipment:
@@ -162,5 +161,21 @@ func _cleanup_test_state() -> void:
 
 func _fail(reason: String) -> void:
 	push_error("MONSTERS_AND_WINGS_SYSTEM_FAIL: " + reason)
+	_finish_with_cleanup(1)
+
+func _finish_with_cleanup(exit_code: int) -> void:
 	_cleanup_test_state()
-	quit(1)
+	_free_root_children()
+	quit(exit_code)
+
+func _free_root_children() -> void:
+	var children: Array[Node] = root.get_children()
+	children.reverse()
+	for child in children:
+		if not is_instance_valid(child):
+			continue
+		if child.get_parent() == root:
+			root.remove_child(child)
+		var child_object: Object = child
+		if child_object is Object and not (child_object is RefCounted):
+			child_object.free()

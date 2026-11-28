@@ -54,30 +54,48 @@ func _initialize() -> void:
 
 func _build() -> void:
  var male := _load_rig(MALE_MODEL)
- if male == null: quit(2); return
+ if male == null: _finish_with_cleanup(2); return
  var skeleton := male["skeleton"] as Skeleton3D
  var female_skeleton := skeleton
  var mapping := _resolve_bones(skeleton)
  if mapping.size() < 18:
   push_error("RANGER_RIG_BONE_MAPPING_INCOMPLETE: " + str(mapping))
-  quit(4); return
+  _finish_with_cleanup(4, male.get("root") as Node); return
  for key in mapping:
   if female_skeleton.find_bone(str(mapping[key])) < 0:
    push_error("RANGER_GENDER_RIG_MISMATCH: " + str(key) + " -> " + str(mapping[key]))
-   quit(5); return
+   _finish_with_cleanup(5, male.get("root") as Node); return
  var library := AnimationLibrary.new()
  for clip in CLIPS:
   var animation := _make_animation(clip, skeleton, male["skeleton_path"], mapping)
   var err := library.add_animation(clip, animation)
-  if err != OK: push_error("ANIMATION_ADD_FAILED: " + clip); quit(6); return
+  if err != OK: push_error("ANIMATION_ADD_FAILED: " + clip); _finish_with_cleanup(6, male.get("root") as Node); return
  DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/phase4/animations"))
  var save_err := ResourceSaver.save(library, OUTPUT)
- if save_err != OK: push_error("ANIMATION_SAVE_FAILED: " + str(save_err)); quit(7); return
+ if save_err != OK: push_error("ANIMATION_SAVE_FAILED: " + str(save_err)); _finish_with_cleanup(7, male.get("root") as Node); return
  var loaded := ResourceLoader.load(OUTPUT, "AnimationLibrary", ResourceLoader.CACHE_MODE_IGNORE) as AnimationLibrary
  if loaded == null or loaded.get_animation_list().size() != CLIPS.size():
-  push_error("ANIMATION_RELOAD_VALIDATION_FAILED"); quit(8); return
+  push_error("ANIMATION_RELOAD_VALIDATION_FAILED"); _finish_with_cleanup(8, male.get("root") as Node); return
  print("PHASE4A_ANIMATION_LIBRARY_OK: animations=", CLIPS.size(), " mapped_bones=", mapping.size(), " rig=Male_Ranger_only")
- quit(0)
+ _finish_with_cleanup(0, male.get("root") as Node)
+
+func _finish_with_cleanup(exit_code: int, rig_root: Node = null) -> void:
+ var rig_object: Object = rig_root if rig_root != null else null
+ if is_instance_valid(rig_object) and rig_object is Object and not (rig_object is RefCounted):
+  if rig_root.get_parent() != null:
+   rig_root.get_parent().remove_child(rig_root)
+  rig_object.free()
+ var children: Array[Node] = root.get_children()
+ children.reverse()
+ for child in children:
+  if not is_instance_valid(child):
+   continue
+  if child.get_parent() == root:
+   root.remove_child(child)
+  var child_object: Object = child
+  if child_object is Object and not (child_object is RefCounted):
+   child_object.free()
+ quit(exit_code)
 
 func _load_rig(path: String) -> Dictionary:
  var packed := ResourceLoader.load(path) as PackedScene

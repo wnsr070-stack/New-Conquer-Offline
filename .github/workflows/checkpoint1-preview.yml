@@ -737,7 +737,7 @@ jobs:
           grep -q 'CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)' scripts/MobileHUD.gd
           grep -q 'CHARACTER_PREVIEW_CAMERA_FOV := 42.0' scripts/MobileHUD.gd
           test "$(grep -o '<circle' assets/ui/hero_portrait.svg | wc -l)" -eq 1
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|ObjectDB instances leaked" artifacts/syntax_gate.log artifacts/monsters_and_wings_test.log artifacts/settings_functional_test.log artifacts/mobile_hud_preview.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|ObjectDB instances leaked" artifacts/syntax_gate.log artifacts/monsters_and_wings_test.log artifacts/phase5b_simulated_players_test.log artifacts/phase5c_audio_test.log artifacts/hero_animation_build.log artifacts/settings_functional_test.log artifacts/mobile_hud_preview.log
           echo "VISUAL_POLISH_AND_CLEANUP_PASS=true"
 
       - name: Test mount, equipment and capture three mounted animals in Twin City
