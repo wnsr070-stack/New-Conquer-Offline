@@ -165,6 +165,7 @@ func _fail(reason: String) -> void:
 
 func _finish_with_cleanup(exit_code: int) -> void:
 	_cleanup_test_state()
+	AssetLoader.clear_cached_prototypes()
 	await _free_root_children()
 	_loot_manager = null
 	_gear_system = null
@@ -203,8 +204,9 @@ func _free_root_children() -> void:
 	var root_node := root
 	for i in range(root_node.get_child_count() - 1, -1, -1):
 		var child := root_node.get_child(i)
-		root_node.remove_child(child)
-		child.free()
+		if ProjectSettings.has_setting("autoload/" + child.name):
+			continue
+		child.queue_free()
 	await process_frame
 	await process_frame
 	await process_frame

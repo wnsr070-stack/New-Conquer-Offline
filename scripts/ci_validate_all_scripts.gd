@@ -57,7 +57,8 @@ func _scan_directory(directory_path: String) -> bool:
 
 func _finish_with_cleanup(exit_code: int) -> void:
 	_clear_autoload_runtime_references()
-	_free_root_children()
+	AssetLoader.clear_cached_prototypes()
+	await _free_root_children()
 	failures.clear()
 	checked = 0
 	for frame in range(3):
@@ -78,9 +79,7 @@ func _free_root_children() -> void:
 	var children: Array[Node] = root.get_children()
 	children.reverse()
 	for child in children:
-		if not is_instance_valid(child):
+		if not is_instance_valid(child) or ProjectSettings.has_setting("autoload/" + child.name):
 			continue
-		if child.get_parent() == root:
-			root.remove_child(child)
-		child.free()
+		child.queue_free()
 	children.clear()

@@ -2073,6 +2073,7 @@ func _finish_mobile_hud_preview(exit_code: int) -> void:
  var tree := get_tree()
  _cleanup_character_preview()
  _prepare_autoload_runtime_cleanup(tree)
+ AssetLoader.clear_cached_prototypes()
  _clear_mobile_hud_member_references()
  _free_preview_root_children(tree)
  for frame in range(3):
@@ -2110,48 +2111,24 @@ func _free_preview_root_children(tree: SceneTree) -> void:
  var root_node := tree.root
  for i in range(root_node.get_child_count() - 1, -1, -1):
   var child := root_node.get_child(i)
-  root_node.remove_child(child)
-  child.free()
+  if ProjectSettings.has_setting("autoload/" + child.name):
+   continue
+  child.queue_free()
 
 func _cleanup_character_preview() -> void:
  var viewport := _character_preview_viewport
  if is_instance_valid(viewport):
   viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-  var preview_world_3d: World3D = viewport.world_3d
-  if is_instance_valid(preview_world_3d):
-   preview_world_3d.environment = null
-   viewport.world_3d = null
-   preview_world_3d = null
- if is_instance_valid(_character_preview_camera):
-  var camera_parent := _character_preview_camera.get_parent()
-  if is_instance_valid(camera_parent):
-   camera_parent.remove_child(_character_preview_camera)
-  _character_preview_camera.free()
- if is_instance_valid(_character_preview_model) and _character_preview_model.get_parent() != _character_preview_controller:
-  var model_parent := _character_preview_model.get_parent()
-  if is_instance_valid(model_parent):
-   model_parent.remove_child(_character_preview_model)
-  _character_preview_model.free()
- if is_instance_valid(_character_preview_viewport):
-  var viewport_parent := _character_preview_viewport.get_parent()
-  if is_instance_valid(viewport_parent):
-   viewport_parent.remove_child(_character_preview_viewport)
-  _character_preview_viewport.free()
- if is_instance_valid(_character_preview_controller):
-  var controller_parent := _character_preview_controller.get_parent()
-  if is_instance_valid(controller_parent):
-   controller_parent.remove_child(_character_preview_controller)
-  _character_preview_controller.free()
- if is_instance_valid(_character_preview_world):
-  var world_parent := _character_preview_world.get_parent()
-  if is_instance_valid(world_parent):
-   world_parent.remove_child(_character_preview_world)
-  _character_preview_world.free()
+  viewport.msaa_3d = Viewport.MSAA_DISABLED
+  viewport.world_3d = null
  if is_instance_valid(_character_preview_container):
-  var preview_parent := _character_preview_container.get_parent()
-  if is_instance_valid(preview_parent):
-   preview_parent.remove_child(_character_preview_container)
-  _character_preview_container.free()
+  _character_preview_container.queue_free()
+ elif is_instance_valid(viewport):
+  viewport.queue_free()
+ elif is_instance_valid(_character_preview_world):
+  _character_preview_world.queue_free()
+ elif is_instance_valid(_character_preview_controller):
+  _character_preview_controller.queue_free()
  _character_preview_viewport = null
  _character_preview_camera = null
  _character_preview_model = null

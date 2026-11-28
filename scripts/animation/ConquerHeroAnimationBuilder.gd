@@ -93,6 +93,7 @@ func _finish_with_cleanup(exit_code: int, rig_data: Dictionary = {}) -> void:
   rig_root.free()
  rig_data.clear()
  rig_root = null
+ AssetLoader.clear_cached_prototypes()
  await process_frame
  await process_frame
  print("PHASE4A_ANIMATION_BUILDER_CLEANUP_OK: rig_freed=true process_frames=2")
@@ -106,7 +107,14 @@ func _remove_null_mesh_instances_recursive(parent: Node) -> void:
   if not is_instance_valid(child):
    continue
   _remove_null_mesh_instances_recursive(child)
-  if child is MeshInstance3D and (child as MeshInstance3D).mesh == null:
+  var remove_mesh_node := false
+  if child is MeshInstance3D:
+   var mesh_instance := child as MeshInstance3D
+   remove_mesh_node = mesh_instance.mesh == null or mesh_instance.mesh.get_surface_count() == 0
+  elif child.is_class("ImporterMeshInstance3D"):
+   var importer_mesh: Variant = child.get("mesh")
+   remove_mesh_node = importer_mesh == null or (importer_mesh.has_method("get_surface_count") and importer_mesh.get_surface_count() == 0)
+  if remove_mesh_node:
    parent.remove_child(child)
    child.free()
 
