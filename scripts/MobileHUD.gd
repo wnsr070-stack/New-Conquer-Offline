@@ -2157,11 +2157,11 @@ func _validate_mobile_hud_icons() -> bool:
   if not _is_valid_png_icon(skill_path):
    push_error("PHASE5A_SKILL_ICON_MISSING_OR_INVALID: "+skill_path)
    return false
-  for filename in ["settings.png","bag.png","quest.png","character.png","merchant.png","skill.png","hunt.png","mount.png"]:
-   var menu_path: String = "res://assets/ui/menu/"+filename
-   if not _is_valid_png_icon(menu_path):
-    push_error("PHASE5A_MENU_ICON_MISSING_OR_INVALID: "+menu_path)
-    return false
+ for menu_filename in ["settings.png","bag.png","quest.png","character.png","merchant.png","skill.png","hunt.png","mount.png"]:
+  var menu_path: String = "res://assets/ui/menu/"+menu_filename
+  if not _is_valid_png_icon(menu_path):
+   push_error("PHASE5A_MENU_ICON_MISSING_OR_INVALID: "+menu_path)
+   return false
  print("PHASE5A_ALL_REAL_RPG_MENU_SKILL_ICONS_VALIDATED: equipment_categories=",categories.size()," skills=",SKILL_ICON_FILES.size()," menu=8 png_signature=true texture_load=true")
  return true
 
