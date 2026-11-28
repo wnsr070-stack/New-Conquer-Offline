@@ -2,6 +2,11 @@ extends SceneTree
 
 const MonsterTable = preload("res://scripts/MonsterGeneratorTable.gd")
 
+var _loot_manager: Variant = null
+var _gear_system: Variant = null
+var _original_equipment: Dictionary = {}
+var _has_original_equipment := false
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -12,9 +17,13 @@ func _run() -> void:
 	var state: Variant = root.get_node_or_null("GameState")
 	var quests: Variant = root.get_node_or_null("QuestSystem")
 	var loot: Variant = root.get_node_or_null("LootDropManager")
+	_loot_manager = loot
 	if database == null or gear == null or state == null or quests == null or loot == null:
 		_fail("required_autoload_missing")
 		return
+	_gear_system = gear
+	_original_equipment = gear.equipped.duplicate(true)
+	_has_original_equipment = true
 	if not loot.is_asset_manifest_valid():
 		_fail("loot_asset_manifest_not_loaded_or_invalid: " + str(loot.get_asset_manifest_summary()))
 		return
@@ -139,8 +148,19 @@ func _run() -> void:
 		return
 
 	print("MONSTERS_AND_WINGS_SYSTEM_PASS=true wings=true tiers=3 plus=0..12 stats=true equip_unequip=true camps=40 activation=45m active_cap=80 major_bosses=4 reborn_drops=8")
+	_cleanup_test_state()
 	quit(0)
+
+func _cleanup_test_state() -> void:
+	if _gear_system != null and _has_original_equipment:
+		_gear_system.equipped = _original_equipment.duplicate(true)
+		_gear_system._persist_equipment()
+		_has_original_equipment = false
+	if _loot_manager != null and is_instance_valid(_loot_manager) and _loot_manager.has_method("clear_cache"):
+		# LootDropManager owns any runtime drop Nodes created during this test; free them synchronously.
+		_loot_manager.clear_cache()
 
 func _fail(reason: String) -> void:
 	push_error("MONSTERS_AND_WINGS_SYSTEM_FAIL: " + reason)
+	_cleanup_test_state()
 	quit(1)

@@ -72,7 +72,10 @@ func _load_asset_manifest()->void:
 	print("PHASE4D_LOOT_ASSET_MANIFEST_CHECK: assets=",assets.size()," models=",models," icons=",icons," missing=",missing," definitions=",items.size()," valid=",_asset_manifest_valid)
 	if not _asset_manifest_valid: push_warning("PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE: "+str(_asset_manifest_summary))
 
-func get_asset_manifest_summary()->Dictionary: return _asset_manifest_summary.duplicate(true)
+func get_asset_manifest_summary()->Dictionary:
+	var summary:Dictionary=_asset_manifest_summary.duplicate(true)
+	summary["definitions"]=int(summary.get("items",0))
+	return summary
 func is_asset_manifest_valid()->bool: return _asset_manifest_valid
 func get_supported_drop_categories()->Array[String]: return ["Gold","Meteor","Dragon Ball","Gems","Potions","Gear"]
 func get_gold_visual_variant(amount:int)->String:
