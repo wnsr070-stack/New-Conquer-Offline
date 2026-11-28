@@ -21,7 +21,7 @@ var _auto_potion_clock := 0.0
 
 func _ready() -> void:
     _load_settings()
-    _ensure_audio_bus("Music")
+    _ensure_audio_bus("BGM")
     _ensure_audio_bus("SFX")
     apply_audio_settings()
     if not get_tree().node_added.is_connected(_on_node_added):
@@ -98,7 +98,7 @@ func _ensure_audio_bus(bus_name: String) -> int:
 func apply_audio_settings() -> void:
     _ensure_audio_bus("Music")
     _ensure_audio_bus("SFX")
-    _apply_audio_bus("Music", float(get_setting("music_volume", 75.0)), bool(get_setting("music_muted", false)))
+    _apply_audio_bus("BGM", float(get_setting("music_volume", 75.0)), bool(get_setting("music_muted", false)))
     _apply_audio_bus("SFX", float(get_setting("sfx_volume", 85.0)), bool(get_setting("sfx_muted", false)))
     _route_existing_audio_nodes(get_tree().root)
 
@@ -123,7 +123,7 @@ func _route_audio_node(node: Node) -> void:
         return
     var lower := String(node.name).to_lower()
     if lower.contains("music") or lower.contains("bgm") or lower.contains("background"):
-        player.set("bus", "Music")
+        player.set("bus", "BGM")
     elif lower.contains("sfx") or lower.contains("effect") or lower.contains("sound"):
         player.set("bus", "SFX")
 
