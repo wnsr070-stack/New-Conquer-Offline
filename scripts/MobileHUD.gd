@@ -2111,6 +2111,8 @@ func _free_preview_root_children(tree: SceneTree) -> void:
  var root_node := tree.root
  for i in range(root_node.get_child_count() - 1, -1, -1):
   var child := root_node.get_child(i)
+  if child == self or child.is_ancestor_of(self):
+   continue
   if ProjectSettings.has_setting("autoload/" + child.name):
    continue
   child.queue_free()
