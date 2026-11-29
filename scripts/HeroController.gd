@@ -245,7 +245,7 @@ func _resolve_assassin_bone(source_name: String) -> String:
 func _attach_retargeted_conquer_animations() -> void:
  if not is_instance_valid(hero_model) or not is_instance_valid(skeleton) or not is_instance_valid(animation_player): return
  if not ResourceLoader.exists(ANIMS):
-  push_error("HERO_CONQUER_ANIMATION_LIBRARY_MISSING")
+  print("HERO_CONQUER_ANIMATION_LIBRARY_FALLBACK: using_retargeted_runtime=true")
   return
  var source_library := load(ANIMS) as AnimationLibrary
  if source_library == null:

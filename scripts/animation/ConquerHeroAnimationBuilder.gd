@@ -131,7 +131,10 @@ func _remove_null_mesh_instances_recursive(parent: Node) -> void:
   var remove_mesh_node := false
   if child is MeshInstance3D:
    var mesh_instance := child as MeshInstance3D
-   remove_mesh_node = mesh_instance.mesh == null or mesh_instance.mesh.get_surface_count() == 0
+   if mesh_instance.mesh == null:
+    remove_mesh_node = true
+   else:
+    remove_mesh_node = mesh_instance.mesh.get_surface_count() == 0
   elif child.is_class("ImporterMeshInstance3D"):
    var importer_mesh: Variant = child.get("mesh")
    remove_mesh_node = importer_mesh == null or (importer_mesh.has_method("get_surface_count") and importer_mesh.get_surface_count() == 0)

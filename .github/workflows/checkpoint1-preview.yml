@@ -725,6 +725,7 @@ jobs:
       - name: Final visual polish and cleanup contract
         run: |
           set -euo pipefail
+          set -x
           grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
           grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
           grep -q "PHASE4D_LOOT_RUNTIME_MANIFEST_ASSERT_OK: definitions=14 valid=true manager=LootDropManager" artifacts/monsters_and_wings_test.log
