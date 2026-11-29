@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/hf-assets
-          key: wilderness-hf-assets-v6-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py') }}
+          key: wilderness-hf-assets-v7-phase3b-monsters-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py') }}
       - name: Install preparation dependencies
         run: |
           set -euo pipefail
@@ -153,6 +153,13 @@ jobs:
           test -s .cache/hf-assets/twin_city_runtime_assets.json
           test -s artifacts/landmark_sources.txt
           cp artifacts/landmark_sources.txt .cache/hf-assets/landmark_sources.txt
+      - name: Fetch and verify all Phase 3B monster GLBs
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          .venv/bin/python ci/prepare_phase3b_monsters.py --download 2>&1 | tee artifacts/phase3b_monster_assets.log
+          grep -q "PHASE3B_MONSTER_ASSETS_READY: normal=15 bosses=5 unique=20" artifacts/phase3b_monster_assets.log
       - name: Prepare Checkpoint 2 terrain assets and upload CC0 textures
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -178,6 +185,7 @@ jobs:
           retention-days: 7
           path: |
             artifacts/asset_fetch.log
+            artifacts/phase3b_monster_assets.log
             artifacts/landmark_sources.txt
 
   render-checkpoint1:
@@ -215,7 +223,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/hf-assets
-          key: wilderness-hf-assets-v6-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py') }}
+          key: wilderness-hf-assets-v7-phase3b-monsters-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py') }}
+      - name: Materialize and verify Phase 3B monster GLBs from prepared cache
+        run: |
+          set -euo pipefail
+          python3 ci/prepare_phase3b_monsters.py --from-cache 2>&1 | tee artifacts/phase3b_monster_assets.log
+          grep -q "PHASE3B_MONSTER_ASSETS_READY: normal=15 bosses=5 unique=20" artifacts/phase3b_monster_assets.log
       - name: Restore Godot imported resources
         uses: actions/cache@v4
         with:

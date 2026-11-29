@@ -97,6 +97,49 @@ func _run() -> void:
 	gear.equipped = original_equipment
 	gear._persist_equipment()
 
+	var monster_spawner_script: Script = load("res://scripts/MonsterSpawner.gd") as Script
+	if monster_spawner_script == null:
+		_fail("monster_spawner_script_missing")
+		return
+	var monster_model_files: Dictionary = monster_spawner_script.get_script_constant_map().get("MODEL_FILES", {})
+	if monster_model_files.size() != 21:
+		_fail("monster_model_mapping_count_invalid: expected=21 actual=" + str(monster_model_files.size()))
+		return
+	var checked_model_paths: Dictionary = {}
+	for monster_id in monster_model_files:
+		var relative_path := String(monster_model_files[monster_id])
+		var model_path := "res://assets/phase3b/" + relative_path
+		if checked_model_paths.has(relative_path):
+			continue
+		checked_model_paths[relative_path] = true
+		if not FileAccess.file_exists(model_path):
+			_fail("monster_glb_missing: " + model_path)
+			return
+		var model_file := FileAccess.open(model_path, FileAccess.READ)
+		if model_file == null or model_file.get_length() <= 1024:
+			_fail("monster_glb_empty_or_too_small: " + model_path)
+			return
+		var glb_magic := model_file.get_buffer(4)
+		model_file.close()
+		if glb_magic != PackedByteArray([0x67, 0x6c, 0x54, 0x46]):
+			_fail("monster_glb_invalid_header: " + model_path)
+			return
+		var packed_model := load(model_path) as PackedScene
+		if packed_model == null:
+			_fail("monster_glb_import_failed: " + model_path)
+			return
+		var model_instance := packed_model.instantiate()
+		if not model_instance is Node3D:
+			if model_instance != null:
+				model_instance.free()
+			_fail("monster_glb_root_not_node3d: " + model_path)
+			return
+		model_instance.free()
+	if checked_model_paths.size() != 20:
+		_fail("monster_unique_model_count_invalid: expected=20 actual=" + str(checked_model_paths.size()))
+		return
+	print("PHASE3B_MONSTER_GLB_VALIDATION_OK: unique_models=", checked_model_paths.size(), " mapped_entries=", monster_model_files.size(), " header=glTF imported=true")
+
 	var errors: PackedStringArray = MonsterTable.validate()
 	if not errors.is_empty():
 		_fail("monster_table_validation: " + str(errors))
