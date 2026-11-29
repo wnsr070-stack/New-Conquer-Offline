@@ -93,9 +93,56 @@ func _run() -> void:
         return
     print("PHASE5D_MOUNT_PLUS12_OK: fixture=" + STEED_ID + " upgrade=12 mounted=true visual=true")
 
+    # Reposition only the rehearsal hero; authored world camp coordinates remain unchanged.
+    var positioning_spawner := _scene.get_node_or_null("MonsterSpawner") as MonsterSpawner
+    if positioning_spawner == null and is_instance_valid(_scene):
+        positioning_spawner = _scene.find_child("MonsterSpawner", true, false) as MonsterSpawner
+    if positioning_spawner == null or not is_instance_valid(positioning_spawner):
+        _fail("MonsterSpawner missing or freed before rehearsal positioning", original_equipment)
+        return
+
+    var nearest_point: Node3D = null
+    var nearest_distance := INF
+    # Prefer an ordinary monster camp; do not move the hero to a quest-boss marker.
+    for point in positioning_spawner.spawn_points:
+        if not is_instance_valid(point):
+            continue
+        if String(point.get_meta("spawn_kind", "")) != "monster_camp":
+            continue
+        var camp_distance := _hero.global_position.distance_to(point.global_position)
+        if camp_distance < nearest_distance:
+            nearest_distance = camp_distance
+            nearest_point = point
+
+    # If no ordinary camp exists, use the nearest valid Node3D spawn point.
+    if nearest_point == null:
+        for point in positioning_spawner.spawn_points:
+            if not is_instance_valid(point):
+                continue
+            var fallback_distance := _hero.global_position.distance_to(point.global_position)
+            if fallback_distance < nearest_distance:
+                nearest_distance = fallback_distance
+                nearest_point = point
+
+    if nearest_point == null or not is_instance_valid(nearest_point):
+        _fail("no valid Node3D monster spawn point found for rehearsal positioning", original_equipment)
+        return
+
+    var offset_direction := _hero.global_position - nearest_point.global_position
+    offset_direction.y = 0.0
+    if offset_direction.length_squared() < 0.0001:
+        offset_direction = Vector3.RIGHT
+    else:
+        offset_direction = offset_direction.normalized()
+    var hero_y := _hero.global_position.y
+    _hero.global_position = nearest_point.global_position + offset_direction * 15.0
+    _hero.global_position.y = hero_y
+    positioning_spawner.set_hero(_hero)
+    print("PHASE5D_HERO_POSITIONED_FOR_MONSTER_CULLING_OK: spawn_point=" + nearest_point.name + " horizontal_offset_m=15.0 spawn_kind=" + String(nearest_point.get_meta("spawn_kind", "unknown")))
+
     var active_points := 0
     var active_monsters: Array[Node3D] = []
-    for frame in range(180):
+    for frame in range(15):
         await process_frame
         var live_spawner := _get_live_spawner()
         if live_spawner == null:
