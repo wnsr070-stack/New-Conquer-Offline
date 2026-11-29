@@ -68,8 +68,9 @@ func _ready() -> void:
 		player.bus = "SFX"
 		add_child(player)
 		_sfx_pool.append(player)
-	for zone in BGM_CHORDS:
-		_bgm_streams[String(zone)] = _make_wave(BGM_CHORDS[zone], 5.0, 0.16, true)
+	if not _is_headless_runtime():
+		for zone in BGM_CHORDS:
+			_bgm_streams[String(zone)] = _make_wave(BGM_CHORDS[zone], 5.0, 0.16, true)
 	var settings := get_node_or_null("/root/GameSettings")
 	if settings != null and settings.has_method("apply_audio_settings"):
 		settings.apply_audio_settings()
@@ -94,11 +95,17 @@ func _ready() -> void:
 	get_tree().node_added.connect(_on_node_added)
 	_bind_existing_buttons(get_tree().root)
 	set_process(true)
-	var world := get_node_or_null("/root/WorldMapManager")
-	play_bgm(String(world.current_city) if world != null else "TwinCity")
-	print("PHASE5C_AUDIO_MANAGER_READY: buses=Master,BGM,SFX bgm_crossfade=1.5s sfx_pool=8 generated_fallback=true")
+	if not _is_headless_runtime():
+		var world := get_node_or_null("/root/WorldMapManager")
+		play_bgm(String(world.current_city) if world != null else "TwinCity")
+	print("PHASE5C_AUDIO_MANAGER_READY: buses=Master,BGM,SFX bgm_crossfade=1.5s generated_fallback=true")
+
+func _is_headless_runtime() -> bool:
+	return DisplayServer.get_name() == "headless" or OS.has_feature("headless")
 
 func _process(_delta: float) -> void:
+	if _is_headless_runtime():
+		return
 	var world := get_node_or_null("/root/WorldMapManager")
 	var combat := get_node_or_null("/root/CombatSystem")
 	var desired := String(world.current_city) if world != null else "TwinCity"
@@ -369,6 +376,7 @@ func shutdown_audio() -> void:
 	var players_to_release: Array[AudioStreamPlayer] = []
 	players_to_release.append_array(_bgm_players.duplicate())
 	players_to_release.append_array(_sfx_pool.duplicate())
+	AudioServer.lock()
 	for player in players_to_release:
 		if not is_instance_valid(player):
 			continue
@@ -377,11 +385,7 @@ func shutdown_audio() -> void:
 		var parent := player.get_parent()
 		if parent != null:
 			parent.remove_child(player)
-		if is_instance_valid(player):
-			player.free()
-	players_to_release.clear()
-	_bgm_players.clear()
-	_sfx_pool.clear()
+		player.free()
 	for child in get_children().duplicate():
 		if child is AudioStreamPlayer:
 			var extra_player := child as AudioStreamPlayer
@@ -392,9 +396,12 @@ func shutdown_audio() -> void:
 			var extra_parent := extra_player.get_parent()
 			if extra_parent != null:
 				extra_parent.remove_child(extra_player)
-			if is_instance_valid(extra_player):
-				extra_player.free()
+			extra_player.free()
 	_bgm_streams.clear()
+	_bgm_players.clear()
+	_sfx_pool.clear()
+	players_to_release.clear()
+	AudioServer.unlock()
 	_bgm_tween = null
 	_active_bgm_index = -1
 	_sfx_cursor = 0
@@ -412,6 +419,7 @@ func clear_cache() -> void:
 	if _bgm_tween != null and _bgm_tween.is_valid():
 		_bgm_tween.kill()
 	_bgm_tween = null
+	AudioServer.lock()
 	for player in _bgm_players.duplicate():
 		if not is_instance_valid(player):
 			continue
@@ -420,7 +428,6 @@ func clear_cache() -> void:
 		if player.get_parent() == self:
 			remove_child(player)
 		player.free()
-	_bgm_players.clear()
 	for player in _sfx_pool.duplicate():
 		if not is_instance_valid(player):
 			continue
@@ -429,8 +436,7 @@ func clear_cache() -> void:
 		if player.get_parent() == self:
 			remove_child(player)
 		player.free()
-	_sfx_pool.clear()
-	for child in get_children():
+	for child in get_children().duplicate():
 		if child is AudioStreamPlayer:
 			var extra_player := child as AudioStreamPlayer
 			extra_player.stop()
@@ -438,6 +444,9 @@ func clear_cache() -> void:
 			remove_child(extra_player)
 			extra_player.free()
 	_bgm_streams.clear()
+	_bgm_players.clear()
+	_sfx_pool.clear()
+	AudioServer.unlock()
 	_bound_button_ids.clear()
 	_active_bgm_index = -1
 	_sfx_cursor = 0
