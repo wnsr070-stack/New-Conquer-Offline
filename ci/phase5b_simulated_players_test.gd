@@ -113,6 +113,9 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	await _free_root_children()
 	chat_events.clear()
 	_created_system = null
+	for frame in range(3):
+		await process_frame
+	print("CI_TEST_EXIT_SETTLE_OK: process_frames=3")
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
@@ -122,7 +125,9 @@ func _clear_autoload_runtime_references() -> void:
 			continue
 		manager.set_process(false)
 		manager.set_physics_process(false)
-		if manager.has_method("clear_cache"):
+		if autoload_name == "AudioManager" and manager.has_method("shutdown_audio"):
+			manager.call("shutdown_audio")
+		elif manager.has_method("clear_cache"):
 			manager.call("clear_cache")
 
 func _stop_all_root_processing() -> void:

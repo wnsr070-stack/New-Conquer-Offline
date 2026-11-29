@@ -14,6 +14,7 @@ var _watchdog_started_msec := 0
 var _last_run_trace := "not_started"
 var _camera_created := false
 var _cleaned_up := false
+var _finish_scheduled := false
 
 func _initialize() -> void:
 	_watchdog_started_msec = 0
@@ -84,7 +85,8 @@ func _process(_delta: float) -> bool:
 				_proofs_completed = true
 				_trace("all_four_captures_validated_and_runtime_freed")
 				print("PHASE5B_VISUAL_PROOFS_PASS=true captures=4 crowd=true nameplates=true mounts=3 plus_levels=0,6,12 subcity=PhoenixCastle hunters=true cleanup=free")
-				quit(0)
+				_proofs_completed = true
+				call_deferred("_finish_ci_cleanup", 0)
 			else:
 				_wait_or_fail("wild_hunters", "active>0, nameplates>0 and hunters>=3")
 	return _proofs_completed
@@ -302,6 +304,44 @@ func _cleanup_runtime() -> void:
 
 func _fail(reason: String, code: int = 1) -> void:
 	push_error("PHASE5B_VISUAL_PROOFS_FAIL: " + reason)
-	_cleanup_runtime()
 	_proofs_completed = true
+	call_deferred("_finish_ci_cleanup", code)
+
+func _finish_ci_cleanup(code: int) -> void:
+	if _finish_scheduled:
+		return
+	_finish_scheduled = true
+	_cleanup_runtime()
+	current_scene = null
+	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager"]:
+		var manager: Node = root.get_node_or_null(String(autoload_name))
+		if manager == null:
+			continue
+		manager.set_process(false)
+		manager.set_physics_process(false)
+		if autoload_name == "AudioManager" and manager.has_method("shutdown_audio"):
+			manager.call("shutdown_audio")
+		elif manager.has_method("clear_cache"):
+			manager.call("clear_cache")
+	var nodes: Array[Node] = []
+	for root_child in root.get_children():
+		nodes.append(root_child)
+		nodes.append_array(root_child.find_children("*", "Node", true, false))
+	for node in nodes:
+		if not is_instance_valid(node):
+			continue
+		node.set_process(false)
+		node.set_physics_process(false)
+		if node is Timer:
+			(node as Timer).stop()
+		elif node is AudioStreamPlayer:
+			(node as AudioStreamPlayer).stop()
+	for index in range(root.get_child_count() - 1, -1, -1):
+		var child := root.get_child(index)
+		if ProjectSettings.has_setting("autoload/" + child.name):
+			continue
+		child.queue_free()
+	for frame in range(3):
+		await process_frame
+	print("PHASE5B_VISUAL_PROOFS_EXIT_SETTLE_OK: audio_shutdown=true process_frames=3")
 	quit(code)

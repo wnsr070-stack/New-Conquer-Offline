@@ -57,6 +57,9 @@ func _fail(reason: String) -> void:
 func _finish_with_cleanup(exit_code: int) -> void:
 	AssetLoader.clear_cached_prototypes()
 	await _free_root_children()
+	for frame in range(3):
+		await process_frame
+	print("PHASE5C_AUDIO_EXIT_SETTLE_OK: process_frames=3")
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
@@ -66,7 +69,9 @@ func _clear_autoload_runtime_references() -> void:
 			continue
 		manager.set_process(false)
 		manager.set_physics_process(false)
-		if manager.has_method("clear_cache"):
+		if autoload_name == "AudioManager" and manager.has_method("shutdown_audio"):
+			manager.call("shutdown_audio")
+		elif manager.has_method("clear_cache"):
 			manager.call("clear_cache")
 
 func _stop_all_root_processing() -> void:

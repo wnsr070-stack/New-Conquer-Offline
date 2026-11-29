@@ -94,10 +94,31 @@ func _finish_with_cleanup(exit_code: int, rig_data: Dictionary = {}) -> void:
  rig_data.clear()
  rig_root = null
  AssetLoader.clear_cached_prototypes()
- await process_frame
- await process_frame
- print("PHASE4A_ANIMATION_BUILDER_CLEANUP_OK: rig_freed=true process_frames=2")
+ _shutdown_ci_autoloads()
+ _queue_free_non_autoload_root_children()
+ for frame in range(3):
+  await process_frame
+ print("PHASE4A_ANIMATION_BUILDER_CLEANUP_OK: rig_freed=true audio_shutdown=true process_frames=3")
  quit(exit_code)
+
+func _shutdown_ci_autoloads() -> void:
+ for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager"]:
+  var manager: Node = root.get_node_or_null(String(autoload_name))
+  if manager == null:
+   continue
+  manager.set_process(false)
+  manager.set_physics_process(false)
+  if autoload_name == "AudioManager" and manager.has_method("shutdown_audio"):
+   manager.call("shutdown_audio")
+  elif manager.has_method("clear_cache"):
+   manager.call("clear_cache")
+
+func _queue_free_non_autoload_root_children() -> void:
+ for index in range(root.get_child_count() - 1, -1, -1):
+  var child := root.get_child(index)
+  if ProjectSettings.has_setting("autoload/" + child.name):
+   continue
+  child.queue_free()
 
 func _remove_null_mesh_instances_recursive(parent: Node) -> void:
  var children: Array[Node] = []

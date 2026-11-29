@@ -415,4 +415,4 @@ func clear_cache() -> void:
 	_last_sfx_name = ""
 
 func _exit_tree() -> void:
-	clear_cache()
+	shutdown_audio()

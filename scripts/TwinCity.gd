@@ -591,14 +591,33 @@ func _build_city() -> bool:
     print("CHECKPOINT1_GEOMETRY_BUILD_COMPLETE: complete 320m city, 108 wall pieces, 18m moat, 4 bridges, palace and 4 landmarks")
     return true
 func _shutdown(exit_code: int) -> void:
+    var audio := get_node_or_null("/root/AudioManager")
+    if audio != null and audio.has_method("shutdown_audio"):
+        audio.call("shutdown_audio")
+    for autoload_name in ["SimulatedPlayersSystem", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager"]:
+        var manager: Node = get_node_or_null("/root/" + autoload_name)
+        if manager != null:
+            manager.set_process(false)
+            manager.set_physics_process(false)
     for child in get_children():
         remove_child(child)
         child.free()
     Assets.clear_cached_prototypes()
-    await get_tree().process_frame
+    for frame in range(3):
+        await get_tree().process_frame
     RenderingServer.force_sync()
-    print("GODOT_RESOURCE_CLEANUP_COMPLETE: scene nodes and cached GLTF prototypes released")
+    print("GODOT_RESOURCE_CLEANUP_COMPLETE: scene nodes and cached GLTF prototypes released audio_shutdown=true process_frames=3")
     get_tree().quit(exit_code)
+
+func _wait_owned_timer(duration: float) -> void:
+    var timer := Timer.new()
+    timer.one_shot = true
+    timer.wait_time = maxf(0.001, duration)
+    add_child(timer)
+    timer.start()
+    await timer.timeout
+    if is_instance_valid(timer):
+        timer.queue_free()
 
 func _camera() -> void:
     var camera := Camera3D.new()
@@ -632,18 +651,18 @@ func _capture() -> void:
         var save_error := image.save_png(path)
         if save_error != OK:
             push_error("TWIN_CITY_CAPTURE_FAILED: could not save " + path + " error=" + str(save_error))
-            get_tree().quit(1)
+            await _shutdown(1)
             return
         var file := FileAccess.open(path, FileAccess.READ)
         if file == null:
             push_error("TWIN_CITY_CAPTURE_FILE_INVALID: could not reopen " + path)
-            get_tree().quit(1)
+            await _shutdown(1)
             return
         var byte_count := file.get_length()
         file.close()
         if byte_count < 1024:
             push_error("TWIN_CITY_CAPTURE_FILE_INVALID: " + path + " bytes=" + str(byte_count))
-            get_tree().quit(1)
+            await _shutdown(1)
             return
         image = null
         print("WILDERNESS_CAPTURE_DONE: " if is_wilderness else "TWIN_CITY_CAPTURE_DONE: ", specification.file, " bytes=", byte_count)
@@ -728,7 +747,7 @@ func _save_phase4a_image(image: Image, file_name: String) -> bool:
     return true
 
 func _capture_phase4a_proofs() -> void:
-    await get_tree().create_timer(0.8).timeout
+    await _wait_owned_timer(0.8)
     var hero := get_node_or_null("PlayableHero") as CharacterBody3D
     var runtime_camera := get_viewport().get_camera_3d()
     if hero == null or runtime_camera == null:
@@ -745,7 +764,7 @@ func _capture_phase4a_proofs() -> void:
     var start_position := hero.global_position
     hero.set("move_target", start_position + Vector3(2.0, 0.0, 0.0))
     hero.set("has_move_target", true)
-    await get_tree().create_timer(0.45).timeout
+    await _wait_owned_timer(0.45)
     var moved_distance := hero.global_position.distance_to(start_position)
     if moved_distance < 0.5:
         push_error("PHASE4A_HERO_MOVEMENT_FAILED: distance=" + str(moved_distance))
@@ -755,7 +774,7 @@ func _capture_phase4a_proofs() -> void:
     hero.global_position = HERO_PLAZA_SPAWN
     hero.velocity = Vector3.ZERO
     hero.set("has_move_target", false)
-    await get_tree().create_timer(0.25).timeout
+    await _wait_owned_timer(0.25)
 
     hero.call("_switch_class", "archer")
     await get_tree().process_frame
@@ -768,7 +787,7 @@ func _capture_phase4a_proofs() -> void:
     archer_animation.play("Idle")
     await get_tree().process_frame
     print("PHASE4A_ARCHER_BOW_IDLE_READY: current=", archer_animation.current_animation, " bow_hand=left")
-    await get_tree().create_timer(0.2).timeout
+    await _wait_owned_timer(0.2)
     if not _phase4a_has_weapon_socket(hero, "HeroWeapon_bow_hand_l"):
         push_error("PHASE4A_ARCHER_BOW_SOCKET_MISSING")
         await _shutdown(1)
@@ -780,7 +799,7 @@ func _capture_phase4a_proofs() -> void:
     print("PHASE4A_PROOF_1_ARCHER_BOW_OK")
 
     hero.call("_switch_class", "oriental_assassin")
-    await get_tree().create_timer(0.2).timeout
+    await _wait_owned_timer(0.2)
     if not _phase4a_has_weapon_socket(hero, "HeroWeapon_dual_knives_hand_l") or not _phase4a_has_weapon_socket(hero, "HeroWeapon_dual_knives_hand_r"):
         push_error("PHASE4A_ASSASSIN_DUAL_KNIVES_SOCKET_MISSING")
         await _shutdown(1)
@@ -792,9 +811,9 @@ func _capture_phase4a_proofs() -> void:
     print("PHASE4A_PROOF_2_DUAL_KNIVES_OK")
 
     hero.call("_switch_class", "archer")
-    await get_tree().create_timer(0.15).timeout
+    await _wait_owned_timer(0.15)
     hero.call("_try_jump")
-    await get_tree().create_timer(0.18).timeout
+    await _wait_owned_timer(0.18)
     var jump_height_now: float = hero.global_position.y
     var jump_stamina: float = hero.get("stamina")
     if not hero.get("is_jumping") or jump_height_now < 0.35 or jump_stamina > 76.0:
@@ -808,7 +827,7 @@ func _capture_phase4a_proofs() -> void:
         return
     print("PHASE4A_PROOF_3_JUMP_OK")
 
-    await get_tree().create_timer(0.9).timeout
+    await _wait_owned_timer(0.9)
     hero.global_position = HERO_PLAZA_SPAWN
     hero.velocity = Vector3.ZERO
     hero.set("is_jumping", false)
@@ -821,7 +840,7 @@ func _capture_phase4a_proofs() -> void:
     ]
     for index in range(class_ids.size()):
         hero.call("_switch_class", class_ids[index])
-        await get_tree().create_timer(0.22).timeout
+        await _wait_owned_timer(0.22)
         for socket_name in expected_sockets[index]:
             if not _phase4a_has_weapon_socket(hero, socket_name):
                 push_error("PHASE4A_CLASS_WEAPON_SOCKET_MISSING: " + class_ids[index] + " " + socket_name)
@@ -847,7 +866,7 @@ func _capture_phase4a_proofs() -> void:
     await _shutdown(0)
 
 func _capture_hero_preview() -> void:
-    await get_tree().create_timer(1.0).timeout
+    await _wait_owned_timer(1.0)
     var camera := get_viewport().get_camera_3d()
     if camera == null:
         push_error("TWIN_CITY_HERO_CAPTURE_NO_ACTIVE_CAMERA")
@@ -899,7 +918,7 @@ func _find_mount_showcase_hero() -> CharacterBody3D:
     return null
 
 func _capture_mount_showcase() -> void:
-    await get_tree().create_timer(1.5).timeout
+    await _wait_owned_timer(1.5)
     var hero := _find_mount_showcase_hero()
     var mounts := get_node_or_null("/root/MountSystem")
     var gear := get_node_or_null("/root/GearSystem")
