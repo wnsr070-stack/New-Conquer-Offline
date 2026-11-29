@@ -280,9 +280,10 @@ func clear_cache()->void:
 	set_process(false)
 	for record in _drops.values():
 		var node:=record.get("node") as Node3D
-		if node!=null and is_instance_valid(node): node.free()
+		if node!=null and is_instance_valid(node) and not node.is_queued_for_deletion():
+			node.queue_free()
 	_drops.clear()
-	print("PHASE4D_LOOT_DROP_MANAGER_CLEARED")
+	print("PHASE4D_LOOT_DROP_MANAGER_CLEARED: pending_node_deletions=deferred")
 func _exit_tree()->void: clear_cache()
 
 func get_guaranteed_quest_drops(definition: Dictionary) -> Array[Dictionary]:

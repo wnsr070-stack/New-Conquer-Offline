@@ -179,6 +179,16 @@ func set_hero(target: Node3D) -> void:
 	hero = target
 	_update_distance_activation()
 
+func clear_runtime_state() -> void:
+	set_process(false)
+	set_physics_process(false)
+	hero = null
+	spawn_points.clear()
+	_model_cache.clear()
+	_definitions.clear()
+	active_spawn_points = 0
+	print("MONSTER_SPAWNER_RUNTIME_CLEANUP_OK: hero=null spawn_points=0 model_cache=0 definitions=0")
+
 func _find_hero() -> Node3D:
 	var candidate := get_tree().get_first_node_in_group("player")
 	if candidate is Node3D:

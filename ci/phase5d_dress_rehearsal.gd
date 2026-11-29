@@ -290,19 +290,7 @@ func _run() -> void:
 
     _gear.equipped = original_equipment.duplicate(true)
     _gear._persist_equipment()
-    if bool(_mounts.mounted):
-        _mounts.dismount()
-    _mounts.clear_cache()
-    _loot.clear_cache()
-    if _scene != null and is_instance_valid(_scene):
-        current_scene = null
-        root.remove_child(_scene)
-        _scene.queue_free()
-    var audio := root.get_node_or_null("AudioManager")
-    if audio != null and audio.has_method("shutdown_audio"):
-        audio.call("shutdown_audio")
-    for frame in range(4):
-        await process_frame
+    await _cleanup_rehearsal_runtime()
     print("PHASE5D_DRESS_REHEARSAL_PASS=true")
     quit(0)
 
@@ -355,6 +343,71 @@ func _fail(reason: String, original_equipment: Dictionary = {}) -> void:
     call_deferred("_finish_failure")
 
 func _finish_failure() -> void:
-    for frame in range(4):
-        await process_frame
+    await _cleanup_rehearsal_runtime()
     quit(1)
+
+func _cleanup_rehearsal_runtime() -> void:
+    current_scene = null
+
+    var nodes: Array[Node] = []
+    for root_child in root.get_children():
+        nodes.append(root_child)
+        nodes.append_array(root_child.find_children("*", "Node", true, false))
+    for node in nodes:
+        if not is_instance_valid(node):
+            continue
+        node.set_process(false)
+        node.set_physics_process(false)
+        if node is Timer:
+            (node as Timer).stop()
+        elif node is AudioStreamPlayer:
+            (node as AudioStreamPlayer).stop()
+        if node.has_method("clear_weapon_resources"):
+            node.call("clear_weapon_resources")
+
+    AssetLoader.clear_cached_prototypes()
+
+    var visual_manager: Node = root.get_node_or_null("EquipmentVisualManager")
+    if visual_manager != null and visual_manager.has_method("clear_cache"):
+        visual_manager.call("clear_cache")
+
+    var spawner: Node = null
+    if is_instance_valid(_scene):
+        spawner = _scene.get_node_or_null("MonsterSpawner")
+        if spawner == null:
+            spawner = _scene.find_child("MonsterSpawner", true, false)
+    if is_instance_valid(spawner) and spawner.has_method("clear_runtime_state"):
+        spawner.call("clear_runtime_state")
+
+    for manager_name in ["SimulatedPlayersSystem", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager"]:
+        var manager: Node = root.get_node_or_null(String(manager_name))
+        if manager == null:
+            continue
+        if manager_name == "AudioManager":
+            continue
+        if manager.has_method("clear_cache"):
+            manager.call("clear_cache")
+
+    var audio := root.get_node_or_null("AudioManager")
+    if audio != null and audio.has_method("shutdown_audio"):
+        audio.call("shutdown_audio")
+
+    if is_instance_valid(_scene):
+        if _scene.get_parent() == root:
+            root.remove_child(_scene)
+        _scene.queue_free()
+
+    _hero = null
+    _hud = null
+    _gear = null
+    _db = null
+    _mounts = null
+    _loot = null
+    _combat = null
+    _state = null
+    _settings = null
+    _scene = null
+
+    for frame in range(8):
+        await process_frame
+    print("PHASE5D_RUNTIME_CLEANUP_SETTLED: scene=null autoload_runtime_refs=cleared asset_prototypes=cleared process_frames=8")
