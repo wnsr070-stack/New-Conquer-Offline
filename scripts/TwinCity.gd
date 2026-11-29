@@ -23,6 +23,7 @@ var captures := [
 ]
 const MOBILE_HUD_SCENE := preload("res://scenes/MobileHUD.tscn")
 var _is_shutting_down := false
+var phase5d_keep_alive := false
 
 func _ready() -> void:
     _apply_mobile_performance_profile()
@@ -40,7 +41,7 @@ func _ready() -> void:
     var removed_aprons: Array[int] = [0]
     _remove_named_apron_meshes(self, removed_aprons)
     print("CHECKPOINT2_APRON_SURFACE_AUDIT_OK: removed_named_surfaces=", removed_aprons[0], "; city moat, bridges and dirt floor preserved")
-    if OS.get_environment("PHASE4A_CAPTURE") == "1":
+    if OS.get_environment("PHASE4A_CAPTURE") == "1" and not phase5d_keep_alive:
         _camera()
         _spawn_playable_hero()
         _capture_phase4a_proofs.call_deferred()
@@ -51,7 +52,7 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
         print("PHASE5A_MOBILE_HUD_PREVIEW_SCENE_READY: TwinCity_only=true wilderness_skipped=true")
         return
-    if OS.get_environment("MOUNT_SHOWCASE") == "1":
+    if OS.get_environment("MOUNT_SHOWCASE") == "1" and not phase5d_keep_alive:
         _camera()
         _spawn_playable_hero()
         _capture_mount_showcase.call_deferred()
@@ -73,7 +74,7 @@ func _ready() -> void:
     _spawn_playable_hero()
     if OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _install_mobile_hud.call_deferred()
-    if OS.get_environment("CI_CAPTURE") == "1" and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
+    if OS.get_environment("CI_CAPTURE") == "1" and not phase5d_keep_alive and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
 
 func _apply_mobile_performance_profile() -> void:

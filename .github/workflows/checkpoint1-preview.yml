@@ -722,6 +722,10 @@ jobs:
           grep -q "VISUAL_POLISH_PART1_PASS=true" artifacts/mobile_hud_preview.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE5A_MOBILE_HUD_PREVIEW_FAILED" artifacts/mobile_hud_preview.log
       - name: Phase 5D full Twin City dress rehearsal
+        env:
+          CI_CAPTURE: "0"
+          PHASE4A_CAPTURE: "0"
+          MOUNT_SHOWCASE: "0"
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1

@@ -15,6 +15,7 @@ var _combat: Node
 var _state: Node
 var _settings: Node
 var _hud: Node
+var _original_equipment: Dictionary = {}
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -24,11 +25,20 @@ func _run() -> void:
     if packed == null:
         _fail("TwinCity.tscn failed to load")
         return
+    OS.set_environment("CI_CAPTURE", "0")
+    OS.set_environment("PHASE4A_CAPTURE", "0")
+    OS.set_environment("MOUNT_SHOWCASE", "0")
     _scene = packed.instantiate()
+    _scene.set("phase5d_keep_alive", true)
+    _scene.set_meta("phase5d_keep_alive", true)
+    print("PHASE5D_TWIN_CITY_AUTOCAPTURE_DISABLED: keep_alive=true ci_capture=0 phase4a_capture=0 mount_showcase=0")
     root.add_child(_scene)
     current_scene = _scene
     for frame in range(240):
         await process_frame
+        if not is_instance_valid(_scene):
+            _fail("TwinCity scene freed unexpectedly")
+            return
         _hero = get_first_node_in_group(HERO_GROUP) as Node3D
         if is_instance_valid(_hero) and _scene.is_node_ready():
             break
@@ -49,13 +59,10 @@ func _run() -> void:
         _scene.call("_install_mobile_hud")
         await process_frame
     _hud = _scene.find_child("MobileHUD", true, false)
-    var spawner := _scene.find_child("MonsterSpawner", true, false)
-    if spawner == null:
-        spawner = get_first_node_in_group("monster_spawner")
-    if spawner == null:
-        _fail("MonsterSpawner not found in loaded Twin City")
+    _original_equipment = _gear.equipped.duplicate(true)
+    if _get_live_spawner() == null:
         return
-    var original_equipment: Dictionary = _gear.equipped.duplicate(true)
+    var original_equipment: Dictionary = _original_equipment.duplicate(true)
     var wing: Dictionary = _db.get_item(WING_ID)
     if wing.is_empty() or not _gear.equip_item("wing", wing):
         _fail("could not equip actual catalog wing " + WING_ID, original_equipment)
@@ -90,23 +97,26 @@ func _run() -> void:
     var active_monsters: Array[Node3D] = []
     for frame in range(180):
         await process_frame
+        var live_spawner := _get_live_spawner()
+        if live_spawner == null:
+            return
         active_points = 0
-        active_monsters.clear()
-        for point in spawner.spawn_points:
+        active_monsters = _collect_active_monsters(live_spawner)
+        for point in live_spawner.spawn_points:
             if not is_instance_valid(point):
                 continue
             if bool(point.get_meta("distance_active", false)):
                 active_points += 1
-                for child in point.get_children():
-                    if child is MonsterActor and int(child.get("current_hp")) > 0:
-                        active_monsters.append(child as Node3D)
         if active_points > 0 and not active_monsters.is_empty():
             break
     if active_points <= 0 or active_monsters.is_empty():
         _fail("no real monster spawn point activated within 45m of the hero", original_equipment)
         return
     print("PHASE5D_MONSTER_CULLING_ACTIVE_OK: radius_m=45 active_spawn_points=" + str(active_points) + " active_monsters=" + str(active_monsters.size()))
-    if float(spawner.ACTIVATION_DISTANCE_M) != 45.0:
+    var verified_spawner := _get_live_spawner()
+    if verified_spawner == null:
+        return
+    if verified_spawner.ACTIVATION_DISTANCE_M != 45.0:
         _fail("MonsterSpawner activation radius is not 45m", original_equipment)
         return
     var simulated := root.get_node_or_null("SimulatedPlayersSystem")
@@ -123,25 +133,31 @@ func _run() -> void:
     var gold_collected := false
     var kill_count := 0
     for attempt in range(GOLD_RETRY_LIMIT):
+        var live_spawner := _get_live_spawner()
+        if live_spawner == null:
+            return
+        active_monsters = _collect_active_monsters(live_spawner)
         var target: Node3D = null
         for candidate in active_monsters:
             if is_instance_valid(candidate) and int(candidate.get("current_hp")) > 0:
                 target = candidate
                 break
         if target == null:
-            active_monsters.clear()
-            for point in spawner.spawn_points:
-                if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
-                    continue
-                for child in point.get_children():
-                    if child is Node3D and child.is_class("MonsterActor") and int(child.get("current_hp")) > 0:
-                        active_monsters.append(child as Node3D)
-            for candidate in active_monsters:
-                if is_instance_valid(candidate) and int(candidate.get("current_hp")) > 0:
-                    target = candidate
+            for wait_frame in range(90):
+                await process_frame
+                live_spawner = _get_live_spawner()
+                if live_spawner == null:
+                    return
+                active_monsters = _collect_active_monsters(live_spawner)
+                for candidate in active_monsters:
+                    if is_instance_valid(candidate) and int(candidate.get("current_hp")) > 0:
+                        target = candidate
+                        break
+                if target != null:
                     break
         if target == null:
-            break
+            _fail("no living MonsterActor available for deterministic gold retry " + str(attempt + 1), original_equipment)
+            return
         _hero.global_position = target.global_position + Vector3(0.0, 0.0, 1.0)
         var hp_before := int(target.get("current_hp"))
         var attack_result: Dictionary = _combat.perform_attack(_hero, target, false)
@@ -187,8 +203,14 @@ func _run() -> void:
         if _hud.has_method("_open_window"):
             _hud.call("_open_window", "Inventory")
             await process_frame
+            if String(_hud.get("_active_window")) != "Inventory":
+                _fail("MobileHUD inventory window did not open", original_equipment)
+                return
             _hud.call("_open_window", "Character")
             await process_frame
+            if String(_hud.get("_active_window")) != "Character":
+                _fail("MobileHUD character window did not open", original_equipment)
+                return
             var window_layer: Control = _hud.get("_window_layer") as Control
             if window_layer != null:
                 for window_child in window_layer.get_children():
@@ -237,8 +259,38 @@ func _run() -> void:
     print("PHASE5D_DRESS_REHEARSAL_PASS=true")
     quit(0)
 
+func _get_live_spawner() -> MonsterSpawner:
+    if not is_instance_valid(_scene):
+        _fail("TwinCity scene freed unexpectedly", _original_equipment)
+        return null
+    var spawner := _scene.get_node_or_null("MonsterSpawner") as MonsterSpawner
+    if spawner == null:
+        spawner = _scene.find_child("MonsterSpawner", true, false) as MonsterSpawner
+    if spawner == null or not is_instance_valid(spawner):
+        _fail("MonsterSpawner missing or freed", _original_equipment)
+        return null
+    return spawner
+
+func _collect_active_monsters(spawner: MonsterSpawner) -> Array[Node3D]:
+    var result: Array[Node3D] = []
+    if not is_instance_valid(_scene):
+        _fail("TwinCity scene freed unexpectedly", _original_equipment)
+        return result
+    if spawner == null or not is_instance_valid(spawner):
+        _fail("MonsterSpawner missing or freed", _original_equipment)
+        return result
+    for point in spawner.spawn_points:
+        if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
+            continue
+        for child in point.get_children():
+            if child is MonsterActor and int(child.get("current_hp")) > 0:
+                result.append(child as Node3D)
+    return result
+
 func _fail(reason: String, original_equipment: Dictionary = {}) -> void:
     push_error("PHASE5D_DRESS_REHEARSAL_FAIL: " + reason)
+    if original_equipment.is_empty():
+        original_equipment = _original_equipment
     if _gear != null and not original_equipment.is_empty():
         _gear.equipped = original_equipment.duplicate(true)
         _gear._persist_equipment()
