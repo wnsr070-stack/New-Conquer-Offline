@@ -2076,10 +2076,10 @@ func _finish_mobile_hud_preview(exit_code: int) -> void:
  AssetLoader.clear_cached_prototypes()
  _clear_mobile_hud_member_references()
  _free_preview_root_children(tree)
- for frame in range(3):
+ for frame in range(4):
   await tree.process_frame
  if exit_code == 0:
-  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true world=true camera=true nodes_freed=true process_frames=3")
+  print("PHASE5A_MOBILE_HUD_PREVIEW_RESOURCES_CLEANED: viewport=true controller=true world=true camera=true nodes_freed=true process_frames=4")
   print("VISUAL_POLISH_AND_CLEANUP_PASS=true")
  tree.quit(exit_code)
 
@@ -2133,7 +2133,9 @@ func _prepare_autoload_runtime_cleanup(tree: SceneTree) -> void:
    continue
   manager.set_process(false)
   manager.set_physics_process(false)
-  if manager.has_method("clear_cache"):
+  if autoload_name == "AudioManager" and manager.has_method("shutdown_audio"):
+   manager.call("shutdown_audio")
+  elif manager.has_method("clear_cache"):
    manager.call("clear_cache")
 
 func _free_preview_root_children(tree: SceneTree) -> void:

@@ -18,6 +18,7 @@ var _last_hero_position := Vector3.ZERO
 var _step_distance := 0.0
 var _hero_position_ready := false
 var _bound_button_ids: Dictionary = {}
+var _shutdown := false
 
 const CITY_BGM := {
 	"TwinCity": "TwinCity",
@@ -114,6 +115,8 @@ func _process(_delta: float) -> void:
 	_update_footsteps()
 
 func play_bgm(zone_name: String) -> void:
+	if _shutdown:
+		return
 	var key := _resolve_bgm_name(zone_name)
 	if key == _current_bgm_name and _active_bgm_index >= 0:
 		return
@@ -138,6 +141,8 @@ func play_bgm(zone_name: String) -> void:
 	print("PHASE5C_BGM_CHANGED: zone=", key, " crossfade=1.5s")
 
 func play_sfx(sfx_name: String, pitch_variance: float = 0.08) -> bool:
+	if _shutdown:
+		return false
 	var key := _resolve_sfx_name(sfx_name)
 	var tones: Array = SFX_TONES.get(key, SFX_TONES.ui_click)
 	var duration := 0.34 if key in ["boss_death", "skill_cast"] else 0.20
@@ -274,6 +279,8 @@ func _on_equipment_changed(_slot: String, _item: Dictionary) -> void:
 	play_sfx("ui_equip")
 
 func _on_node_added(node: Node) -> void:
+	if _shutdown:
+		return
 	if node is BaseButton:
 		call_deferred("_bind_button_by_id", node.get_instance_id())
 
@@ -284,6 +291,8 @@ func _bind_existing_buttons(parent: Node) -> void:
 		_bind_existing_buttons(child)
 
 func _bind_button_by_id(instance_id: int) -> void:
+	if _shutdown:
+		return
 	var node := instance_from_id(instance_id) as BaseButton
 	if node != null:
 		_bind_button(node)
@@ -331,6 +340,43 @@ func get_bgm_bus_index() -> int:
 
 func get_sfx_bus_index() -> int:
 	return AudioServer.get_bus_index("SFX")
+
+func shutdown_audio() -> void:
+	if _shutdown:
+		return
+	_shutdown = true
+	set_process(false)
+	set_physics_process(false)
+	if _bgm_tween != null and _bgm_tween.is_valid():
+		_bgm_tween.kill()
+	_bgm_tween = null
+	var tree := get_tree()
+	if tree != null:
+		if tree.node_added.is_connected(_on_node_added):
+			tree.node_added.disconnect(_on_node_added)
+		for button in tree.root.find_children("*", "BaseButton", true, false):
+			if not is_instance_valid(button):
+				continue
+			var callback := _on_ui_button_pressed.bind(button)
+			if button.pressed.is_connected(callback):
+				button.pressed.disconnect(callback)
+	_disconnect_source_signal(get_node_or_null("/root/CombatSystem"), &"damage_dealt", Callable(self, "_on_damage_dealt"))
+	_disconnect_source_signal(get_node_or_null("/root/CombatSystem"), &"monster_killed", Callable(self, "_on_monster_killed"))
+	_disconnect_source_signal(get_node_or_null("/root/SkillSystem"), &"skill_used", Callable(self, "_on_skill_used"))
+	_disconnect_source_signal(get_node_or_null("/root/MountSystem"), &"mount_state_changed", Callable(self, "_on_mount_state_changed"))
+	_disconnect_source_signal(get_node_or_null("/root/LootDropManager"), &"loot_collected", Callable(self, "_on_loot_collected"))
+	_disconnect_source_signal(get_node_or_null("/root/GearSystem"), &"equipment_changed", Callable(self, "_on_equipment_changed"))
+	for player in _bgm_players + _sfx_pool:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
+	_bgm_streams.clear()
+	clear_cache()
+	print("PHASE5C_AUDIO_SHUTDOWN_OK: players_stopped=true streams_released=true signal_bindings_disconnected=true")
+
+func _disconnect_source_signal(source: Object, signal_name: StringName, callback: Callable) -> void:
+	if source != null and is_instance_valid(source) and source.has_signal(signal_name) and source.is_connected(signal_name, callback):
+		source.disconnect(signal_name, callback)
 
 func clear_cache() -> void:
 	if _bgm_tween != null and _bgm_tween.is_valid():

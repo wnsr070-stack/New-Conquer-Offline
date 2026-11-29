@@ -377,6 +377,20 @@ func attach_loot_aura(loot_node: Node3D, item_rarity: String, item_type: String)
  anchor.add_child(sprite)
  return true
 
+func _attach_owned_lifetime_timer(owner: Node, duration: float) -> void:
+ if not is_instance_valid(owner):
+  return
+ var timer := Timer.new()
+ timer.one_shot = true
+ timer.wait_time = maxf(0.1, duration)
+ owner.add_child(timer)
+ timer.timeout.connect(_queue_free_valid_node.bind(owner), CONNECT_ONE_SHOT)
+ timer.start()
+
+func _queue_free_valid_node(node: Node) -> void:
+ if is_instance_valid(node):
+  node.queue_free()
+
 func attach_skill_buff_aura(target_node: Node3D, buff_id: String, duration: float) -> bool:
  if target_node == null or not is_instance_valid(target_node): return false
  var key := "SkillBuffAura_"+buff_id
@@ -387,8 +401,7 @@ func attach_skill_buff_aura(target_node: Node3D, buff_id: String, duration: floa
  if sprite == null: return false
  sprite.position.y = 0.95
  anchor.add_child(sprite)
- var timer := get_tree().create_timer(maxf(0.1,duration))
- timer.timeout.connect(func(): if is_instance_valid(anchor): anchor.queue_free())
+ _attach_owned_lifetime_timer(anchor, duration)
  return true
 
 func play_skill_vfx(vfx_type: String, color_style: String, world_pos: Vector3, direction: Vector3) -> Node3D:
@@ -412,8 +425,7 @@ func play_skill_vfx(vfx_type: String, color_style: String, world_pos: Vector3, d
  sprite.global_position = world_pos
  if direction.length_squared()>0.001: sprite.look_at(world_pos+direction,Vector3.UP)
  sprite.scale = Vector3.ONE*1.0
- var timer := get_tree().create_timer(1.2)
- timer.timeout.connect(func(): if is_instance_valid(sprite): sprite.queue_free())
+ _attach_owned_lifetime_timer(sprite, 1.2)
  return sprite
 
 func get_loaded_effect_names() -> Array[String]:

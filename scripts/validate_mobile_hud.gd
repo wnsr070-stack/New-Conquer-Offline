@@ -251,7 +251,8 @@ func _free_root_children() -> void:
     await process_frame
     await process_frame
     await process_frame
-    print("PHASE5A_SETTINGS_TEST_ROOT_CLEANUP_OK: scene_and_autoloads_freed=true process_frames=3")
+    await process_frame
+    print("PHASE5A_SETTINGS_TEST_ROOT_CLEANUP_OK: scene_and_autoloads_freed=true process_frames=4")
 
 func _clear_autoload_runtime_references() -> void:
     for hero in root.find_children("*", "Node", true, false):
@@ -290,7 +291,9 @@ func _clear_autoload_runtime_references() -> void:
             continue
         manager.set_process(false)
         manager.set_physics_process(false)
-        if manager.has_method("clear_cache"):
+        if autoload_name == "AudioManager" and manager.has_method("shutdown_audio"):
+            manager.call("shutdown_audio")
+        elif manager.has_method("clear_cache"):
             manager.call("clear_cache")
 
 func _stop_all_root_processing() -> void:
