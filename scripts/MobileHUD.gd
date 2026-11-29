@@ -73,23 +73,12 @@ func _build_hud() -> void:
  var head:=HBoxContainer.new()
  head.position=Vector2(12,8)
  hero.add_child(head)
- var portrait:=TextureRect.new()
- portrait.name="HeroPortraitTexture"
- portrait.texture=_load_single_ring_portrait_texture()
- if portrait.texture == null:
-  push_error("PHASE5A_HERO_PORTRAIT_RESOURCE_MISSING_OR_INVALID")
- portrait.custom_minimum_size=Vector2(68,68)
- portrait.size=Vector2(68,68)
- portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
- portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
- # The portrait SVG already contains one gold circular frame; do not mask or redraw a second ring.
- var portrait_stack:=Control.new()
- portrait_stack.name="HeroPortraitSingleFrame"
- portrait_stack.custom_minimum_size=Vector2(76,76)
- portrait_stack.size=Vector2(76,76)
- portrait.position=Vector2(4,4)
- portrait_stack.add_child(portrait)
- head.add_child(portrait_stack)
+ var portrait_placeholder:=Control.new()
+ portrait_placeholder.name="HeroPortraitEmptyPlaceholder"
+ portrait_placeholder.custom_minimum_size=Vector2(76,76)
+ portrait_placeholder.size=Vector2(76,76)
+ portrait_placeholder.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ head.add_child(portrait_placeholder)
  var info:=VBoxContainer.new()
  info.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
  info.custom_minimum_size=Vector2(230,0)
@@ -2171,30 +2160,6 @@ func _cleanup_character_preview() -> void:
  _character_preview_container = null
  _character_preview_dragging = false
 
-func _load_single_ring_portrait_texture() -> Texture2D:
- const portrait_path := "res://assets/ui/hero_portrait.svg"
- var portrait_file := FileAccess.open(portrait_path,FileAccess.READ)
- if portrait_file == null:
-  return null
- var portrait_svg := portrait_file.get_as_text()
- portrait_file.close()
- var circle_regex := RegEx.new()
- if circle_regex.compile("<circle\\b[^>]*/>") != OK:
-  return null
- var circle_matches := circle_regex.search_all(portrait_svg)
- if circle_matches.is_empty():
-  return null
- if circle_matches.size() > 1:
-  for match_index in range(circle_matches.size()-1,0,-1):
-   var circle_match: RegExMatch = circle_matches[match_index]
-   portrait_svg = portrait_svg.substr(0,circle_match.get_start()) + portrait_svg.substr(circle_match.get_end())
-  var portrait_image := Image.new()
-  if portrait_image.load_svg_from_string(portrait_svg,1.0) != OK:
-   return null
-  print("PHASE5A_HERO_PORTRAIT_DUPLICATE_RING_REMOVED: source_circles=",circle_matches.size()," rendered_circles=1")
-  return ImageTexture.create_from_image(portrait_image)
- return load(portrait_path) as Texture2D
-
 func _is_valid_png_icon(path: String) -> bool:
  if not FileAccess.file_exists(path):
   return false
@@ -2209,22 +2174,6 @@ func _is_valid_png_icon(path: String) -> bool:
  return load(path) is Texture2D
 
 func _validate_mobile_hud_icons() -> bool:
- var portrait_file := FileAccess.open("res://assets/ui/hero_portrait.svg",FileAccess.READ)
- if portrait_file == null:
-  push_error("PHASE5A_HERO_PORTRAIT_RESOURCE_MISSING")
-  return false
- var portrait_svg := portrait_file.get_as_text()
- portrait_file.close()
- var circle_regex := RegEx.new()
- if circle_regex.compile("<circle\\b[^>]*/>") != OK:
-  push_error("PHASE5A_HERO_PORTRAIT_VALIDATION_REGEX_INVALID")
-  return false
- var source_circle_count := circle_regex.search_all(portrait_svg).size()
- var portrait_texture := _load_single_ring_portrait_texture()
- if source_circle_count < 1 or portrait_texture == null:
-  push_error("PHASE5A_HERO_PORTRAIT_SINGLE_RING_INVALID: source_circles="+str(source_circle_count))
-  return false
- print("PHASE5A_HERO_PORTRAIT_SINGLE_RING_OK: rendered_circle_count=1 source_circle_count=",source_circle_count)
  if CHARACTER_PREVIEW_CAMERA_POSITION.z < 5.5 or CHARACTER_PREVIEW_CAMERA_FOV < 40.0:
   push_error("PHASE5A_CHARACTER_PREVIEW_CAMERA_FRAMING_INVALID")
   return false
