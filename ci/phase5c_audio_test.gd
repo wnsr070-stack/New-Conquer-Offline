@@ -60,7 +60,7 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
-	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager"]:
+	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager"]:
 		var manager: Node = root.get_node_or_null(String(autoload_name))
 		if manager == null:
 			continue

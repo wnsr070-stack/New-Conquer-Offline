@@ -340,6 +340,7 @@ func clear_cache() -> void:
 		if not is_instance_valid(player):
 			continue
 		player.stop()
+		player.stream = null
 		if player.get_parent() == self:
 			remove_child(player)
 		player.free()
@@ -348,10 +349,18 @@ func clear_cache() -> void:
 		if not is_instance_valid(player):
 			continue
 		player.stop()
+		player.stream = null
 		if player.get_parent() == self:
 			remove_child(player)
 		player.free()
 	_sfx_pool.clear()
+	for child in get_children():
+		if child is AudioStreamPlayer:
+			var extra_player := child as AudioStreamPlayer
+			extra_player.stop()
+			extra_player.stream = null
+			remove_child(extra_player)
+			extra_player.free()
 	_bgm_streams.clear()
 	_bound_button_ids.clear()
 	_active_bgm_index = -1

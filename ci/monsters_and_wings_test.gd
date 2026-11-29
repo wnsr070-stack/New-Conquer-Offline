@@ -174,7 +174,32 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
-	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager"]:
+	var evm: Node = root.get_node_or_null("EquipmentVisualManager")
+	if evm != null:
+		if evm.has_method("clear_cache"):
+			evm.call("clear_cache")
+		for prop in evm.get_property_list():
+			if (int(prop.get("usage", 0)) & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0:
+				continue
+			var prop_name := String(prop.get("name", ""))
+			var value: Variant = evm.get(prop_name)
+			if value is Dictionary:
+				var lower_name := prop_name.to_lower()
+				if lower_name.contains("cache") or lower_name.contains("scene") or lower_name.contains("mesh") or lower_name.contains("asset"):
+					(value as Dictionary).clear()
+				else:
+					var resource_keys: Array = []
+					for key in value:
+						if value[key] is Resource:
+							resource_keys.append(key)
+					for key in resource_keys:
+						value.erase(key)
+			elif value is Resource:
+				var resource := value as Resource
+				if resource.resource_path.begins_with("res://assets/"):
+					evm.set(prop_name, null)
+
+	for autoload_name in ["SimulatedPlayersSystem", "AudioManager", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager"]:
 		var manager: Node = root.get_node_or_null(String(autoload_name))
 		if manager == null:
 			continue
