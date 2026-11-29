@@ -56,6 +56,9 @@ func _scan_directory(directory_path: String) -> bool:
 	return true
 
 func _finish_with_cleanup(exit_code: int) -> void:
+	var audio_manager: Node = root.get_node_or_null("AudioManager")
+	if audio_manager != null and audio_manager.has_method("shutdown_audio"):
+		audio_manager.call("shutdown_audio")
 	_clear_autoload_runtime_references()
 	AssetLoader.clear_cached_prototypes()
 	await _free_root_children()

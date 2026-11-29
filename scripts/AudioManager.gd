@@ -367,12 +367,24 @@ func shutdown_audio() -> void:
 	_disconnect_source_signal(get_node_or_null("/root/LootDropManager"), &"loot_collected", Callable(self, "_on_loot_collected"))
 	_disconnect_source_signal(get_node_or_null("/root/GearSystem"), &"equipment_changed", Callable(self, "_on_equipment_changed"))
 	for player in _bgm_players + _sfx_pool:
-		if is_instance_valid(player):
-			player.stop()
-			player.stream = null
+		if not is_instance_valid(player):
+			continue
+		player.stop()
+		player.stream = null
+		var parent := player.get_parent()
+		if parent != null:
+			parent.remove_child(player)
+		player.free()
+	_bgm_players.clear()
+	_sfx_pool.clear()
 	_bgm_streams.clear()
-	clear_cache()
-	print("PHASE5C_AUDIO_SHUTDOWN_OK: players_stopped=true streams_released=true signal_bindings_disconnected=true")
+	_active_bgm_index = -1
+	_sfx_cursor = 0
+	_current_bgm_name = ""
+	_last_sfx_name = ""
+	_bound_button_ids.clear()
+	AudioServer.set_bus_mute(0, true)
+	print("PHASE5C_AUDIO_SHUTDOWN_OK: players_stopped=true players_freed=true streams_released=true master_muted=true signal_bindings_disconnected=true")
 
 func _disconnect_source_signal(source: Object, signal_name: StringName, callback: Callable) -> void:
 	if source != null and is_instance_valid(source) and source.has_signal(signal_name) and source.is_connected(signal_name, callback):

@@ -22,6 +22,7 @@ var captures := [
     {"file": "twin_city_sw_blacksmith.png", "pos": Vector3(-92, 17, 130), "target": Vector3(-92, 5, 92), "fov": 40.0}
 ]
 const MOBILE_HUD_SCENE := preload("res://scenes/MobileHUD.tscn")
+var _is_shutting_down := false
 
 func _ready() -> void:
     _lighting()
@@ -591,6 +592,8 @@ func _build_city() -> bool:
     print("CHECKPOINT1_GEOMETRY_BUILD_COMPLETE: complete 320m city, 108 wall pieces, 18m moat, 4 bridges, palace and 4 landmarks")
     return true
 func _shutdown(exit_code: int) -> void:
+    _is_shutting_down = true
+    _release_owned_timers()
     var audio := get_node_or_null("/root/AudioManager")
     if audio != null and audio.has_method("shutdown_audio"):
         audio.call("shutdown_audio")
@@ -610,14 +613,34 @@ func _shutdown(exit_code: int) -> void:
     get_tree().quit(exit_code)
 
 func _wait_owned_timer(duration: float) -> void:
+    if _is_shutting_down or not is_inside_tree():
+        return
     var timer := Timer.new()
     timer.one_shot = true
     timer.wait_time = maxf(0.001, duration)
     add_child(timer)
     timer.start()
     await timer.timeout
+    if _is_shutting_down:
+        return
     if is_instance_valid(timer):
+        var parent := timer.get_parent()
+        if parent != null:
+            parent.remove_child(timer)
         timer.queue_free()
+
+func _release_owned_timers() -> void:
+    for child in get_children():
+        if child is Timer:
+            var timer := child as Timer
+            timer.timeout.emit()
+            timer.stop()
+            remove_child(timer)
+            timer.free()
+
+func _exit_tree() -> void:
+    _is_shutting_down = true
+    _release_owned_timers()
 
 func _camera() -> void:
     var camera := Camera3D.new()
@@ -748,6 +771,8 @@ func _save_phase4a_image(image: Image, file_name: String) -> bool:
 
 func _capture_phase4a_proofs() -> void:
     await _wait_owned_timer(0.8)
+    if _is_shutting_down or not is_inside_tree():
+        return
     var hero := get_node_or_null("PlayableHero") as CharacterBody3D
     var runtime_camera := get_viewport().get_camera_3d()
     if hero == null or runtime_camera == null:
@@ -765,6 +790,8 @@ func _capture_phase4a_proofs() -> void:
     hero.set("move_target", start_position + Vector3(2.0, 0.0, 0.0))
     hero.set("has_move_target", true)
     await _wait_owned_timer(0.45)
+    if _is_shutting_down or not is_inside_tree():
+        return
     var moved_distance := hero.global_position.distance_to(start_position)
     if moved_distance < 0.5:
         push_error("PHASE4A_HERO_MOVEMENT_FAILED: distance=" + str(moved_distance))
@@ -775,6 +802,8 @@ func _capture_phase4a_proofs() -> void:
     hero.velocity = Vector3.ZERO
     hero.set("has_move_target", false)
     await _wait_owned_timer(0.25)
+    if _is_shutting_down or not is_inside_tree():
+        return
 
     hero.call("_switch_class", "archer")
     await get_tree().process_frame
@@ -788,6 +817,8 @@ func _capture_phase4a_proofs() -> void:
     await get_tree().process_frame
     print("PHASE4A_ARCHER_BOW_IDLE_READY: current=", archer_animation.current_animation, " bow_hand=left")
     await _wait_owned_timer(0.2)
+    if _is_shutting_down or not is_inside_tree():
+        return
     if not _phase4a_has_weapon_socket(hero, "HeroWeapon_bow_hand_l"):
         push_error("PHASE4A_ARCHER_BOW_SOCKET_MISSING")
         await _shutdown(1)
@@ -800,6 +831,8 @@ func _capture_phase4a_proofs() -> void:
 
     hero.call("_switch_class", "oriental_assassin")
     await _wait_owned_timer(0.2)
+    if _is_shutting_down or not is_inside_tree():
+        return
     if not _phase4a_has_weapon_socket(hero, "HeroWeapon_dual_knives_hand_l") or not _phase4a_has_weapon_socket(hero, "HeroWeapon_dual_knives_hand_r"):
         push_error("PHASE4A_ASSASSIN_DUAL_KNIVES_SOCKET_MISSING")
         await _shutdown(1)
@@ -812,8 +845,12 @@ func _capture_phase4a_proofs() -> void:
 
     hero.call("_switch_class", "archer")
     await _wait_owned_timer(0.15)
+    if _is_shutting_down or not is_inside_tree():
+        return
     hero.call("_try_jump")
     await _wait_owned_timer(0.18)
+    if _is_shutting_down or not is_inside_tree():
+        return
     var jump_height_now: float = hero.global_position.y
     var jump_stamina: float = hero.get("stamina")
     if not hero.get("is_jumping") or jump_height_now < 0.35 or jump_stamina > 76.0:
@@ -828,6 +865,8 @@ func _capture_phase4a_proofs() -> void:
     print("PHASE4A_PROOF_3_JUMP_OK")
 
     await _wait_owned_timer(0.9)
+    if _is_shutting_down or not is_inside_tree():
+        return
     hero.global_position = HERO_PLAZA_SPAWN
     hero.velocity = Vector3.ZERO
     hero.set("is_jumping", false)
@@ -867,6 +906,8 @@ func _capture_phase4a_proofs() -> void:
 
 func _capture_hero_preview() -> void:
     await _wait_owned_timer(1.0)
+    if _is_shutting_down or not is_inside_tree():
+        return
     var camera := get_viewport().get_camera_3d()
     if camera == null:
         push_error("TWIN_CITY_HERO_CAPTURE_NO_ACTIVE_CAMERA")
@@ -919,6 +960,8 @@ func _find_mount_showcase_hero() -> CharacterBody3D:
 
 func _capture_mount_showcase() -> void:
     await _wait_owned_timer(1.5)
+    if _is_shutting_down or not is_inside_tree():
+        return
     var hero := _find_mount_showcase_hero()
     var mounts := get_node_or_null("/root/MountSystem")
     var gear := get_node_or_null("/root/GearSystem")
