@@ -1,0 +1,261 @@
+extends SceneTree
+
+const HERO_GROUP := "player"
+const WING_ID := "wing_sky_feather_p12"
+const STEED_ID := "preview_steed_p0"
+const GOLD_RETRY_LIMIT := 16
+
+var _scene: Node
+var _hero: Node3D
+var _gear: Node
+var _db: Node
+var _mounts: Node
+var _loot: Node
+var _combat: Node
+var _state: Node
+var _settings: Node
+var _hud: Node
+
+func _initialize() -> void:
+    call_deferred("_run")
+
+func _run() -> void:
+    var packed := load("res://scenes/TwinCity.tscn") as PackedScene
+    if packed == null:
+        _fail("TwinCity.tscn failed to load")
+        return
+    _scene = packed.instantiate()
+    root.add_child(_scene)
+    current_scene = _scene
+    for frame in range(240):
+        await process_frame
+        _hero = get_first_node_in_group(HERO_GROUP) as Node3D
+        if is_instance_valid(_hero) and _scene.is_node_ready():
+            break
+    if not is_instance_valid(_hero):
+        _fail("actual player-group TwinCityPlayableHero did not spawn")
+        return
+    _gear = root.get_node_or_null("GearSystem")
+    _db = root.get_node_or_null("GearDatabase")
+    _mounts = root.get_node_or_null("MountSystem")
+    _loot = root.get_node_or_null("LootDropManager")
+    _combat = root.get_node_or_null("CombatSystem")
+    _state = root.get_node_or_null("GameState")
+    _settings = root.get_node_or_null("GameSettings")
+    if _gear == null or _db == null or _mounts == null or _loot == null or _combat == null or _state == null or _settings == null:
+        _fail("required autoload unavailable")
+        return
+    if _scene.find_child("MobileHUD", true, false) == null and _scene.has_method("_install_mobile_hud"):
+        _scene.call("_install_mobile_hud")
+        await process_frame
+    _hud = _scene.find_child("MobileHUD", true, false)
+    var spawner := _scene.find_child("MonsterSpawner", true, false)
+    if spawner == null:
+        spawner = get_first_node_in_group("monster_spawner")
+    if spawner == null:
+        _fail("MonsterSpawner not found in loaded Twin City")
+        return
+    var original_equipment: Dictionary = _gear.equipped.duplicate(true)
+    var wing: Dictionary = _db.get_item(WING_ID)
+    if wing.is_empty() or not _gear.equip_item("wing", wing):
+        _fail("could not equip actual catalog wing " + WING_ID, original_equipment)
+        return
+    var before_stats: Dictionary = _gear.get_combat_bonuses()
+    var equipped_wing: Dictionary = _gear.get_equipped("wing")
+    var wing_stats_ok := String(equipped_wing.get("id", "")) == WING_ID and int(equipped_wing.get("plus", -1)) == 12 and int(before_stats.get("attack", 0)) >= int(wing.get("attack_bonus", 0)) and int(before_stats.get("defense", 0)) >= int(wing.get("defense_bonus", 0)) and int(before_stats.get("max_hp", 0)) >= int(wing.get("max_hp_bonus", 0))
+    if not wing_stats_ok:
+        _fail("wing +12 equipment/stat application assertion failed", original_equipment)
+        return
+    print("PHASE5D_WING_EQUIP_STATS_OK: id=" + WING_ID + " plus=12 attack=" + str(wing.get("attack_bonus", 0)) + " defense=" + str(wing.get("defense_bonus", 0)) + " max_hp=" + str(wing.get("max_hp_bonus", 0)) + " visual_attachment_not_required=true")
+    var steed: Dictionary = _db.get_item(STEED_ID)
+    if steed.is_empty() or not _gear.equip_item("steed", steed):
+        _fail("could not equip actual preview steed fixture", original_equipment)
+        return
+    if not _mounts.upgrade_steed(12):
+        _fail("MountSystem.upgrade_steed(12) failed", original_equipment)
+        return
+    var upgraded_steed: Dictionary = _gear.get_equipped("steed")
+    if int(upgraded_steed.get("plus", -1)) != 12:
+        _fail("steed +12 was not persisted in GearSystem", original_equipment)
+        return
+    if not _mounts.mount(_hero):
+        _fail("MountSystem.mount() failed to attach actual mount model", original_equipment)
+        return
+    if not bool(_mounts.mounted) or _mounts.mount_visual == null:
+        _fail("mounted state or real mount visual missing", original_equipment)
+        return
+    print("PHASE5D_MOUNT_PLUS12_OK: fixture=" + STEED_ID + " upgrade=12 mounted=true visual=true")
+
+    var active_points := 0
+    var active_monsters: Array[Node3D] = []
+    for frame in range(180):
+        await process_frame
+        active_points = 0
+        active_monsters.clear()
+        for point in spawner.spawn_points:
+            if not is_instance_valid(point):
+                continue
+            if bool(point.get_meta("distance_active", false)):
+                active_points += 1
+                for child in point.get_children():
+                    if child is MonsterActor and int(child.get("current_hp")) > 0:
+                        active_monsters.append(child as Node3D)
+        if active_points > 0 and not active_monsters.is_empty():
+            break
+    if active_points <= 0 or active_monsters.is_empty():
+        _fail("no real monster spawn point activated within 45m of the hero", original_equipment)
+        return
+    print("PHASE5D_MONSTER_CULLING_ACTIVE_OK: radius_m=45 active_spawn_points=" + str(active_points) + " active_monsters=" + str(active_monsters.size()))
+    if float(spawner.ACTIVATION_DISTANCE_M) != 45.0:
+        _fail("MonsterSpawner activation radius is not 45m", original_equipment)
+        return
+    var simulated := root.get_node_or_null("SimulatedPlayersSystem")
+    if simulated == null or float(simulated.ACTIVATION_RADIUS_M) != 55.0:
+        _fail("SimulatedPlayersSystem activation radius is not 55m", original_equipment)
+        return
+    var simulated_summary: Dictionary = simulated.get_population_summary()
+    if float(simulated_summary.get("radius_m", 0.0)) != 55.0:
+        _fail("simulated player culling summary does not confirm 55m", original_equipment)
+        return
+    print("PHASE5D_SIMULATED_PLAYERS_CULLING_OK: radius_m=55 active=", simulated_summary.get("active", 0))
+
+    var gold_before := int(_state.gold)
+    var gold_collected := false
+    var kill_count := 0
+    for attempt in range(GOLD_RETRY_LIMIT):
+        var target: Node3D = null
+        for candidate in active_monsters:
+            if is_instance_valid(candidate) and int(candidate.get("current_hp")) > 0:
+                target = candidate
+                break
+        if target == null:
+            active_monsters.clear()
+            for point in spawner.spawn_points:
+                if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
+                    continue
+                for child in point.get_children():
+                    if child is Node3D and child.is_class("MonsterActor") and int(child.get("current_hp")) > 0:
+                        active_monsters.append(child as Node3D)
+            for candidate in active_monsters:
+                if is_instance_valid(candidate) and int(candidate.get("current_hp")) > 0:
+                    target = candidate
+                    break
+        if target == null:
+            break
+        _hero.global_position = target.global_position + Vector3(0.0, 0.0, 1.0)
+        var hp_before := int(target.get("current_hp"))
+        var attack_result: Dictionary = _combat.perform_attack(_hero, target, false)
+        if not bool(attack_result.get("ok", false)) or int(target.get("current_hp")) >= hp_before:
+            _fail("real CombatSystem.perform_attack did not reduce monster HP", original_equipment)
+            return
+        if int(target.get("current_hp")) > 0:
+            var safety_hits := 0
+            while int(target.get("current_hp")) > 0 and safety_hits < 40:
+                var hit: Dictionary = _combat.perform_attack(_hero, target, false)
+                if not bool(hit.get("ok", false)):
+                    break
+                safety_hits += 1
+                await process_frame
+        if int(target.get("current_hp")) <= 0:
+            kill_count += 1
+        var drops: Dictionary = _loot._drops
+        var gold_id := ""
+        for drop_key in drops.keys():
+            var drop_record: Dictionary = drops[drop_key]
+            var drop_data: Dictionary = drop_record.get("data", {})
+            if String(drop_data.get("item_id", "")) == "Gold":
+                gold_id = String(drop_key)
+                break
+        if not gold_id.is_empty():
+            var collected := bool(_loot.collect_drop(gold_id))
+            if collected and int(_state.gold) > gold_before:
+                gold_collected = true
+                print("PHASE5D_GOLD_DROP_COLLECTED_OK: drop_id=" + gold_id + " gold_before=" + str(gold_before) + " gold_after=" + str(_state.gold) + " retries=" + str(attempt))
+                break
+        else:
+            print("PHASE5D_GOLD_RETRY: attempt=" + str(attempt + 1) + " reason=12_percent_no_gold_drop")
+        await process_frame
+    if not gold_collected:
+        _fail("actual monster kills did not yield a collectible gold drop after deterministic retries=" + str(GOLD_RETRY_LIMIT), original_equipment)
+        return
+    if kill_count <= 0:
+        _fail("no actual monster kill was confirmed", original_equipment)
+        return
+    print("PHASE5D_REAL_COMBAT_LOOT_PASS: kills=" + str(kill_count) + " gold_increased=true")
+
+    if _hud != null:
+        if _hud.has_method("_open_window"):
+            _hud.call("_open_window", "Inventory")
+            await process_frame
+            _hud.call("_open_window", "Character")
+            await process_frame
+            var window_layer: Control = _hud.get("_window_layer") as Control
+            if window_layer != null:
+                for window_child in window_layer.get_children():
+                    window_child.queue_free()
+            _hud.set("_active_window", "")
+            print("PHASE5D_MOBILE_HUD_WINDOWS_OK: inventory=true character=true")
+        else:
+            _fail("MobileHUD exists but its window open API is unavailable", original_equipment)
+            return
+    else:
+        _fail("MobileHUD node missing from Twin City", original_equipment)
+        return
+    var quality_before := int(_settings.get_setting("graphics_quality", 1))
+    _settings.set_setting("graphics_quality", (quality_before + 1) % 3)
+    var settings_toggled := int(_settings.get_setting("graphics_quality", -1)) == (quality_before + 1) % 3
+    _settings.set_setting("graphics_quality", quality_before)
+    if not settings_toggled:
+        _fail("GameSettings graphics quality toggle did not persist", original_equipment)
+        return
+    print("PHASE5D_GAME_SETTINGS_TOGGLE_OK: graphics_quality_restored=true")
+
+    _settings.notification(NOTIFICATION_APPLICATION_PAUSED)
+    var paused_ok := Engine.max_fps == 10
+    _settings.notification(NOTIFICATION_APPLICATION_RESUMED)
+    var resumed_ok := Engine.max_fps == 60
+    if not paused_ok or not resumed_ok:
+        _fail("application pause/resume lifecycle assertions failed", original_equipment)
+        return
+    print("PHASE5D_LIFECYCLE_SIMULATION_OK: paused_fps=10 resumed_fps=60")
+
+    _gear.equipped = original_equipment.duplicate(true)
+    _gear._persist_equipment()
+    if bool(_mounts.mounted):
+        _mounts.dismount()
+    _mounts.clear_cache()
+    _loot.clear_cache()
+    if _scene != null and is_instance_valid(_scene):
+        current_scene = null
+        root.remove_child(_scene)
+        _scene.queue_free()
+    var audio := root.get_node_or_null("AudioManager")
+    if audio != null and audio.has_method("shutdown_audio"):
+        audio.call("shutdown_audio")
+    for frame in range(4):
+        await process_frame
+    print("PHASE5D_DRESS_REHEARSAL_PASS=true")
+    quit(0)
+
+func _fail(reason: String, original_equipment: Dictionary = {}) -> void:
+    push_error("PHASE5D_DRESS_REHEARSAL_FAIL: " + reason)
+    if _gear != null and not original_equipment.is_empty():
+        _gear.equipped = original_equipment.duplicate(true)
+        _gear._persist_equipment()
+    if _mounts != null and bool(_mounts.mounted):
+        _mounts.dismount()
+    if _loot != null and _loot.has_method("clear_cache"):
+        _loot.clear_cache()
+    if _scene != null and is_instance_valid(_scene):
+        current_scene = null
+        root.remove_child(_scene)
+        _scene.queue_free()
+    var audio := root.get_node_or_null("AudioManager")
+    if audio != null and audio.has_method("shutdown_audio"):
+        audio.call("shutdown_audio")
+    call_deferred("_finish_failure")
+
+func _finish_failure() -> void:
+    for frame in range(4):
+        await process_frame
+    quit(1)

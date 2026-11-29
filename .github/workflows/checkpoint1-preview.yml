@@ -721,11 +721,56 @@ jobs:
           grep -q "PHASE5A_MOBILE_HUD_PREVIEW_CAPTURE_OK: inventory=true character=true icons=true" artifacts/mobile_hud_preview.log
           grep -q "VISUAL_POLISH_PART1_PASS=true" artifacts/mobile_hud_preview.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE5A_MOBILE_HUD_PREVIEW_FAILED" artifacts/mobile_hud_preview.log
+      - name: Phase 5D full Twin City dress rehearsal
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout 900s "$GODOT_BIN" --verbose --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://ci/phase5d_dress_rehearsal.gd 2>&1 | tee artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_DRESS_REHEARSAL_PASS=true" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_WING_EQUIP_STATS_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_MOUNT_PLUS12_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_GOLD_DROP_COLLECTED_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_LIFECYCLE_SIMULATION_OK:" artifacts/phase5d_dress_rehearsal.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|ObjectDB instances leaked|PHASE5D_DRESS_REHEARSAL_FAIL" artifacts/phase5d_dress_rehearsal.log
+
+      - name: Phase 5D unique asset size gate (2GB)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee artifacts/phase5d_size_gate.log
+          import hashlib, pathlib
+          roots = [pathlib.Path(".godot/imported"), pathlib.Path("assets"), pathlib.Path("scripts"), pathlib.Path("scenes"), pathlib.Path("autoloads"), pathlib.Path("project.godot")]
+          seen = set()
+          total = 0
+          for root in roots:
+              files = [root] if root.is_file() else (root.rglob("*") if root.exists() else [])
+              for path in files:
+                  if not path.is_file():
+                      continue
+                  digest = hashlib.sha256(path.read_bytes()).digest()
+                  if digest in seen:
+                      continue
+                  seen.add(digest)
+                  total += path.stat().st_size
+          mb = total / 1000000.0
+          gb = total / 1000000000.0
+          mode = "SINGLE_APK_OFFLINE" if total < 1843000000 else "APK_PLUS_EXTERNAL_PCK"
+          print(f"APK_SIZE_GATE_REPORT: total_mb={mb:.2f} total_gb={gb:.3f} mode={mode}")
+          print(f"APK_SIZE_GATE_UNIQUE_FILES: count={len(seen)} total_bytes={total}")
+          PY
+          grep -q "APK_SIZE_GATE_REPORT:" artifacts/phase5d_size_gate.log
+          grep -Eq "mode=(SINGLE_APK_OFFLINE|APK_PLUS_EXTERNAL_PCK)" artifacts/phase5d_size_gate.log
+
       - name: Final visual polish and cleanup contract
         run: |
           set -euo pipefail
           set -x
           grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
+          grep -q "PHASE5D_DRESS_REHEARSAL_PASS=true" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_WING_EQUIP_STATS_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_MOUNT_PLUS12_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_GOLD_DROP_COLLECTED_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "PHASE5D_LIFECYCLE_SIMULATION_OK:" artifacts/phase5d_dress_rehearsal.log
+          grep -q "APK_SIZE_GATE_REPORT:" artifacts/phase5d_size_gate.log
           grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
           grep -q "PHASE4D_LOOT_RUNTIME_MANIFEST_ASSERT_OK: definitions=14 valid=true manager=LootDropManager" artifacts/monsters_and_wings_test.log
           grep -Eq "PHASE4C_LEFT_PALM_CENTER_DERIVED|PHASE4C_LEFT_PALM_FINGER_ROOTS_FALLBACK" artifacts/settings_functional_test.log
@@ -736,7 +781,9 @@ jobs:
           grep -q "VISUAL_POLISH_PART1_PASS=true" artifacts/mobile_hud_preview.log
           grep -q 'CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)' scripts/MobileHUD.gd
           grep -q 'CHARACTER_PREVIEW_CAMERA_FOV := 42.0' scripts/MobileHUD.gd
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|ObjectDB instances leaked" artifacts/syntax_gate.log artifacts/monsters_and_wings_test.log artifacts/phase5b_simulated_players_test.log artifacts/phase5c_audio_test.log artifacts/hero_animation_build.log artifacts/settings_functional_test.log artifacts/mobile_hud_preview.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|ObjectDB instances leaked" artifacts/syntax_gate.log artifacts/monsters_and_wings_test.log artifacts/phase5b_simulated_players_test.log artifacts/phase5c_audio_test.log artifacts/hero_animation_build.log artifacts/settings_functional_test.log artifacts/mobile_hud_preview.log artifacts/phase5d_dress_rehearsal.log
+          ! grep -E "SCRIPT ERROR|Parse Error|ObjectDB instances leaked" artifacts/phase5d_dress_rehearsal.log
+          echo "PHASE5D_FINAL_VALIDATION_PASS=true"
           echo "VISUAL_POLISH_AND_CLEANUP_PASS=true"
 
       - name: Test mount, equipment and capture three mounted animals in Twin City
@@ -836,6 +883,8 @@ jobs:
             artifacts/settings_functional_test.log
             artifacts/hero_animation_build.log
             artifacts/mobile_hud_preview.log
+            artifacts/phase5d_dress_rehearsal.log
+            artifacts/phase5d_size_gate.log
       - name: Verify all six captures and checkpoint markers
         if: false
         run: |

@@ -25,6 +25,7 @@ const MOBILE_HUD_SCENE := preload("res://scenes/MobileHUD.tscn")
 var _is_shutting_down := false
 
 func _ready() -> void:
+    _apply_mobile_performance_profile()
     _lighting()
     if not _build_city():
         await _shutdown(1)
@@ -74,6 +75,17 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
     if OS.get_environment("CI_CAPTURE") == "1" and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
+
+func _apply_mobile_performance_profile() -> void:
+    Engine.max_fps = 60
+    DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+    var viewport := get_viewport()
+    if viewport != null:
+        viewport.scaling_3d_scale = 0.85
+        viewport.msaa_3d = Viewport.MSAA_DISABLED
+    ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/size", 2048)
+    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=0.85 msaa=disabled shadow_size=2048")
+
 func _remove_stray_origin_giant_visuals() -> int:
     var removed := 0
     for child in get_children():

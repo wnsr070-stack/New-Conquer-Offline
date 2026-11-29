@@ -18,9 +18,13 @@ const DEFAULTS := {
 
 var _values: Dictionary = {}
 var _auto_potion_clock := 0.0
+var _mobile_paused := false
+var _mobile_audio_mute_state: Dictionary = {}
+var _mobile_previous_max_fps := 60
 
 func _ready() -> void:
     _load_settings()
+    _apply_mobile_performance_profile()
     _ensure_audio_bus("BGM")
     _ensure_audio_bus("SFX")
     apply_audio_settings()
@@ -242,3 +246,40 @@ func unstuck_to_twin_city() -> bool:
             return true
     push_error("GAME_SETTINGS_UNSTUCK_TIMEOUT: city=" + String(world_map.current_city))
     return false
+
+
+func _apply_mobile_performance_profile() -> void:
+    Engine.max_fps = 60
+    DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+    var viewport := get_viewport()
+    if viewport != null:
+        viewport.scaling_3d_scale = 0.85
+        viewport.msaa_3d = Viewport.MSAA_DISABLED
+    ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/size", 2048)
+    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=0.85 msaa=disabled shadow_size=2048")
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+        if _mobile_paused:
+            return
+        _mobile_paused = true
+        _mobile_previous_max_fps = Engine.max_fps
+        _mobile_audio_mute_state.clear()
+        for bus_name in ["BGM", "SFX", "Master"]:
+            var bus_index := AudioServer.get_bus_index(bus_name)
+            if bus_index >= 0:
+                _mobile_audio_mute_state[bus_name] = AudioServer.is_bus_mute(bus_index)
+                AudioServer.set_bus_mute(bus_index, true)
+        Engine.max_fps = 10
+        print("MOBILE_LIFECYCLE_PAUSED_OK: max_fps=10 audio_muted=true")
+    elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+        if not _mobile_paused:
+            return
+        _mobile_paused = false
+        Engine.max_fps = 60
+        for bus_name in _mobile_audio_mute_state:
+            var bus_index := AudioServer.get_bus_index(String(bus_name))
+            if bus_index >= 0:
+                AudioServer.set_bus_mute(bus_index, bool(_mobile_audio_mute_state[bus_name]))
+        _mobile_audio_mute_state.clear()
+        print("MOBILE_LIFECYCLE_RESUMED_OK: max_fps=60 audio_restored=true")
