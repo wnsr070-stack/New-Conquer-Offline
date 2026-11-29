@@ -9,6 +9,8 @@ var _bgm_players: Array[AudioStreamPlayer] = []
 var _active_bgm_index := -1
 var _bgm_tween: Tween
 var _bgm_streams: Dictionary = {}
+var _sfx_streams: Dictionary = {}
+var _headless_audio_enabled := false
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _sfx_cursor := 0
 var _rng := RandomNumberGenerator.new()
@@ -67,6 +69,8 @@ func _ready() -> void:
 		player.name = "SFXPool" + str(index + 1)
 		player.bus = "SFX"
 		add_child(player)
+		if not player.finished.is_connected(_on_sfx_player_finished.bind(player)):
+			player.finished.connect(_on_sfx_player_finished.bind(player))
 		_sfx_pool.append(player)
 	if not _is_headless_runtime():
 		for zone in BGM_CHORDS:
@@ -124,6 +128,8 @@ func _process(_delta: float) -> void:
 func play_bgm(zone_name: String) -> void:
 	if _shutdown:
 		return
+	if _is_headless_runtime():
+		_headless_audio_enabled = true
 	var key := _resolve_bgm_name(zone_name)
 	if key == _current_bgm_name and _active_bgm_index >= 0:
 		return
@@ -150,10 +156,14 @@ func play_bgm(zone_name: String) -> void:
 func play_sfx(sfx_name: String, pitch_variance: float = 0.08) -> bool:
 	if _shutdown:
 		return false
+	if _is_headless_runtime() and not _headless_audio_enabled:
+		return false
 	var key := _resolve_sfx_name(sfx_name)
-	var tones: Array = SFX_TONES.get(key, SFX_TONES.ui_click)
-	var duration := 0.34 if key in ["boss_death", "skill_cast"] else 0.20
-	var stream := _make_wave(tones, duration, 0.28, false)
+	if not _sfx_streams.has(key):
+		var tones: Array = SFX_TONES.get(key, SFX_TONES.ui_click)
+		var duration := 0.34 if key in ["boss_death", "skill_cast"] else 0.20
+		_sfx_streams[key] = _make_wave(tones, duration, 0.28, false)
+	var stream := _sfx_streams[key] as AudioStreamWAV
 	var player := _sfx_pool[_sfx_cursor]
 	_sfx_cursor = (_sfx_cursor + 1) % _sfx_pool.size()
 	if player.playing:
@@ -163,6 +173,10 @@ func play_sfx(sfx_name: String, pitch_variance: float = 0.08) -> bool:
 	player.play()
 	_last_sfx_name = key
 	return true
+
+func _on_sfx_player_finished(player: AudioStreamPlayer) -> void:
+	if is_instance_valid(player):
+		player.stream = null
 
 func _make_wave(frequencies: Array, duration: float, amplitude: float, looped: bool) -> AudioStreamWAV:
 	var frames := maxi(1, int(SAMPLE_RATE * duration))
@@ -385,7 +399,7 @@ func shutdown_audio() -> void:
 		var parent := player.get_parent()
 		if parent != null:
 			parent.remove_child(player)
-		player.free()
+		player.queue_free()
 	for child in get_children().duplicate():
 		if child is AudioStreamPlayer:
 			var extra_player := child as AudioStreamPlayer
@@ -396,8 +410,9 @@ func shutdown_audio() -> void:
 			var extra_parent := extra_player.get_parent()
 			if extra_parent != null:
 				extra_parent.remove_child(extra_player)
-			extra_player.free()
+			extra_player.queue_free()
 	_bgm_streams.clear()
+	_sfx_streams.clear()
 	_bgm_players.clear()
 	_sfx_pool.clear()
 	players_to_release.clear()
@@ -444,6 +459,7 @@ func clear_cache() -> void:
 			remove_child(extra_player)
 			extra_player.free()
 	_bgm_streams.clear()
+	_sfx_streams.clear()
 	_bgm_players.clear()
 	_sfx_pool.clear()
 	AudioServer.unlock()
