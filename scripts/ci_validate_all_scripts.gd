@@ -56,20 +56,20 @@ func _scan_directory(directory_path: String) -> bool:
 	return true
 
 func _finish_with_cleanup(exit_code: int) -> void:
-	var audio_manager: Node = root.get_node_or_null("AudioManager")
-	if audio_manager != null and audio_manager.has_method("shutdown_audio"):
-		audio_manager.call("shutdown_audio")
 	_clear_autoload_runtime_references()
 	AssetLoader.clear_cached_prototypes()
 	await _free_root_children()
 	failures.clear()
 	checked = 0
-	for frame in range(3):
+	for frame in range(4):
 		await process_frame
-	print("GODOT_SYNTAX_GATE_AUDIO_SETTLE_OK: process_frames=3")
+	print("GODOT_SYNTAX_GATE_AUDIO_SETTLE_OK: process_frames=4")
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
+	var audio_manager: Node = root.get_node_or_null("AudioManager")
+	if audio_manager != null and is_instance_valid(audio_manager) and audio_manager.has_method("shutdown_audio"):
+		audio_manager.call("shutdown_audio")
 	for hero in root.find_children("*", "Node", true, false):
 		if not is_instance_valid(hero):
 			continue

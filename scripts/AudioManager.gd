@@ -372,29 +372,32 @@ func shutdown_audio() -> void:
 	for player in players_to_release:
 		if not is_instance_valid(player):
 			continue
-		if player.has_stream_playback():
-			player.stop()
-		else:
-			player.stop()
+		var playback: AudioStreamPlayback = player.get_stream_playback()
+		if playback != null:
+			playback.stop()
+		player.stop()
 		player.stream = null
 		var parent := player.get_parent()
 		if parent != null:
 			parent.remove_child(player)
 		player.free()
+		playback = null
 	players_to_release.clear()
 	_bgm_players.clear()
 	_sfx_pool.clear()
 	for child in get_children().duplicate():
 		if child is AudioStreamPlayer:
 			var extra_player := child as AudioStreamPlayer
-			if extra_player.has_stream_playback():
-				extra_player.stop()
-			else:
-				extra_player.stop()
+			var extra_playback: AudioStreamPlayback = extra_player.get_stream_playback()
+			if extra_playback != null:
+				extra_playback.stop()
+			extra_player.stop()
 			extra_player.stream = null
 			remove_child(extra_player)
 			extra_player.free()
+			extra_playback = null
 	_bgm_streams.clear()
+	_bgm_tween = null
 	_active_bgm_index = -1
 	_sfx_cursor = 0
 	_current_bgm_name = ""
