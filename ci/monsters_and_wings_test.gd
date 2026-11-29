@@ -139,6 +139,49 @@ func _run() -> void:
 		_fail("monster_unique_model_count_invalid: expected=20 actual=" + str(checked_model_paths.size()))
 		return
 	print("PHASE3B_MONSTER_GLB_VALIDATION_OK: unique_models=", checked_model_paths.size(), " mapped_entries=", monster_model_files.size(), " header=glTF imported=true")
+	var loot_manager_script:=loot.get_script() as Script
+	if loot_manager_script==null:
+		_fail("loot_manager_script_missing")
+		return
+	var loot_model_files:Dictionary=loot_manager_script.get_script_constant_map().get("MODEL_BY_TYPE",{})
+	if loot_model_files.size()!=8:
+		_fail("loot_model_mapping_count_invalid: expected=8 actual="+str(loot_model_files.size()))
+		return
+	var loot_checked_models:Dictionary={}
+	for loot_key in loot_model_files:
+		var loot_filename:=String(loot_model_files[loot_key])
+		var loot_path:="res://assets/items_and_consumables/models/"+loot_filename
+		if loot_checked_models.has(loot_filename): continue
+		loot_checked_models[loot_filename]=true
+		if not FileAccess.file_exists(loot_path):
+			_fail("loot_glb_missing: "+loot_path)
+			return
+		var loot_file:=FileAccess.open(loot_path,FileAccess.READ)
+		if loot_file==null or loot_file.get_length()<=1024:
+			_fail("loot_glb_empty_or_too_small: "+loot_path)
+			return
+		var loot_magic:=loot_file.get_buffer(4)
+		loot_file.close()
+		if loot_magic!=PackedByteArray([0x67,0x6c,0x54,0x46]):
+			_fail("loot_glb_invalid_header: "+loot_path)
+			return
+		var packed_loot:=load(loot_path) as PackedScene
+		if packed_loot==null:
+			_fail("loot_glb_import_failed: "+loot_path)
+			return
+		var loot_instance:=packed_loot.instantiate()
+		if not loot_instance is Node3D:
+			if loot_instance!=null: loot_instance.free()
+			_fail("loot_glb_root_not_node3d: "+loot_path)
+			return
+		loot_instance.free()
+	if loot_checked_models.size()!=8 or not loot_checked_models.has("gold_coin_single.glb"):
+		_fail("loot_unique_model_set_invalid: "+str(loot_checked_models.keys()))
+		return
+	if int(loot_manifest.get("assets",0))<145 or int(loot_manifest.get("models",0))<12 or int(loot_manifest.get("icons",0))<131 or int(loot_manifest.get("missing",0))!=0:
+		_fail("loot_manifest_asset_payload_incomplete: "+str(loot_manifest))
+		return
+	print("PHASE4D_LOOT_GLB_VALIDATION_OK: unique_models=",loot_checked_models.size()," mapped_entries=",loot_model_files.size()," gold_coin_single=true header=glTF imported=true")
 
 	var errors: PackedStringArray = MonsterTable.validate()
 	if not errors.is_empty():

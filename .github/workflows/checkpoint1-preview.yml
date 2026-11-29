@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/hf-assets
-          key: wilderness-hf-assets-v7-phase3b-monsters-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py') }}
+          key: wilderness-hf-assets-v8-phase3b-monsters-loot-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py', 'ci/fetch_items_consumables.py') }}
       - name: Install preparation dependencies
         run: |
           set -euo pipefail
@@ -160,6 +160,20 @@ jobs:
           set -euo pipefail
           .venv/bin/python ci/prepare_phase3b_monsters.py --download 2>&1 | tee artifacts/phase3b_monster_assets.log
           grep -q "PHASE3B_MONSTER_ASSETS_READY: normal=15 bosses=5 unique=20" artifacts/phase3b_monster_assets.log
+      - name: Fetch, validate and cache all HF loot models and icons
+        if: steps.assets.outputs.cache-hit != 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          .venv/bin/python ci/fetch_items_consumables.py --download 2>&1 | tee artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
+      - name: Verify cached HF loot models and icons
+        if: steps.assets.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          python3 ci/fetch_items_consumables.py --from-cache 2>&1 | tee artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
       - name: Prepare Checkpoint 2 terrain assets and upload CC0 textures
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -186,6 +200,7 @@ jobs:
           path: |
             artifacts/asset_fetch.log
             artifacts/phase3b_monster_assets.log
+            artifacts/items_consumables_assets.log
             artifacts/landmark_sources.txt
 
   render-checkpoint1:
@@ -223,12 +238,17 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/hf-assets
-          key: wilderness-hf-assets-v7-phase3b-monsters-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py') }}
+          key: wilderness-hf-assets-v8-phase3b-monsters-loot-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py', 'ci/fetch_items_consumables.py') }}
       - name: Materialize and verify Phase 3B monster GLBs from prepared cache
         run: |
           set -euo pipefail
           python3 ci/prepare_phase3b_monsters.py --from-cache 2>&1 | tee artifacts/phase3b_monster_assets.log
           grep -q "PHASE3B_MONSTER_ASSETS_READY: normal=15 bosses=5 unique=20" artifacts/phase3b_monster_assets.log
+      - name: Materialize and verify HF loot models and icons before Godot import
+        run: |
+          set -euo pipefail
+          python3 ci/fetch_items_consumables.py --from-cache 2>&1 | tee artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
       - name: Restore Godot imported resources
         uses: actions/cache@v4
         with:
@@ -659,6 +679,8 @@ jobs:
           "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
           grep -q "MONSTERS_AND_WINGS_SYSTEM_PASS=true" artifacts/monsters_and_wings_test.log
           grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
+          grep -q "PHASE4D_LOOT_GLB_VALIDATION_OK: unique_models=8 mapped_entries=8 gold_coin_single=true header=glTF imported=true" artifacts/monsters_and_wings_test.log
+          grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
           ! grep -E "PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource" artifacts/monsters_and_wings_test.log
       - name: Functional Phase 5B simulated players and chat system test
         run: |

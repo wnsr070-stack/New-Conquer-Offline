@@ -47,29 +47,64 @@ func _load_asset_manifest()->void:
 	var icons:=0
 	var missing:=0
 	for entry in assets:
-		if not entry is Dictionary: continue
-		var path:=String(entry.get("path",""))
-		if path.ends_with(".glb"): models+=1
-		elif path.ends_with(".png"): icons+=1
-		if path.is_empty() or not FileAccess.file_exists("res://"+path.trim_prefix("res://")): missing+=1
+		if not entry is Dictionary:
+			missing+=1
+			continue
+		var relative_path:=String(entry.get("path",""))
+		var asset_path:="res://"+relative_path.trim_prefix("res://")
+		if relative_path.is_empty() or not FileAccess.file_exists(asset_path):
+			missing+=1
+			continue
+		var asset_file:=FileAccess.open(asset_path,FileAccess.READ)
+		if asset_file==null:
+			missing+=1
+			continue
+		var asset_size:=asset_file.get_length()
+		if asset_path.ends_with(".glb"):
+			models+=1
+			if asset_size<=1024 or asset_file.get_buffer(4)!=PackedByteArray([0x67,0x6c,0x54,0x46]): missing+=1
+		elif asset_path.ends_with(".png"):
+			icons+=1
+			if asset_size<=100 or asset_file.get_buffer(8)!=PackedByteArray([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]): missing+=1
+		elif asset_size<=0:
+			missing+=1
+		asset_file.close()
+	var required_model_files:Dictionary={}
+	for model_key in MODEL_BY_TYPE: required_model_files[String(MODEL_BY_TYPE[model_key])]=true
+	var required_models_valid:=true
+	for model_file in required_model_files:
+		var required_path:=MODEL_ROOT+String(model_file)
+		if not FileAccess.file_exists(required_path):
+			required_models_valid=false
+			missing+=1
+			continue
+		var required_asset:=FileAccess.open(required_path,FileAccess.READ)
+		if required_asset==null:
+			required_models_valid=false
+			missing+=1
+			continue
+		var required_size:=required_asset.get_length()
+		var required_magic:=required_asset.get_buffer(4)
+		required_asset.close()
+		if required_size<=1024 or required_magic!=PackedByteArray([0x67,0x6c,0x54,0x46]):
+			required_models_valid=false
+			missing+=1
 	var items:Dictionary=parsed.get("items",{})
-	var required_items: Array[String]=["Gold","Meteor","DragonBall","DragonGem","PhoenixGem","RainbowGem","VioletGem","MoonGem","HPPotion","MPPotion","Panacea","GearBox","RandomWeapon","RandomArmor"]
+	var required_items:Array[String]=["Gold","Meteor","DragonBall","DragonGem","PhoenixGem","RainbowGem","VioletGem","MoonGem","HPPotion","MPPotion","Panacea","GearBox","RandomWeapon","RandomArmor"]
 	var definitions_valid:=String(parsed.get("schema",""))=="conquer-offline-loot-v1" and items.size()>=required_items.size()
 	for item_id in required_items:
 		if not items.has(item_id) or not items[item_id] is Dictionary:
 			definitions_valid=false
 			continue
 		var definition:Dictionary=items[item_id]
-		if String(definition.get("item_type","")).is_empty() or String(definition.get("category","")).is_empty() or String(definition.get("model_key","")).is_empty():
-			definitions_valid=false
+		if String(definition.get("item_type","")).is_empty() or String(definition.get("category","")).is_empty() or String(definition.get("model_key","")).is_empty(): definitions_valid=false
 	var categories:Dictionary=parsed.get("categories",{})
 	for category in ["currency","upgrade_materials","gems","potions","equipment"]:
-		if not categories.get(category,[]) is Array or (categories.get(category,[]) as Array).is_empty():
-			definitions_valid=false
-	_asset_manifest_summary={"assets":assets.size(),"models":models,"icons":icons,"missing":missing,"items":items.size()}
-	var legacy_manifest_valid=assets.size()==145 and models==12 and icons==131 and missing==0
-	_asset_manifest_valid=definitions_valid or legacy_manifest_valid
-	print("PHASE4D_LOOT_ASSET_MANIFEST_CHECK: assets=",assets.size()," models=",models," icons=",icons," missing=",missing," definitions=",items.size()," valid=",_asset_manifest_valid)
+		if not categories.get(category,[]) is Array or (categories.get(category,[]) as Array).is_empty(): definitions_valid=false
+	_asset_manifest_summary={"assets":assets.size(),"models":models,"icons":icons,"missing":missing,"items":items.size(),"required_models":required_model_files.size()}
+	var assets_valid:=assets.size()>=145 and models>=12 and icons>=131 and missing==0 and required_models_valid
+	_asset_manifest_valid=definitions_valid and assets_valid
+	print("PHASE4D_LOOT_ASSET_MANIFEST_CHECK: assets=",assets.size()," models=",models," icons=",icons," missing=",missing," definitions=",items.size()," required_models=",required_model_files.size()," valid=",_asset_manifest_valid)
 	if not _asset_manifest_valid: push_warning("PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE: "+str(_asset_manifest_summary))
 
 func get_asset_manifest_summary()->Dictionary:

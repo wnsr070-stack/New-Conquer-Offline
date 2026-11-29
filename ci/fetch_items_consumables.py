@@ -1,110 +1,93 @@
 #!/usr/bin/env python3
-"""Fetch a pinned, sparse subset of CC0 Kenney and KayKit assets for loot/UI."""
+"""Materialize pinned loot assets from the approved Hugging Face dataset."""
 from __future__ import annotations
-import hashlib, json, os, pathlib, shutil, subprocess
+import argparse, hashlib, json, os, pathlib, shutil, struct
+REPO_ID="ZzwahwahzZ/clash-of-legends-terrain-assets"
+SOURCE_ROOT="project-assets/items_and_resources"
+RUNTIME_ROOT=pathlib.Path("assets/items_and_consumables")
+CACHE_ROOT=pathlib.Path(".cache/hf-assets/items_and_consumables")
+SOURCE_MANIFEST=CACHE_ROOT/"source_asset_manifest.json"
+REQUIRED_MODELS={"gold_coin_single.glb","gold_stack.glb","gold_chest.glb","meteor.glb","upgrade_crystal.glb","dragon_gem_crystal.glb","potion_green_bottle.glb","treasure_chest.glb"}
+EXPECTED_ASSET_COUNT,EXPECTED_MODEL_COUNT,EXPECTED_ICON_COUNT=145,12,131
 
-ROOT = pathlib.Path("assets/items_and_consumables")
-TMP = pathlib.Path(".cache/source-items")
-SOURCES = {
-    "kenney": ("https://github.com/shorepine/kenney.git", "3694c6879e487c108f55677be7dd2ca75b07cc3b",
-               ["3d/food", "3d/fantasy-town", "3d/mini-dungeon", "3d/platformer", "3d/space",
-                "3d/tower-defense", "3d/pirate", "3d/survival", "icons/Game Icons",
-                "icons/Game Icons Expansion", "icons/Board Game Info/Fantasy (256px)", "LICENSE.txt", "README.md"]),
-    "kaykit": ("https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0.git",
-               "b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07",
-               ["addons/kaykit_dungeon_remastered/Assets/gltf",
-                "addons/kaykit_dungeon_remastered/Assets/texture",
-                "addons/kaykit_dungeon_remastered/Assets/LICENSE.txt", "LICENSE.txt", "README.md"]),
-}
-def run(args):
-    subprocess.run(args, check=True)
-def checkout(name, spec):
-    url, revision, paths = spec
-    dest = TMP / name
-    if dest.exists(): shutil.rmtree(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    run(["git","clone","--filter=blob:none","--no-checkout","--depth","1",url,str(dest)])
-    run(["git","-C",str(dest),"sparse-checkout","init","--cone"])
-    run(["git","-C",str(dest),"sparse-checkout","set",*paths])
-    run(["git","-C",str(dest),"checkout",revision])
-    return dest
-def copy_file(src, rel):
-    dst = ROOT / rel
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
-    data = dst.read_bytes()
-    if not data: raise RuntimeError(f"empty asset: {src}")
-    return {"path":str(dst).replace("\\","/"),"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}
-def main():
-    if not os.environ.get("HF_TOKEN"): raise SystemExit("HF_TOKEN is required for approved asset upload")
-    ROOT.mkdir(parents=True, exist_ok=True)
-    sources = {name: checkout(name,spec) for name,spec in SOURCES.items()}
-    copied=[]
-    k=sources["kenney"]; y=sources["kaykit"]
-    kenney_files = [
-      ("3d/platformer/coin-gold.glb","models/gold_coin.glb"),
-      ("3d/mini-dungeon/coin.glb","models/gold_coin_single.glb"),
-      ("3d/mini-dungeon/chest.glb","models/treasure_chest.glb"),
-      ("3d/pirate/bottle.glb","models/panacea_bottle.glb"),
-      ("3d/space/meteor_detailed.glb","models/meteor.glb"),
-      ("3d/tower-defense/detail-crystal-large.glb","models/dragon_gem_crystal.glb"),
-      ("3d/tower-defense/detail-crystal.glb","models/upgrade_crystal.glb"),
-      ("3d/platformer/arrow.glb","models/kenney_arrow_reference.glb"),
-    ]
-    for src,dst in kenney_files: copied.append(copy_file(k/src,dst))
-    # Kenney Platformer atlas: resolves the external colormap.png URI used by the imported loot GLBs.
-    copied.append(copy_file(k/"3d/platformer/Textures/colormap.png", "models/Textures/colormap.png"))
-    colormap_path = ROOT/"models/Textures/colormap.png"
-    if colormap_path.read_bytes()[:8] != bytes.fromhex("89504e470d0a1a0a"):
-        raise RuntimeError("Kenney loot colormap is not a valid PNG")
-    print("PHASE4C_CC0_LOOT_COLORMAP_OK:", colormap_path, colormap_path.stat().st_size, "bytes")
-    kaykit_files = [
-      ("addons/kaykit_dungeon_remastered/Assets/gltf/coin_stack_medium.gltf.glb","models/gold_stack.glb"),
-      ("addons/kaykit_dungeon_remastered/Assets/gltf/chest_gold.glb","models/gold_chest.glb"),
-      ("addons/kaykit_dungeon_remastered/Assets/gltf/bottle_C_green.gltf.glb","models/potion_green_bottle.glb"),
-      ("addons/kaykit_dungeon_remastered/Assets/gltf/bottle_C_brown.gltf.glb","models/potion_brown_bottle.glb"),
-    ]
-    for src,dst in kaykit_files: copied.append(copy_file(y/src,dst))
-    # Keep source license notices with the imported assets.
-    copied.append(copy_file(k/"LICENSE.txt","licenses/kenney/LICENSE.txt"))
-    copied.append(copy_file(y/"addons/kaykit_dungeon_remastered/Assets/LICENSE.txt","licenses/kaykit-dungeon-remastered/LICENSE.txt"))
-    # Kenney's 2x colored fantasy icon sheet is retained as the inventory-icon source set.
-    icon_root=k/"icons/Game Icons Expansion/Colored"
-    if icon_root.exists():
-      for p in sorted(icon_root.rglob("*.png")):
-        rel=p.relative_to(k)
-        copied.append(copy_file(p,"icons/kenney_expansion/"+str(rel.relative_to("icons/Game Icons Expansion/Colored"))))
-    fantasy=k/"icons/Board Game Info/Fantasy (256px)"
-    if fantasy.exists():
-      for p in sorted(fantasy.rglob("*.png")):
-        copied.append(copy_file(p,"icons/kenney_fantasy/"+p.name))
-    manifest={
-      "schema":"clash-items-assets-v1",
-      "sources":{
-        "kenney":{"repo":"shorepine/kenney","commit":SOURCES["kenney"][1],"license":"CC0-1.0","license_file":"licenses/kenney/LICENSE.txt"},
-        "kaykit_dungeon_remastered":{"repo":"KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0","commit":SOURCES["kaykit"][1],"license":"CC0-1.0","license_file":"licenses/kaykit-dungeon-remastered/LICENSE.txt"}
-      },
-      "assets":copied,
-      "semantic_mapping":{
-        "Gold":"models/gold_stack.glb",
-        "Panacea":"models/potion_green_bottle.glb",
-        "DragonGem":"models/dragon_gem_crystal.glb",
-        "Meteor":"models/meteor.glb",
-        "DragonBall":"models/upgrade_crystal.glb",
-        "ToughDrill":"models/treasure_chest.glb",
-        "Plus1Stone":"models/upgrade_crystal.glb"
-      },
-      "notes":["Visual mappings are representative CC0 models, not official Conquer-authored meshes.",
-               "Conquer item prices/effects must be sourced from verified game data separately."]
-    }
-    out=ROOT/"asset_manifest.json"; out.write_text(json.dumps(manifest,indent=2)+"\n")
-    print("PHASE4C_CC0_ITEMS_ASSETS_FETCHED:",len(copied),"files")
-    print("PHASE4C_CC0_ITEMS_ASSET_MANIFEST_SHA256:",hashlib.sha256(out.read_bytes()).hexdigest())
-    from huggingface_hub import HfApi
-    api=HfApi(token=os.environ["HF_TOKEN"])
-    repo_id="ZzwahwahzZ/clash-of-legends-terrain-assets"
-    api.upload_folder(repo_id=repo_id,repo_type="dataset",folder_path=str(ROOT),
-                      path_in_repo="project-assets/items_and_resources",
-                      commit_message="Add pinned CC0 Kenney and KayKit item/loot assets")
-    print("PHASE4C_CC0_ITEMS_HF_UPLOAD_OK:",repo_id+"/project-assets/items_and_resources")
+def verify_glb(path:pathlib.Path)->None:
+    data=path.read_bytes()
+    if len(data)<=1024 or data[:4]!=b"glTF": raise RuntimeError(f"invalid or undersized GLB: {path}")
+    magic,version,total=struct.unpack_from("<4sII",data,0)
+    if magic!=b"glTF" or version!=2 or total!=len(data): raise RuntimeError(f"invalid GLB header/version/length: {path}")
+    chunk_len,chunk_type=struct.unpack_from("<II",data,12)
+    if chunk_type!=0x4E4F534A or chunk_len<2 or 20+chunk_len>len(data): raise RuntimeError(f"invalid GLB JSON chunk: {path}")
+    doc=json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \0"))
+    if doc.get("asset",{}).get("version")!="2.0" or not doc.get("meshes"): raise RuntimeError(f"GLB has no glTF 2.0 mesh payload: {path}")
+
+def verify_asset(path:pathlib.Path,record:dict)->None:
+    data=path.read_bytes()
+    if not data or len(data)!=int(record["bytes"]): raise RuntimeError(f"asset byte count mismatch: {path}")
+    if hashlib.sha256(data).hexdigest()!=str(record["sha256"]): raise RuntimeError(f"asset SHA-256 mismatch: {path}")
+    if path.suffix.lower()==".glb": verify_glb(path)
+    elif path.suffix.lower()==".png" and (len(data)<=100 or data[:8]!=bytes.fromhex("89504e470d0a1a0a")): raise RuntimeError(f"invalid PNG asset: {path}")
+
+def load_source_manifest()->dict:
+    if not SOURCE_MANIFEST.is_file(): raise RuntimeError(f"cached HF source manifest missing: {SOURCE_MANIFEST}")
+    manifest=json.loads(SOURCE_MANIFEST.read_text(encoding="utf-8"))
+    assets=manifest.get("assets")
+    if not isinstance(assets,list) or len(assets)!=EXPECTED_ASSET_COUNT: raise RuntimeError("HF manifest asset count mismatch")
+    paths={str(item.get("path","")) for item in assets if isinstance(item,dict)}
+    if len(paths)!=EXPECTED_ASSET_COUNT: raise RuntimeError("HF manifest contains duplicate or invalid asset paths")
+    models={pathlib.PurePosixPath(p).name for p in paths if p.endswith(".glb")}
+    icons=[p for p in paths if p.lower().endswith(".png")]
+    if len(models)!=EXPECTED_MODEL_COUNT or len(icons)!=EXPECTED_ICON_COUNT: raise RuntimeError(f"HF manifest counts invalid: models={len(models)} icons={len(icons)}")
+    missing=REQUIRED_MODELS-models
+    if missing: raise RuntimeError("HF dataset missing required loot models: "+", ".join(sorted(missing)))
+    return manifest
+
+def materialize()->None:
+    manifest=load_source_manifest()
+    RUNTIME_ROOT.mkdir(parents=True,exist_ok=True)
+    for record in manifest["assets"]:
+        rel=pathlib.PurePosixPath(str(record["path"]))
+        prefix="assets/items_and_consumables/"
+        if not str(rel).startswith(prefix): raise RuntimeError(f"asset path escapes runtime root: {rel}")
+        suffix=str(rel)[len(prefix):]
+        cached=CACHE_ROOT/suffix
+        if not cached.is_file(): raise RuntimeError(f"cached loot asset missing: {cached}")
+        verify_asset(cached,record)
+        target=RUNTIME_ROOT/suffix
+        target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(cached,target)
+    runtime_path=RUNTIME_ROOT/"asset_manifest.json"
+    runtime=json.loads(runtime_path.read_text(encoding="utf-8"))
+    if runtime.get("schema")!="conquer-offline-loot-v1": raise RuntimeError("runtime loot definitions manifest schema changed")
+    runtime["assets"]=manifest["assets"]
+    runtime["asset_source"]={"repo_id":REPO_ID,"path":SOURCE_ROOT,"schema":manifest.get("schema",""),"models":EXPECTED_MODEL_COUNT,"icons":EXPECTED_ICON_COUNT}
+    runtime_path.write_text(json.dumps(runtime,indent=2)+"\n",encoding="utf-8")
+    print(f"PHASE4D_LOOT_ASSETS_READY: assets={EXPECTED_ASSET_COUNT} models={EXPECTED_MODEL_COUNT} icons={EXPECTED_ICON_COUNT} required_models={len(REQUIRED_MODELS)} source=HuggingFace")
+
+def download()->None:
+    token=os.environ.get("HF_TOKEN")
+    if not token: raise RuntimeError("HF_TOKEN is required to download approved loot assets")
+    from huggingface_hub import hf_hub_download
+    CACHE_ROOT.mkdir(parents=True,exist_ok=True)
+    source_manifest=pathlib.Path(hf_hub_download(repo_id=REPO_ID,repo_type="dataset",filename=f"{SOURCE_ROOT}/asset_manifest.json",token=token))
+    shutil.copy2(source_manifest,SOURCE_MANIFEST)
+    manifest=load_source_manifest()
+    for record in manifest["assets"]:
+        rel=pathlib.PurePosixPath(str(record["path"]))
+        suffix=str(rel)[len("assets/items_and_consumables/"):]
+        downloaded=pathlib.Path(hf_hub_download(repo_id=REPO_ID,repo_type="dataset",filename=f"{SOURCE_ROOT}/{suffix}",token=token))
+        cached=CACHE_ROOT/suffix
+        cached.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(downloaded,cached)
+        verify_asset(cached,record)
+        print(f"PHASE4D_LOOT_SOURCE_ASSET_OK: {suffix} bytes={cached.stat().st_size}")
+    materialize()
+
+def main()->None:
+    parser=argparse.ArgumentParser()
+    mode=parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--download",action="store_true")
+    mode.add_argument("--from-cache",action="store_true")
+    args=parser.parse_args()
+    if args.download: download()
+    else: materialize()
 if __name__=="__main__": main()
