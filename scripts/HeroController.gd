@@ -770,13 +770,45 @@ func _weapon_visual_metrics(socket: Node3D) -> Dictionary:
   "socket_type": "BoneAttachment3D"
  }
 
+func clear_weapon_resources() -> void:
+ _clear_weapons()
+
+func _exit_tree() -> void:
+ _clear_weapons()
+ hero_model = null
+ skeleton = null
+ animation_player = null
+
+func _release_weapon_node_resources(node: Node) -> void:
+ if not is_instance_valid(node):
+  return
+ for child in node.get_children():
+  _release_weapon_node_resources(child)
+  if is_instance_valid(child):
+   node.remove_child(child)
+   child.free()
+ if node is MeshInstance3D:
+  var mesh_instance := node as MeshInstance3D
+  mesh_instance.mesh = null
+  mesh_instance.material_override = null
+  for surface_index in range(mesh_instance.get_surface_override_material_count()):
+   mesh_instance.set_surface_override_material(surface_index, null)
+ elif node is GeometryInstance3D:
+  (node as GeometryInstance3D).material_override = null
+
 func _clear_weapons() -> void:
- for node in weapon_nodes:
-  if is_instance_valid(node):
-   var parent := node.get_parent()
-   if parent != null:
-    parent.remove_child(node)
-   node.queue_free()
+ for socket in weapon_nodes:
+  if not is_instance_valid(socket):
+   continue
+  for child in socket.get_children():
+   _release_weapon_node_resources(child)
+   if is_instance_valid(child):
+    socket.remove_child(child)
+    child.free()
+  var parent := socket.get_parent()
+  if parent != null:
+   parent.remove_child(socket)
+  socket.free()
  weapon_nodes.clear()
 
 func _update_animation() -> void:

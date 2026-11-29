@@ -66,6 +66,9 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
+	for hero in root.find_children("*", "Node", true, false):
+		if hero.has_method("clear_weapon_resources"):
+			hero.call("clear_weapon_resources")
 	var evm: Node = root.get_node_or_null("EquipmentVisualManager")
 	if evm != null:
 		if evm.has_method("clear_cache"):

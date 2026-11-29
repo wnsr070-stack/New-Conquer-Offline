@@ -2097,6 +2097,9 @@ func _clear_mobile_hud_member_references() -> void:
  _simulated_chat_lines.clear()
 
 func _prepare_autoload_runtime_cleanup(tree: SceneTree) -> void:
+ for hero in tree.root.find_children("*", "Node", true, false):
+  if hero.has_method("clear_weapon_resources"):
+   hero.call("clear_weapon_resources")
  var evm: Node = tree.root.get_node_or_null("EquipmentVisualManager")
  if evm != null:
   if evm.has_method("clear_cache"):

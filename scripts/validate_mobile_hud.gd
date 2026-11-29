@@ -254,6 +254,9 @@ func _free_root_children() -> void:
     print("PHASE5A_SETTINGS_TEST_ROOT_CLEANUP_OK: scene_and_autoloads_freed=true process_frames=3")
 
 func _clear_autoload_runtime_references() -> void:
+    for hero in root.find_children("*", "Node", true, false):
+        if hero.has_method("clear_weapon_resources"):
+            hero.call("clear_weapon_resources")
     var evm: Node = root.get_node_or_null("EquipmentVisualManager")
     if evm != null:
         if evm.has_method("clear_cache"):
