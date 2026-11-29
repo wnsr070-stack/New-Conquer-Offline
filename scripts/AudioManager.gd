@@ -366,17 +366,34 @@ func shutdown_audio() -> void:
 	_disconnect_source_signal(get_node_or_null("/root/MountSystem"), &"mount_state_changed", Callable(self, "_on_mount_state_changed"))
 	_disconnect_source_signal(get_node_or_null("/root/LootDropManager"), &"loot_collected", Callable(self, "_on_loot_collected"))
 	_disconnect_source_signal(get_node_or_null("/root/GearSystem"), &"equipment_changed", Callable(self, "_on_equipment_changed"))
-	for player in _bgm_players + _sfx_pool:
+	var players_to_release: Array[AudioStreamPlayer] = []
+	players_to_release.append_array(_bgm_players.duplicate())
+	players_to_release.append_array(_sfx_pool.duplicate())
+	for player in players_to_release:
 		if not is_instance_valid(player):
 			continue
-		player.stop()
+		if player.has_stream_playback():
+			player.stop()
+		else:
+			player.stop()
 		player.stream = null
 		var parent := player.get_parent()
 		if parent != null:
 			parent.remove_child(player)
 		player.free()
+	players_to_release.clear()
 	_bgm_players.clear()
 	_sfx_pool.clear()
+	for child in get_children().duplicate():
+		if child is AudioStreamPlayer:
+			var extra_player := child as AudioStreamPlayer
+			if extra_player.has_stream_playback():
+				extra_player.stop()
+			else:
+				extra_player.stop()
+			extra_player.stream = null
+			remove_child(extra_player)
+			extra_player.free()
 	_bgm_streams.clear()
 	_active_bgm_index = -1
 	_sfx_cursor = 0
