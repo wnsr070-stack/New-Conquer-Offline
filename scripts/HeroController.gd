@@ -604,11 +604,12 @@ func _attach_weapon(hand_side: String,family: String) -> void:
  if not ResourceLoader.exists(path):
   push_error("HERO_WEAPON_ASSET_MISSING: "+path)
   return
- var packed := load(path) as PackedScene
+ var packed := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
  if packed == null:
   push_error("HERO_WEAPON_PACKED_SCENE_LOAD_FAILED: " + path)
   return
  var weapon := packed.instantiate() as Node3D
+ packed = null
  if weapon == null:
   push_error("HERO_WEAPON_INSTANCE_FAILED: " + path)
   return
@@ -783,16 +784,17 @@ func _release_weapon_node_resources(node: Node) -> void:
  if not is_instance_valid(node):
   return
  for child in node.get_children():
-  _release_weapon_node_resources(child)
   if is_instance_valid(child):
-   node.remove_child(child)
-   child.free()
+   _release_weapon_node_resources(child)
  if node is MeshInstance3D:
   var mesh_instance := node as MeshInstance3D
-  mesh_instance.mesh = null
+  var mesh := mesh_instance.mesh
+  if mesh != null:
+   var surf_count := mini(mesh_instance.get_surface_override_material_count(), mesh.get_surface_count())
+   for surface_index in range(surf_count):
+    mesh_instance.set_surface_override_material(surface_index, null)
   mesh_instance.material_override = null
-  for surface_index in range(mesh_instance.get_surface_override_material_count()):
-   mesh_instance.set_surface_override_material(surface_index, null)
+  mesh_instance.mesh = null
  elif node is GeometryInstance3D:
   (node as GeometryInstance3D).material_override = null
 
@@ -801,14 +803,15 @@ func _clear_weapons() -> void:
   if not is_instance_valid(socket):
    continue
   for child in socket.get_children():
+   if not is_instance_valid(child):
+    continue
    _release_weapon_node_resources(child)
-   if is_instance_valid(child):
-    socket.remove_child(child)
-    child.free()
+   socket.remove_child(child)
+   child.queue_free()
   var parent := socket.get_parent()
   if parent != null:
    parent.remove_child(socket)
-  socket.free()
+  socket.queue_free()
  weapon_nodes.clear()
 
 func _update_animation() -> void:

@@ -125,11 +125,12 @@ func _capture_all() -> void:
                 if not ResourceLoader.exists(path):
                     _fail("PHASE3B_WEAPON_COLLECTION_ASSET_MISSING: " + path)
                     return
-                var packed := load(path) as PackedScene
+                var packed := ResourceLoader.load(path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
                 if packed == null:
                     _fail("PHASE3B_WEAPON_COLLECTION_NOT_PACKED_SCENE: " + path)
                     return
                 var model := packed.instantiate() as Node3D
+                packed = null
                 if model == null:
                     _fail("PHASE3B_WEAPON_COLLECTION_ROOT_INVALID: " + path)
                     return
