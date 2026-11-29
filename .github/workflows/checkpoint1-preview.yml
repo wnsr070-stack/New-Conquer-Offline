@@ -834,6 +834,9 @@ jobs:
             artifacts/syntax_gate.log
             artifacts/monsters_and_wings_test.log
             artifacts/phase5b_simulated_players_test.log
+            artifacts/settings_functional_test.log
+            artifacts/hero_animation_build.log
+            artifacts/mobile_hud_preview.log
       - name: Verify all six captures and checkpoint markers
         if: false
         run: |
