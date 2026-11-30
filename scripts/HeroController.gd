@@ -290,13 +290,14 @@ func _attach_retargeted_conquer_animations() -> void:
   skeleton_signature += "|" + _normalize_bone_name(skeleton.get_bone_name(bone_index))
  if _retargeted_conquer_libraries.has(skeleton_signature):
   var cached_library := _retargeted_conquer_libraries[skeleton_signature] as AnimationLibrary
-  if is_instance_valid(cached_library) and cached_library.has_animation("Attack_Assassin"):
+  if is_instance_valid(cached_library) and cached_library.has_animation("Attack_Assassin") and String(cached_library.get_meta("source_animation_resource", "")) == ANIMS:
    var cached_error := animation_player.add_animation_library("conquer", cached_library)
    if cached_error == OK:
-    print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_HIT: clips=", cached_library.get_animation_list(), " retarget_elapsed_ms=", Time.get_ticks_msec() - retarget_started_ms)
+    print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_HIT: source=", ANIMS, " clips=", cached_library.get_animation_list(), " retarget_elapsed_ms=", Time.get_ticks_msec() - retarget_started_ms)
     return
    push_error("HERO_ASSASSIN_COMBAT_LIBRARY_CACHE_ATTACH_FAILED: " + str(cached_error))
    return
+  _retargeted_conquer_libraries.erase(skeleton_signature)
  if not ResourceLoader.exists(ANIMS):
   print("HERO_CONQUER_ANIMATION_LIBRARY_FALLBACK: using_retargeted_runtime=true")
   return
@@ -305,6 +306,7 @@ func _attach_retargeted_conquer_animations() -> void:
   push_error("HERO_CONQUER_ANIMATION_LIBRARY_INVALID")
   return
  var remapped_library := AnimationLibrary.new()
+ remapped_library.set_meta("source_animation_resource", ANIMS)
  var mapped_tracks := 0
  var dropped_tracks := 0
  for clip_name in source_library.get_animation_list():
@@ -336,8 +338,9 @@ func _attach_retargeted_conquer_animations() -> void:
   push_error("HERO_ASSASSIN_COMBAT_LIBRARY_ATTACH_FAILED: "+str(library_error))
   return
  _retargeted_conquer_libraries[skeleton_signature] = remapped_library
+ print("HERO_ASSASSIN_COMBAT_ANIMATION_SOURCE_OK: path=", ANIMS, " animation_player=", animation_player.get_path())
  print("HERO_ASSASSIN_COMBAT_ANIMATION_RETARGET_OK: clips=",remapped_library.get_animation_list()," mapped_tracks=",mapped_tracks," dropped_tracks=",dropped_tracks," elapsed_ms=",Time.get_ticks_msec() - retarget_started_ms)
- print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_STORE: key_bones=", skeleton.get_bone_count(), " clips=", remapped_library.get_animation_list())
+ print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_STORE: source=", ANIMS, " key_bones=", skeleton.get_bone_count(), " clips=", remapped_library.get_animation_list())
 
 func _play_hero_animation(token: String) -> bool:
  if animation_player == null:

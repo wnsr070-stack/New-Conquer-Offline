@@ -40,7 +40,7 @@ func _await_physics_frame(label: String) -> void:
 
 func _run_functional_tests() -> void:
     var functional_test_started_ms: int = Time.get_ticks_msec()
-    const FUNCTIONAL_TEST_BUDGET_MS: int = 120000
+    const FUNCTIONAL_TEST_BUDGET_MS: int = 180000
     MOBILE_HUD_SCRIPT = _timed_load_script("res://scripts/MobileHUD.gd", "MobileHUD")
     GAME_SETTINGS_SCRIPT = _timed_load_script("res://scripts/GameSettings.gd", "GameSettings")
     HERO_CONTROLLER_SCRIPT = _timed_load_script("res://scripts/HeroController.gd", "HeroController")
@@ -62,7 +62,9 @@ func _run_functional_tests() -> void:
     print("SETTINGS_SCENE_LOAD_END: elapsed_ms=", Time.get_ticks_msec() - scene_load_started_ms, " error=", scene_error)
     _check(scene_error == OK, "load TwinCity test scene")
     var initial_scene_settle_started_ms: int = Time.get_ticks_msec()
-    for frame in range(4):
+    # The live HeroController readiness loop below owns asynchronous model loading;
+    # avoid two redundant software-rendered settle frames before that real readiness check.
+    for frame in range(2):
         await _await_process_frame("initial_scene_settle_frame_" + str(frame + 1))
     print("SETTINGS_INITIAL_SCENE_SETTLE_TIMING: elapsed_ms=", Time.get_ticks_msec() - initial_scene_settle_started_ms,
         " budget_ms=", FUNCTIONAL_TEST_BUDGET_MS)
@@ -368,22 +370,48 @@ func _run_functional_tests() -> void:
         and replacement_hero.get_instance_id() != original_hero_id
         and replacement_hero.is_in_group("player")
     )
-    _check(replacement_ready, "post-transition new PlayableHero appears in player group without waiting for model or animation reload")
-    var replacement_animation_player: AnimationPlayer = replacement_hero.get("animation_player") as AnimationPlayer if is_instance_valid(replacement_hero) else null
-    var replacement_combat_library_ready: bool = bool(
-        is_instance_valid(replacement_animation_player)
-        and replacement_animation_player.has_animation_library("conquer")
-        and replacement_animation_player.get_animation_library("conquer").has_animation("Attack_Assassin")
-    )
-    _check(replacement_combat_library_ready, "replacement assassin hero has the cached retargeted Conquer combat animation library")
+    _check(replacement_ready, "post-transition new Oriental Assassin PlayableHero appears in player group")
+
+    # The replacement enters the player group before async _ready() finishes loading
+    # and normalizing the assassin GLB or attaching its retargeted combat library.
+    const REPLACEMENT_ANIMATION_WAIT_LIMIT_MS: int = 60000
+    var replacement_animation_wait_started_ms: int = Time.get_ticks_msec()
+    var replacement_model: Node3D = null
+    var replacement_assassin_model_ready := false
+    var replacement_animation_player: AnimationPlayer = null
+    var replacement_combat_library_ready := false
+    while replacement_ready and Time.get_ticks_msec() - replacement_animation_wait_started_ms < REPLACEMENT_ANIMATION_WAIT_LIMIT_MS:
+        replacement_model = replacement_hero.get("hero_model") as Node3D
+        replacement_assassin_model_ready = bool(
+            is_instance_valid(replacement_model)
+            and String(replacement_model.name) == "OrientalAssassin"
+            and bool(replacement_model.get_meta("hero_assassin_rig", false))
+        )
+        replacement_animation_player = replacement_hero.get("animation_player") as AnimationPlayer
+        if replacement_assassin_model_ready and is_instance_valid(replacement_animation_player) and replacement_animation_player.has_animation_library("conquer"):
+            var replacement_library := replacement_animation_player.get_animation_library("conquer")
+            replacement_combat_library_ready = bool(
+                is_instance_valid(replacement_library)
+                and replacement_library.has_animation("Attack_Assassin")
+                and String(replacement_library.get_meta("source_animation_resource", "")) == "res://assets/phase4/animations/conquer_hero_anims.res"
+            )
+            if replacement_combat_library_ready:
+                break
+        await _await_process_frame("replacement_assassin_animation_ready")
+    _check(replacement_assassin_model_ready, "replacement gameplay hero uses the Oriental Assassin rig, not a Ranger player model")
+    _check(replacement_combat_library_ready, "replacement assassin hero loads the cached retargeted Conquer combat animation from conquer_hero_anims.res")
     print("SETTINGS_REPLACEMENT_HERO_CHECK: elapsed_ms=", Time.get_ticks_msec() - replacement_wait_started_ms,
         " wait_limit_ms=", replacement_wait_limit_ms,
+        " animation_wait_ms=", Time.get_ticks_msec() - replacement_animation_wait_started_ms,
+        " animation_wait_limit_ms=", REPLACEMENT_ANIMATION_WAIT_LIMIT_MS,
         " remaining_ms=", maxi(0, FUNCTIONAL_TEST_BUDGET_MS - (Time.get_ticks_msec() - functional_test_started_ms)),
         " player_group_count=", get_nodes_in_group("player").size(),
         " hero_found=", is_instance_valid(replacement_hero),
         " hero_name=", String(replacement_hero.name) if is_instance_valid(replacement_hero) else "none",
-        " new_instance=", is_instance_valid(replacement_hero) and replacement_hero.get_instance_id() != original_hero_id,
-        " success=", replacement_ready)
+        " assassin_model_ready=", replacement_assassin_model_ready,
+        " animation_player_ready=", is_instance_valid(replacement_animation_player),
+        " combat_library_ready=", replacement_combat_library_ready,
+        " success=", replacement_ready and replacement_assassin_model_ready and replacement_combat_library_ready)
     settings.set_setting("camera_sensitivity", float(original_settings.get("camera_sensitivity", 1.0)))
     camera_hero = null
     camera_pivot = null
@@ -405,7 +433,7 @@ func _run_functional_tests() -> void:
 
     var functional_test_elapsed_ms: int = Time.get_ticks_msec() - functional_test_started_ms
     print("SETTINGS_FUNCTIONAL_TEST_TIMING: elapsed_ms=", functional_test_elapsed_ms, " budget_ms=", FUNCTIONAL_TEST_BUDGET_MS)
-    _check(functional_test_elapsed_ms < FUNCTIONAL_TEST_BUDGET_MS, "functional settings, live potion and full unstuck transition complete within 120 seconds")
+    _check(functional_test_elapsed_ms < FUNCTIONAL_TEST_BUDGET_MS, "functional settings, live potion and full unstuck transition complete within 180 seconds of xvfb software rendering")
     if failures.is_empty():
         print("SETTINGS_FUNCTIONAL_TEST_PASS=true")
         _finish_with_cleanup(0)
