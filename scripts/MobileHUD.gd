@@ -835,12 +835,12 @@ func _save_game_now() -> void:
  print("GAME_SETTINGS_MANUAL_SAVE: game=", game_saved, " settings=", settings_saved)
 
 func _return_to_twin_city() -> void:
- var navigation := _root_autoload("WorldNavigationSystem")
- if navigation == null:
+ var settings := _root_autoload("GameSettings")
+ if settings == null or not settings.has_method("unstuck_to_twin_city"):
   if _settings_feedback != null:
-   _settings_feedback.text = "تعذّر الانتقال: نظام التنقل غير متاح"
+   _settings_feedback.text = "تعذّر الانتقال: إعدادات اللعبة غير متاحة"
   return
- var returned: bool = await navigation.instant_teleport("TwinCity", Vector3(0.0, 0.2, -49.0))
+ var returned: bool = await settings.unstuck_to_twin_city()
  if _settings_feedback != null:
   _settings_feedback.text = "تمت العودة إلى نقطة الأمان في المدينة التوأم" if returned else "تعذّر الانتقال الآن — حاول مرة أخرى"
  print("GAME_SETTINGS_RETURN_TO_TWIN_CITY: success=", returned)

@@ -33,6 +33,12 @@ func _ready() -> void:
         return
     var removed_origin_giants := _remove_stray_origin_giant_visuals()
     print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
+    if OS.get_environment("SETTINGS_FUNCTIONAL_TEST") == "1":
+        _camera()
+        _spawn_playable_hero()
+        _install_mobile_hud.call_deferred()
+        print("TWIN_CITY_SETTINGS_TEST_FAST_PATH: city=true wilderness=false rivers=false flora=false npcs=false hero=true hud=true")
+        return
     # Let the newly-created plaza collider enter the physics space before NPC raycasts.
     await get_tree().physics_frame
     var npc_system := get_node_or_null("/root/NPCMerchantSystem")

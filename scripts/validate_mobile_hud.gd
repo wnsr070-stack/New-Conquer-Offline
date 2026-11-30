@@ -60,6 +60,35 @@ func _run_functional_tests() -> void:
         _finish_with_cleanup(1)
         return
 
+    # The fast TwinCity test path still loads the real city scene, gameplay hero and MobileHUD.
+    var mobile_hud: Node = null
+    for frame in range(120):
+        mobile_hud = current_scene.find_child("MobileHUD", true, false) if current_scene != null else null
+        if mobile_hud != null:
+            break
+        await process_frame
+    _check(mobile_hud != null, "live TwinCity MobileHUD initialized for System window test")
+    if mobile_hud != null:
+        mobile_hud.call("_open_window", "System")
+        await process_frame
+        await process_frame
+        var window_layer := mobile_hud.get("_window_layer") as Control
+        var settings_window_open: bool = String(mobile_hud.get("_active_window")) == "System" and window_layer != null
+        var checkboxes: Array[Node] = window_layer.find_children("*", "CheckBox", true, false) if window_layer != null else []
+        var sliders: Array[Node] = window_layer.find_children("*", "HSlider", true, false) if window_layer != null else []
+        var quality_pickers: Array[Node] = window_layer.find_children("*", "OptionButton", true, false) if window_layer != null else []
+        var unstuck_button: Button = null
+        if window_layer != null:
+            for candidate in window_layer.find_children("*", "Button", true, false):
+                var candidate_button := candidate as Button
+                if candidate_button.text.contains("فك التعليق"):
+                    unstuck_button = candidate_button
+                    break
+        var unstuck_wired: bool = is_instance_valid(unstuck_button) and unstuck_button.pressed.is_connected(Callable(mobile_hud, "_return_to_twin_city"))
+        _check(settings_window_open and checkboxes.size() >= 6 and sliders.size() >= 3 and quality_pickers.size() >= 1, "System window exposes audio, graphics, gameplay toggles and sliders")
+        _check(is_instance_valid(unstuck_button) and unstuck_wired, "System window Unstuck button is present and wired to unified handler")
+        print("SETTINGS_SYSTEM_WINDOW_CHECK: open=", settings_window_open, " checkboxes=", checkboxes.size(), " sliders=", sliders.size(), " quality_pickers=", quality_pickers.size(), " unstuck_button=", is_instance_valid(unstuck_button), " unstuck_wired=", unstuck_wired)
+
     settings.set_process(false)
     var original_settings: Dictionary = settings._values.duplicate(true)
     var original_player_data: Dictionary = state.player_data.duplicate(true)
@@ -146,18 +175,26 @@ func _run_functional_tests() -> void:
     if probe_collected:
         state.remove_item("HPPotion", 1)
     # Consume actual inventory items through GameState, verify HP and MP changes, then restore save data.
+    var original_hero_hp := int(gameplay_hero.get("current_hp"))
+    var original_hero_max_hp := int(gameplay_hero.get("max_hp"))
+    var original_hero_mana := int(gameplay_hero.get("current_mana"))
+    var original_hero_max_mana := int(gameplay_hero.get("max_mana"))
     state.player_data["max_hp"] = 100
     state.player_data["hp"] = 40
     state.player_data["max_mana"] = 100
     state.player_data["mana"] = 35
+    gameplay_hero.set("max_hp", 100)
+    gameplay_hero.set("current_hp", 40)
+    gameplay_hero.set("max_mana", 100)
+    gameplay_hero.set("current_mana", 35)
     var hp_added: bool = bool(state.add_item("HPPotion", 1))
     var hp_before := int(state.get_item_count("HPPotion"))
     settings._try_auto_potion()
-    _check(hp_added and int(state.player_data.get("hp", 0)) == 100 and int(state.get_item_count("HPPotion")) == hp_before - 1, "auto-potion consumes HP potion and restores HP")
+    _check(hp_added and int(state.player_data.get("hp", 0)) == 100 and int(gameplay_hero.get("current_hp")) == 100 and int(state.get_item_count("HPPotion")) == hp_before - 1, "auto-potion consumes HP potion and synchronizes GameState plus live HeroController HP")
     var mp_added: bool = bool(state.add_item("MPPotion", 1))
     var mp_before := int(state.get_item_count("MPPotion"))
     settings._try_auto_potion()
-    _check(mp_added and int(state.player_data.get("mana", 0)) == 100 and int(state.get_item_count("MPPotion")) == mp_before - 1, "auto-potion consumes MP potion and restores MP")
+    _check(mp_added and int(state.player_data.get("mana", 0)) == 100 and int(gameplay_hero.get("current_mana")) == 100 and int(state.get_item_count("MPPotion")) == mp_before - 1, "auto-potion consumes MP potion and synchronizes GameState plus live HeroController mana")
 
     # Save, reload into a fresh script instance, and compare persisted values.
     settings.set_setting("camera_sensitivity", 1.7)
@@ -172,6 +209,10 @@ func _run_functional_tests() -> void:
 
     # Restore the user's save/settings and clean up temporary test nodes before the scene reload.
     state.player_data = original_player_data
+    gameplay_hero.set("current_hp", original_hero_hp)
+    gameplay_hero.set("max_hp", original_hero_max_hp)
+    gameplay_hero.set("current_mana", original_hero_mana)
+    gameplay_hero.set("max_mana", original_hero_max_mana)
     state.inventory_slots = original_inventory_slots
     state.inventory = original_inventory
     state.save_game()

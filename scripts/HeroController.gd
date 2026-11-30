@@ -27,6 +27,10 @@ const WEAPON_FILES := {
 @export var jump_height := 2.8
 @export var character_level := 40 # QA spawn level enables the documented level-40 Assassin swap
 var stamina := 100.0
+var current_hp := 100
+var max_hp := 100
+var current_mana := 100
+var max_mana := 100
 var active_class := "archer"
 var archer_dual_knives := false
 var hero_model: Node3D
@@ -54,6 +58,7 @@ func _ready() -> void:
  await _load_assassin_hero()
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  _restore_saved_world_position()
+ _sync_vitals_from_game_state()
  _setup_camera()
  _build_player_nameplate()
  _switch_class("archer")
@@ -65,6 +70,20 @@ func _ready() -> void:
  _activate_gameplay_camera()
  gameplay_camera_ready.emit(camera)
  print("HERO_CONTROLLER_READY: classes=Archer,Trojan,Warrior,Taoist stamina=100")
+
+func _sync_vitals_from_game_state() -> void:
+ var state := get_node_or_null("/root/GameState")
+ if state == null:
+  return
+ var data: Dictionary = state.player_data
+ max_hp = maxi(1, int(data.get("max_hp", max_hp)))
+ current_hp = clampi(int(data.get("hp", max_hp)), 0, max_hp)
+ max_mana = maxi(1, int(data.get("max_mana", max_mana)))
+ current_mana = clampi(int(data.get("mana", max_mana)), 0, max_mana)
+ data["max_hp"] = max_hp
+ data["hp"] = current_hp
+ data["max_mana"] = max_mana
+ data["mana"] = current_mana
 
 func _measure_hero_local_aabb() -> AABB:
  if not is_instance_valid(hero_model):

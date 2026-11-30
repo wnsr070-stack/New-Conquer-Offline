@@ -100,7 +100,6 @@ func _ensure_audio_bus(bus_name: String) -> int:
     return index
 
 func apply_audio_settings() -> void:
-    _ensure_audio_bus("Music")
     _ensure_audio_bus("SFX")
     _apply_audio_bus("BGM", float(get_setting("music_volume", 75.0)), bool(get_setting("music_muted", false)))
     _apply_audio_bus("SFX", float(get_setting("sfx_volume", 85.0)), bool(get_setting("sfx_muted", false)))
@@ -209,19 +208,50 @@ func _try_auto_potion() -> void:
     if state == null:
         return
     var data: Dictionary = state.player_data
-    var hp := int(data.get("hp", data.get("max_hp", 100)))
-    var max_hp := maxi(1, int(data.get("max_hp", 100)))
+    var hero := _find_active_player_hero()
+
+    var max_hp := maxi(1, int(hero.get("max_hp")) if hero != null and _has_property(hero, "max_hp") else int(data.get("max_hp", 100)))
+    var hp := clampi(int(hero.get("current_hp")) if hero != null and _has_property(hero, "current_hp") else int(data.get("hp", max_hp)), 0, max_hp)
     if float(hp) / float(max_hp) < 0.5 and _consume_first_potion(state, ["HPPotion", "HealthPotion", "Panacea"]):
-        data["hp"] = mini(max_hp, hp + 250)
+        hp = mini(max_hp, hp + 250)
+        data["max_hp"] = max_hp
+        data["hp"] = hp
+        if hero != null and _has_property(hero, "current_hp"):
+            hero.set("current_hp", hp)
+        if hero != null and _has_property(hero, "max_hp"):
+            hero.set("max_hp", max_hp)
         state.save_game()
-        print("GAME_SETTINGS_AUTO_HP_POTION_USED: hp=", data["hp"], "/", max_hp)
+        print("GAME_SETTINGS_AUTO_HP_POTION_USED: hp=", hp, "/", max_hp, " hero_synced=", hero != null)
         return
-    var mp := int(data.get("mana", data.get("max_mana", 100)))
-    var max_mp := maxi(1, int(data.get("max_mana", 100)))
+
+    var max_mp := maxi(1, int(hero.get("max_mana")) if hero != null and _has_property(hero, "max_mana") else int(data.get("max_mana", 100)))
+    var mp := clampi(int(hero.get("current_mana")) if hero != null and _has_property(hero, "current_mana") else int(data.get("mana", max_mp)), 0, max_mp)
     if float(mp) / float(max_mp) < 0.5 and _consume_first_potion(state, ["MPPotion", "ManaPotion", "MPPOTION", "Panacea"]):
-        data["mana"] = mini(max_mp, mp + 250)
+        mp = mini(max_mp, mp + 250)
+        data["max_mana"] = max_mp
+        data["mana"] = mp
+        if hero != null and _has_property(hero, "current_mana"):
+            hero.set("current_mana", mp)
+        if hero != null and _has_property(hero, "max_mana"):
+            hero.set("max_mana", max_mp)
         state.save_game()
-        print("GAME_SETTINGS_AUTO_MP_POTION_USED: mana=", data["mana"], "/", max_mp)
+        print("GAME_SETTINGS_AUTO_MP_POTION_USED: mana=", mp, "/", max_mp, " hero_synced=", hero != null)
+
+func _find_active_player_hero() -> Node:
+    for candidate in get_tree().get_nodes_in_group("player"):
+        if candidate == null or not is_instance_valid(candidate):
+            continue
+        if candidate.get_script() == load("res://scripts/HeroController.gd"):
+            return candidate as Node
+    return null
+
+func _has_property(object: Object, property_name: String) -> bool:
+    if object == null or not is_instance_valid(object):
+        return false
+    for property in object.get_property_list():
+        if String(property.get("name", "")) == property_name:
+            return true
+    return false
 
 func _consume_first_potion(state: Node, item_ids: Array[String]) -> bool:
     for item_id in item_ids:
@@ -232,18 +262,33 @@ func _consume_first_potion(state: Node, item_ids: Array[String]) -> bool:
 
 
 ## Return only after the WorldMapManager has completed a real Twin City scene transition.
+const HERO_PLAZA_SPAWN := Vector3(0.0, 0.2, -49.0)
+
 func unstuck_to_twin_city() -> bool:
     var world_map := get_node_or_null("/root/WorldMapManager")
     if world_map == null or not world_map.has_method("travel_to_city"):
         push_error("GAME_SETTINGS_UNSTUCK_FAILED: WorldMapManager unavailable")
         return false
-    world_map.travel_to_city("TwinCity", Vector3(0.0, -1.35, 0.0))
+    world_map.travel_to_city("TwinCity", HERO_PLAZA_SPAWN)
     for frame in range(180):
         await get_tree().process_frame
         var scene := get_tree().current_scene
-        if String(world_map.current_city) == "TwinCity" and not bool(world_map.transition_in_progress) and scene != null and String(scene.scene_file_path).ends_with("TwinCity.tscn"):
-            print("GAME_SETTINGS_UNSTUCK_TWIN_CITY_OK: scene=", scene.scene_file_path)
-            return true
+        var transition_complete := (
+            String(world_map.current_city) == "TwinCity"
+            and not bool(world_map.transition_in_progress)
+            and scene != null
+            and String(scene.scene_file_path) == "res://scenes/TwinCity.tscn"
+        )
+        if transition_complete:
+            var hero := get_tree().get_first_node_in_group("player")
+            if hero is Node3D:
+                (hero as Node3D).global_position = HERO_PLAZA_SPAWN
+                if hero is CharacterBody3D:
+                    (hero as CharacterBody3D).velocity = Vector3.ZERO
+                if _has_property(hero, "has_move_target"):
+                    hero.set("has_move_target", false)
+                print("GAME_SETTINGS_UNSTUCK_TWIN_CITY_OK: scene=", scene.scene_file_path, " spawn=", HERO_PLAZA_SPAWN, " hero=", hero.name)
+                return true
     push_error("GAME_SETTINGS_UNSTUCK_TIMEOUT: city=" + String(world_map.current_city))
     return false
 
