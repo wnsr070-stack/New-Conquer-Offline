@@ -787,6 +787,56 @@ jobs:
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit 2>&1 | tee artifacts/import.log
+          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+          if git check-ignore -q --no-index assets/runtime_hf_cache/twin_city_runtime_assets.json; then
+            echo "::error::Runtime HF catalog is excluded by .gitignore"
+            git check-ignore -v --no-index assets/runtime_hf_cache/twin_city_runtime_assets.json || true
+            exit 1
+          fi
+          if find assets/runtime_hf_cache -type f -name .gdignore -print -quit | grep -q .; then
+            echo "::error::Runtime HF asset folder contains .gdignore"
+            exit 1
+          fi
+          cat > .ci_validate_runtime_hf_import.gd <<'GDSCRIPT'
+          extends SceneTree
+
+          func _count_files(path: String) -> int:
+              var directory := DirAccess.open(path)
+              if directory == null:
+                  return 0
+              var count := 0
+              directory.list_dir_begin()
+              var entry := directory.get_next()
+              while entry != "":
+                  if entry != "." and entry != "..":
+                      var child := path.path_join(entry)
+                      if directory.current_is_dir():
+                          count += _count_files(child)
+                      else:
+                          count += 1
+                  entry = directory.get_next()
+              directory.list_dir_end()
+              return count
+
+          func _initialize() -> void:
+              var catalog_path := "res://assets/runtime_hf_cache/twin_city_runtime_assets.json"
+              if not FileAccess.file_exists(catalog_path):
+                  push_error("GODOT_RUNTIME_HF_CATALOG_NOT_VISIBLE_AFTER_IMPORT")
+                  quit(1)
+                  return
+              var count := _count_files("res://assets/runtime_hf_cache")
+              print("GODOT_RUNTIME_HF_CATALOG_VISIBLE_AFTER_IMPORT=true")
+              print("GODOT_RUNTIME_HF_FILE_COUNT_AFTER_IMPORT=", count)
+              if count < 300:
+                  push_error("GODOT_RUNTIME_HF_FILE_COUNT_BELOW_300: %d" % count)
+                  quit(1)
+                  return
+              quit(0)
+          GDSCRIPT
+          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://.ci_validate_runtime_hf_import.gd 2>&1 | tee artifacts/runtime_hf_import_validation.log
+          rm -f .ci_validate_runtime_hf_import.gd
+          grep -q "GODOT_RUNTIME_HF_CATALOG_VISIBLE_AFTER_IMPORT=true" artifacts/runtime_hf_import_validation.log
+          echo "ANDROID_RUNTIME_HF_GODOT_IMPORT_PASS=true"
       - name: Godot 4.3 full-project GDScript Syntax Gate
         run: |
           set -euo pipefail
@@ -1146,42 +1196,64 @@ jobs:
           [ "$apk_bytes" -gt 150000000 ] || { echo "::error::APK is not a complete offline package (>150 MB required): $apk_bytes bytes"; exit 1; }
           [ "$apk_bytes" -lt 1800000000 ] || { echo "::error::APK exceeds 1.8 GB: $apk_bytes bytes"; exit 1; }
           unzip -t artifacts/NewConquerOffline.apk | tail -n 1
-          unzip -Z1 artifacts/NewConquerOffline.apk > artifacts/apk_contents.txt
-          grep -Fxq "AndroidManifest.xml" artifacts/apk_contents.txt
-          grep -Eq "^assets/" artifacts/apk_contents.txt
-          catalog_path="assets/runtime_hf_cache/twin_city_runtime_assets.json"
-          catalog_location=""
-          if grep -Fxq "$catalog_path" artifacts/apk_contents.txt; then
-            catalog_location="$catalog_path"
-            echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_APK_ENTRY=$catalog_location"
-          fi
-          pack_dir="$(mktemp -d)"
-          trap 'rm -rf "$pack_dir"' EXIT
-          while IFS= read -r pack_path; do
-            case "$pack_path" in
-              assets/*.pack|assets/*.pck)
-                pack_file="$pack_dir/$(basename "$pack_path")"
-                unzip -p artifacts/NewConquerOffline.apk "$pack_path" > "$pack_file"
-                strings_file="$pack_file.strings"
-                strings -a "$pack_file" > "$strings_file"
-                echo "ANDROID_GODOT_PACK_PATHS_BEGIN=$pack_path"
-                grep -Eo '(res://)?assets/[A-Za-z0-9_./-]+' "$strings_file" | sort -u | sed -n '1,30p' | sed 's/^/ANDROID_GODOT_PACK_PATH=/' || true
-                echo "ANDROID_GODOT_PACK_PATHS_END=$pack_path"
-                if [ -z "$catalog_location" ] && { grep -Fq "$catalog_path" "$strings_file" || grep -Fq "res://$catalog_path" "$strings_file"; }; then
-                  catalog_location="$pack_path (embedded path: $catalog_path; res:// accepted)"
-                  echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_GODOT_PACK=$catalog_location"
-                fi
-                ;;
-            esac
-          done < artifacts/apk_contents.txt
-          rm -rf "$pack_dir"
-          trap - EXIT
-          if [ -z "$catalog_location" ]; then
-            echo "::error::Runtime HF asset catalog missing from APK entry list and all embedded Godot .pack/.pck files"
-            exit 1
-          fi
-          echo "ANDROID_RUNTIME_ASSET_CATALOG_IN_APK=true"
-          echo "ANDROID_RUNTIME_ASSET_CATALOG_PATH=$catalog_location"
+          python3 - <<'PY'
+          import re
+          import zipfile
+          from pathlib import Path
+
+          apk_path = Path("artifacts/NewConquerOffline.apk")
+          catalog_name = "twin_city_runtime_assets.json"
+          prefixes = ("assets/runtime_hf_cache/", "assets/assets/runtime_hf_cache/")
+          path_pattern = re.compile(rb"(?:res://)?assets/(?:assets/)?runtime_hf_cache/[A-Za-z0-9_./-]+")
+          catalog_locations = []
+          runtime_files = set()
+          matched_entries = []
+
+          with zipfile.ZipFile(apk_path, "r") as apk:
+              names = apk.namelist()
+              if "AndroidManifest.xml" not in names:
+                  raise SystemExit("APK_ANDROID_MANIFEST_MISSING")
+              for name in names:
+                  lowered = name.lower()
+                  if "runtime_hf_cache" in lowered or lowered.endswith(".json") or lowered.endswith((".pck", ".pack")):
+                      matched_entries.append(name)
+                  normalized = name.lstrip("/")
+                  if normalized.startswith(prefixes) and not name.endswith("/"):
+                      runtime_files.add(normalized)
+                      if normalized.endswith("/" + catalog_name):
+                          catalog_locations.append(name)
+              print("ANDROID_APK_RUNTIME_JSON_PCK_MATCHES_BEGIN")
+              for name in matched_entries:
+                  print("ANDROID_APK_MATCHING_ENTRY=" + name)
+              print("ANDROID_APK_RUNTIME_JSON_PCK_MATCHES_END")
+              pack_names = [name for name in names if name.lower().endswith((".pck", ".pack"))]
+              for pack_name in pack_names:
+                  pack_data = apk.read(pack_name)
+                  for raw_path in path_pattern.findall(pack_data):
+                      decoded = raw_path.decode("utf-8", errors="ignore").removeprefix("res://")
+                      runtime_files.add(decoded)
+                  if catalog_name.encode() in pack_data:
+                      catalog_locations.append(pack_name + " (embedded PCK index)")
+          
+          # Godot's Android export can append its PCK index/data to the APK rather than
+          # exposing a standalone .pck ZIP member. Inspect the APK bytes as well.
+          apk_bytes = apk_path.read_bytes()
+          for raw_path in path_pattern.findall(apk_bytes):
+              decoded = raw_path.decode("utf-8", errors="ignore").removeprefix("res://")
+              runtime_files.add(decoded)
+          if catalog_name.encode() in apk_bytes and not catalog_locations:
+              catalog_locations.append("APK-appended Godot PCK index (not a ZIP member)")
+          
+          print("ANDROID_RUNTIME_ASSET_CATALOG_APK_PATHS=" + repr(sorted(set(catalog_locations))))
+          print("ANDROID_RUNTIME_HF_FILE_COUNT_IN_APK=" + str(len(runtime_files)))
+          if not catalog_locations:
+              raise SystemExit("Runtime HF asset catalog missing from APK ZIP entries and embedded/appended Godot PCK data")
+          if len(runtime_files) < 300:
+              raise SystemExit("Runtime HF APK asset count below 300: " + str(len(runtime_files)))
+          print("ANDROID_RUNTIME_ASSET_CATALOG_IN_APK=true")
+          print("ANDROID_RUNTIME_HF_FILE_COUNT_GATE_PASS=true")
+          PY
+          grep -q "ANDROID_RUNTIME_ASSET_CATALOG_IN_APK=true" artifacts/android_export.log 2>/dev/null || true
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs artifacts/NewConquerOffline.apk
           echo "APK_EXPORT_VALIDATION_PASS=true"
           echo "APK_SIGNING=DEBUG_KEYSTORE_VERIFIED"
