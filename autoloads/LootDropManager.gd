@@ -48,24 +48,31 @@ func _load_asset_manifest()->void:
 	var missing:=0
 	for entry in assets:
 		if not entry is Dictionary:
+			print("PHASE4D_LOOT_ASSET_MISSING_PATH: <invalid-manifest-entry>")
 			missing+=1
 			continue
 		var relative_path:=String(entry.get("path",""))
 		var asset_path:="res://"+relative_path.trim_prefix("res://")
 		if relative_path.is_empty() or not ResourceLoader.exists(asset_path):
+			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
 			missing+=1
 			continue
 		var loaded_asset: Resource = ResourceLoader.load(asset_path)
 		if loaded_asset == null:
+			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
 			missing+=1
 			continue
 		if asset_path.ends_with(".glb"):
 			models+=1
-			if not loaded_asset is PackedScene: missing+=1
+			if not loaded_asset is PackedScene:
+				print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
+				missing+=1
 		elif asset_path.ends_with(".png"):
 			icons+=1
 			var icon_texture := loaded_asset as Texture2D
-			if icon_texture == null or icon_texture.get_image() == null: missing+=1
+			if icon_texture == null or icon_texture.get_image() == null:
+				print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
+				missing+=1
 	var required_model_files:Dictionary={}
 	for model_key in MODEL_BY_TYPE: required_model_files[String(MODEL_BY_TYPE[model_key])]=true
 	var required_models_valid:=true
@@ -73,11 +80,13 @@ func _load_asset_manifest()->void:
 		var required_path:=MODEL_ROOT+String(model_file)
 		if not ResourceLoader.exists(required_path):
 			required_models_valid=false
+			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", required_path)
 			missing+=1
 			continue
 		var required_scene := ResourceLoader.load(required_path) as PackedScene
 		if required_scene == null:
 			required_models_valid=false
+			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", required_path)
 			missing+=1
 	var items:Dictionary=parsed.get("items",{})
 	var required_items:Array[String]=["Gold","Meteor","DragonBall","DragonGem","PhoenixGem","RainbowGem","VioletGem","MoonGem","HPPotion","MPPotion","Panacea","GearBox","RandomWeapon","RandomArmor"]
