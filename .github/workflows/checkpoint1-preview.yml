@@ -892,6 +892,12 @@ jobs:
           path: artifacts/phase5c_audio_test.log
           if-no-files-found: warn
           retention-days: 14
+      - name: Build locked shared animation resource
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroAnimationBuilder.gd 2>&1 | tee artifacts/hero_animation_build.log
+          test -s assets/phase4/animations/conquer_hero_anims.res
+          grep -q "PHASE4A_ANIMATION_LIBRARY_OK" artifacts/hero_animation_build.log
       - name: Functional GameSettings integration test in Twin City scene
         env:
           SETTINGS_FUNCTIONAL_TEST: "1"
@@ -905,12 +911,6 @@ jobs:
           grep -q "TWIN_CITY_ORIGIN_GIANT_AUDIT_OK:" artifacts/settings_functional_test.log
           grep -q "TWIN_CITY_LIGHTING_POLISH_OK:" artifacts/settings_functional_test.log
           ! grep -E "SCRIPT ERROR|Parse Error|SETTINGS_TEST_FAILED|Failed to load script|Failed loading resource|TWIN_CITY_HERO_CAPTURE_EMPTY" artifacts/settings_functional_test.log
-      - name: Build locked shared animation resource
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroAnimationBuilder.gd 2>&1 | tee artifacts/hero_animation_build.log
-          test -s assets/phase4/animations/conquer_hero_anims.res
-          grep -q "PHASE4A_ANIMATION_LIBRARY_OK" artifacts/hero_animation_build.log
       - name: Render Twin City and capture six views
         run: |
           set -euo pipefail

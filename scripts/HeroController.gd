@@ -232,7 +232,8 @@ func _load_assassin_hero() -> void:
  animation_player.play(walk_clip)
  await get_tree().process_frame
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
- print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: walk_run=true combat_library=retargeted")
+ var combat_library_ready: bool = animation_player.has_animation_library("conquer") and animation_player.get_animation_library("conquer").has_animation("Attack_Assassin")
+ print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: walk_run=true combat_library=", "conquer_hero_anims.res" if combat_library_ready else "unavailable")
  print("HERO_ASSASSIN_PRIMARY_MODEL_READY: npc_model_preserved=Male_Ranger.glb")
 
 func _normalize_bone_name(value: String) -> String:
@@ -284,6 +285,15 @@ func _resolve_assassin_bone(source_name: String) -> String:
 func _attach_retargeted_conquer_animations() -> void:
  if not is_instance_valid(hero_model) or not is_instance_valid(skeleton) or not is_instance_valid(animation_player): return
  var retarget_started_ms: int = Time.get_ticks_msec()
+ # Load and validate the baked shared resource before consulting any runtime fallback/cache.
+ if not ResourceLoader.exists(ANIMS):
+  print("HERO_CONQUER_ANIMATION_LIBRARY_FALLBACK: missing_source=", ANIMS)
+  return
+ var source_library := ResourceLoader.load(ANIMS, "AnimationLibrary", ResourceLoader.CACHE_MODE_REUSE) as AnimationLibrary
+ if source_library == null or not source_library.has_animation("Attack_Assassin"):
+  push_error("HERO_CONQUER_ANIMATION_LIBRARY_INVALID_OR_ASSASSIN_CLIP_MISSING: path=" + ANIMS)
+  return
+ print("HERO_ASSASSIN_COMBAT_ANIMATION_RESOURCE_READY: path=", ANIMS, " clips=", source_library.get_animation_list())
  var skeleton_path := str(hero_model.get_path_to(skeleton))
  var skeleton_signature := skeleton_path
  for bone_index in range(skeleton.get_bone_count()):
@@ -298,13 +308,6 @@ func _attach_retargeted_conquer_animations() -> void:
    push_error("HERO_ASSASSIN_COMBAT_LIBRARY_CACHE_ATTACH_FAILED: " + str(cached_error))
    return
   _retargeted_conquer_libraries.erase(skeleton_signature)
- if not ResourceLoader.exists(ANIMS):
-  print("HERO_CONQUER_ANIMATION_LIBRARY_FALLBACK: using_retargeted_runtime=true")
-  return
- var source_library := load(ANIMS) as AnimationLibrary
- if source_library == null:
-  push_error("HERO_CONQUER_ANIMATION_LIBRARY_INVALID")
-  return
  var remapped_library := AnimationLibrary.new()
  remapped_library.set_meta("source_animation_resource", ANIMS)
  var mapped_tracks := 0
@@ -849,6 +852,11 @@ func clear_weapon_resources() -> void:
 
 func _exit_tree() -> void:
  _clear_weapons()
+ # Detach per-instance AnimationPlayer references; the static baked-library cache
+ # intentionally retains one reusable AnimationLibrary for the replacement hero.
+ if is_instance_valid(animation_player) and animation_player.has_animation_library("conquer"):
+  animation_player.stop()
+  animation_player.remove_animation_library("conquer")
  hero_model = null
  skeleton = null
  animation_player = null
