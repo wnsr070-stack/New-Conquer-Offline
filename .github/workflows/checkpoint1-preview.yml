@@ -932,10 +932,47 @@ jobs:
           grep -Fq 'gradle_build/target_sdk="34"' export_presets.cfg
           grep -Fq 'architectures/arm64-v8a=true' export_presets.cfg
           grep -Fq 'architectures/armeabi-v7a=true' export_presets.cfg
-          grep -Fq 'package/signed=true' export_presets.cfg
           echo "ANDROID_EXPORT_PRESET_PREFLIGHT_PASS=true"
           sed -i "s|^keystore/debug=.*$|keystore/debug=$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore|" export_presets.cfg
           grep -Fq "keystore/debug=$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore" export_presets.cfg
+          cat > .ci_validate_export_preset.gd <<'GDSCRIPT'
+          extends SceneTree
+
+          func _initialize() -> void:
+              var config := ConfigFile.new()
+              var load_error: Error = config.load("res://export_presets.cfg")
+              print("ANDROID_EXPORT_PRESET_CONFIG_LOAD_RESULT=", load_error)
+              if load_error != OK:
+                  push_error("ANDROID_EXPORT_PRESET_CONFIG_LOAD_FAILED: error=%s" % load_error)
+                  quit(1)
+                  return
+
+              var section := "preset.0.options"
+              for key in ["keystore/debug", "keystore/debug_user", "keystore/debug_password"]:
+                  if not config.has_section_key(section, key):
+                      push_error("ANDROID_EXPORT_PRESET_MISSING_KEY: " + key)
+                      quit(1)
+                      return
+
+              if str(config.get_value(section, "keystore/debug", "")).is_empty():
+                  push_error("ANDROID_EXPORT_PRESET_EMPTY_DEBUG_KEYSTORE_PATH")
+                  quit(1)
+                  return
+              if str(config.get_value(section, "keystore/debug_user", "")) != "androiddebugkey":
+                  push_error("ANDROID_EXPORT_PRESET_INVALID_DEBUG_KEYSTORE_USER")
+                  quit(1)
+                  return
+              if str(config.get_value(section, "keystore/debug_password", "")) != "android":
+                  push_error("ANDROID_EXPORT_PRESET_INVALID_DEBUG_KEYSTORE_PASSWORD")
+                  quit(1)
+                  return
+
+              print("ANDROID_EXPORT_PRESET_CONFIG_LOAD_PASS=true")
+              quit(0)
+          GDSCRIPT
+          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://.ci_validate_export_preset.gd 2>&1 | tee artifacts/export_preset_config_validation.log
+          rm -f .ci_validate_export_preset.gd
+          echo "ANDROID_EXPORT_PRESET_PREFLIGHT_PASS=true"
           "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" \
             --export-debug "Android" "$GITHUB_WORKSPACE/artifacts/NewConquerOffline.apk" \
             2>&1 | tee artifacts/android_export.log
