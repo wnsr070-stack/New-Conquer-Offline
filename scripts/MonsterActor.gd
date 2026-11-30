@@ -40,6 +40,7 @@ var _rng := RandomNumberGenerator.new()
 var _procedural_clock := 0.0
 var _model_rest_position := Vector3.ZERO
 var _model_rest_scale := Vector3.ONE
+var _death_tween: Tween
 var _model_height := 1.8
 var empty_mesh_nodes_removed := 0
 
@@ -298,10 +299,14 @@ func die() -> void:
 		await get_tree().create_timer(maxf(0.35, death_length)).timeout
 	elif _model != null:
 		# Keep a visible corpse if the imported GLB has no authored death clip.
-		var fall := create_tween()
-		fall.tween_property(_model, "rotation:z", deg_to_rad(82.0), 0.42)
-		fall.parallel().tween_property(_model, "position:y", _model_rest_position.y + 0.08, 0.42)
-		await fall.finished
+		if _death_tween != null and _death_tween.is_valid():
+			_death_tween.kill()
+		_death_tween = create_tween()
+		_death_tween.tween_property(_model, "rotation:z", deg_to_rad(82.0), 0.42)
+		_death_tween.parallel().tween_property(_model, "position:y", _model_rest_position.y + 0.08, 0.42)
+		await _death_tween.finished
+		if is_instance_valid(self):
+			_death_tween = null
 	if _respawn_timer != null:
 		_respawn_timer.start(rest_secs)
 
@@ -329,6 +334,11 @@ func _on_respawn_timeout() -> void:
 
 func is_dead() -> bool:
 	return _dead
+
+func _exit_tree() -> void:
+	if _death_tween != null and _death_tween.is_valid():
+		_death_tween.kill()
+	_death_tween = null
 
 func get_model_height() -> float:
 	return _model_height

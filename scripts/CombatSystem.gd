@@ -14,12 +14,14 @@ var combat_active := false
 var _xp_fraction := 0.0
 var _rng := RandomNumberGenerator.new()
 var _hero: Node3D
+var _active_damage_tweens: Array[Tween] = []
 
 func _ready() -> void:
  _rng.randomize()
  print("PHASE4C_COMBAT_SYSTEM_READY: ranged=18m melee=3.5m critical=1.5x xp=4_per_second")
 
 func _process(delta: float) -> void:
+ _prune_finished_damage_tweens()
  var hero := _find_hero()
  if hero == null:
   combat_active = false
@@ -146,6 +148,7 @@ func _spawn_floating_damage(target: Node3D,amount: int,critical: bool) -> void:
  label.position = Vector3(0,float(target.get_model_height())+0.7,0) if target.has_method("get_model_height") else Vector3(0,2.2,0)
  target.add_child(label)
  var tween := create_tween()
+ _active_damage_tweens.append(tween)
  tween.tween_property(label,"position:y",label.position.y+1.8,0.9)
  tween.parallel().tween_property(label,"modulate:a",0.0,0.9)
  tween.tween_callback(label.queue_free)
@@ -236,7 +239,21 @@ func attach_loot_drop_aura(loot_node: Node3D,item_rarity: String,item_type: Stri
  return attached
 
 
+func _prune_finished_damage_tweens() -> void:
+ for index in range(_active_damage_tweens.size() - 1, -1, -1):
+  var tween := _active_damage_tweens[index]
+  if tween == null or not tween.is_valid() or not tween.is_running():
+   _active_damage_tweens.remove_at(index)
+
 func clear_cache() -> void:
+ for tween in _active_damage_tweens:
+  if tween != null and tween.is_valid():
+   tween.kill()
+ _active_damage_tweens.clear()
  current_target = null
  _hero = null
+ print("PHASE4D_COMBAT_TWEENS_CLEARED: active=0")
  print("PHASE4D_COMBAT_NODE_REFERENCES_CLEARED")
+
+func _exit_tree() -> void:
+ clear_cache()

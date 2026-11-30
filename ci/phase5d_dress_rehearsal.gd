@@ -379,7 +379,7 @@ func _cleanup_rehearsal_runtime() -> void:
     if is_instance_valid(spawner) and spawner.has_method("clear_runtime_state"):
         spawner.call("clear_runtime_state")
 
-    for manager_name in ["SimulatedPlayersSystem", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager"]:
+    for manager_name in ["SimulatedPlayersSystem", "AuraAndVFXManager", "LootDropManager", "NPCMerchantSystem", "MountSystem", "WorldMapManager", "EquipmentVisualManager", "CombatSystem"]:
         var manager: Node = root.get_node_or_null(String(manager_name))
         if manager == null:
             continue
@@ -396,6 +396,14 @@ func _cleanup_rehearsal_runtime() -> void:
         if _scene.get_parent() == root:
             root.remove_child(_scene)
         _scene.queue_free()
+
+    var processed_tweens := get_processed_tweens()
+    var killed_tweens := 0
+    for tween in processed_tweens:
+        if tween != null and tween.is_valid():
+            tween.kill()
+            killed_tweens += 1
+    print("PHASE5D_PROCESSED_TWEENS_KILLED: count=", killed_tweens)
 
     _hero = null
     _hud = null
