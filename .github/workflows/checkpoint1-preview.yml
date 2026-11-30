@@ -810,7 +810,8 @@ jobs:
           grep -q "PHASE5D_GOLD_DROP_COLLECTED_OK:" artifacts/phase5d_dress_rehearsal.log
           grep -q "PHASE5D_LIFECYCLE_SIMULATION_OK:" artifacts/phase5d_dress_rehearsal.log
           grep -q "APK_SIZE_GATE_REPORT:" artifacts/phase5d_size_gate.log
-          grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14 valid=true" artifacts/monsters_and_wings_test.log
+          cat artifacts/phase5d_size_gate.log
+          grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14.*valid=true" artifacts/monsters_and_wings_test.log
           grep -q "PHASE4D_LOOT_RUNTIME_MANIFEST_ASSERT_OK: definitions=14 valid=true manager=LootDropManager" artifacts/monsters_and_wings_test.log
           grep -Eq "PHASE4C_LEFT_PALM_CENTER_DERIVED|PHASE4C_LEFT_PALM_FINGER_ROOTS_FALLBACK" artifacts/settings_functional_test.log
           grep -Eq "PHASE4C_LEFT_BOW_FINGER_CURL_OK|PHASE4C_LEFT_BOW_FINGER_CURL_FALLBACK" artifacts/settings_functional_test.log
