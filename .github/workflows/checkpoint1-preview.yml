@@ -867,6 +867,12 @@ jobs:
       - name: Install Android SDK platform and signing tools
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
       - name: Install Android 34 build platform and configure Godot SDK paths
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
