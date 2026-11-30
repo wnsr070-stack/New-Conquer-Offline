@@ -42,8 +42,7 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
 static func _load_gltf(path: String) -> Node3D:
  if path.is_empty(): return null
  var is_resource_path := path.begins_with("res://")
- if is_resource_path:
-  if not ResourceLoader.exists(path): return null
+ if is_resource_path and ResourceLoader.exists(path):
   var imported_resource := ResourceLoader.load(path)
   var imported_scene := imported_resource as PackedScene
   if imported_scene != null:
@@ -53,8 +52,13 @@ static func _load_gltf(path: String) -> Node3D:
     _apply_vertex_color_pbr(imported_model)
     return imported_model
    if imported_node != null: imported_node.free()
- elif not FileAccess.file_exists(path):
+
+ # A missing imported ResourceLoader entry is not proof that the source GLB
+ # is absent. Runtime catalogs and headless previews may need the raw GLTF path.
+ if not (ResourceLoader.exists(path) or FileAccess.file_exists(path)):
+  push_warning("AssetLoader: GLB source file is missing: " + path)
   return null
+
  var doc := GLTFDocument.new()
  var state := GLTFState.new()
  var err: Error = ERR_CANT_OPEN
