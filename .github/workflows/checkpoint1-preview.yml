@@ -110,7 +110,7 @@ jobs:
           curl --fail --location --retry 4 --retry-all-errors "$saddle_url" -o /tmp/phase5-mounts/saddle-source.glb
           saddle_bytes=$(stat -c%s /tmp/phase5-mounts/saddle-source.glb)
           [ "$saddle_bytes" -ge 20000 ] || { echo "::error::CC0 saddle pad source unexpectedly small: $saddle_bytes"; exit 1; }
-          [ "$(od -An -tx1 -N4 /tmp/phase5-mounts/saddle-source.glb | tr -d ' \\n')" = "676c5446" ] || { echo "::error::Saddle source is not GLB"; exit 1; }
+          [ "$(od -An -tx1 -N4 /tmp/phase5-mounts/saddle-source.glb | tr -d ' \n')" = "676c5446" ] || { echo "::error::Saddle source is not GLB"; exit 1; }
           gltfpack -noq -i /tmp/phase5-mounts/saddle-source.glb -o assets/mounts/saddle.glb
           saddle_packed=$(stat -c%s assets/mounts/saddle.glb)
           [ "$saddle_packed" -gt 10000 ] || { echo "::error::Optimized saddle GLB below 10KB: $saddle_packed"; exit 1; }
@@ -661,6 +661,47 @@ jobs:
               if version!=2 or total!=len(data) or kind!=0x4E4F534A or not doc.get("meshes"): raise SystemExit("Invalid GLB payload: "+str(path))
               print("PHASE5A_MOUNT_CACHE_OK:",path,"bytes=",len(data),"meshes=",len(doc["meshes"]))
           PY
+      - name: Prepare Android runtime asset bundle from prepared cache
+        run: |
+          set -euo pipefail
+          source_dir="$GITHUB_WORKSPACE/.cache/hf-assets"
+          target_dir="$GITHUB_WORKSPACE/assets/runtime_hf_cache"
+          test -s "$source_dir/twin_city_runtime_assets.json"
+          mkdir -p "$target_dir"
+          cp -a "$source_dir/." "$target_dir/"
+          find "$target_dir" -type f \( -iname '*.zip' -o -iname '*.tar' -o -iname '*.gz' -o -iname '*.tgz' -o -iname '*.7z' -o -iname '*.rar' -o -iname '*.bz2' -o -iname '*.xz' \) -delete
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          catalog = Path("assets/runtime_hf_cache/twin_city_runtime_assets.json")
+          workspace = os.environ["GITHUB_WORKSPACE"].rstrip("/")
+          replacements = (
+              (workspace + "/.cache/hf-assets/", "res://assets/runtime_hf_cache/"),
+              (".cache/hf-assets/", "res://assets/runtime_hf_cache/"),
+          )
+
+          def rewrite(value):
+              if isinstance(value, str):
+                  for old, new in replacements:
+                      value = value.replace(old, new)
+                  return value
+              if isinstance(value, list):
+                  return [rewrite(item) for item in value]
+              if isinstance(value, dict):
+                  return {key: rewrite(item) for key, item in value.items()}
+              return value
+
+          data = json.loads(catalog.read_text(encoding="utf-8"))
+          catalog.write_text(
+              json.dumps(rewrite(data), ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+          echo "ANDROID_RUNTIME_ASSET_BUNDLE_READY=true"
+          echo "ANDROID_RUNTIME_ASSET_FILE_COUNT=$(find assets/runtime_hf_cache -type f | wc -l)"
       - name: Import Godot project
         run: |
           set -euo pipefail
@@ -995,6 +1036,8 @@ jobs:
           unzip -Z1 artifacts/NewConquerOffline.apk > artifacts/apk_contents.txt
           grep -Fxq "AndroidManifest.xml" artifacts/apk_contents.txt
           grep -Eq "^assets/" artifacts/apk_contents.txt
+          grep -Fxq "assets/runtime_hf_cache/twin_city_runtime_assets.json" artifacts/apk_contents.txt || { echo "::error::Runtime HF asset catalog missing from Android APK"; exit 1; }
+          echo "ANDROID_RUNTIME_ASSET_CATALOG_IN_APK=true"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs artifacts/NewConquerOffline.apk
           echo "APK_EXPORT_VALIDATION_PASS=true"
           echo "APK_SIZE_BYTES=$apk_bytes"

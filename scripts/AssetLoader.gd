@@ -7,7 +7,8 @@ static var _prototypes: Dictionary = {}
 
 static func _cache_root() -> String:
  var configured := OS.get_environment("HF_ASSET_CACHE_DIR")
- return configured.simplify_path() if configured.strip_edges() != "" else ProjectSettings.globalize_path("res://.cache/hf-assets").simplify_path()
+ if configured.strip_edges() != "": return configured.simplify_path()
+ return "res://assets/runtime_hf_cache"
 
 static func _read_catalog() -> Dictionary:
  if not _catalog.is_empty(): return _catalog
