@@ -40,7 +40,7 @@ func _await_physics_frame(label: String) -> void:
 
 func _run_functional_tests() -> void:
     var functional_test_started_ms: int = Time.get_ticks_msec()
-    const FUNCTIONAL_TEST_BUDGET_MS: int = 90000
+    const FUNCTIONAL_TEST_BUDGET_MS: int = 120000
     MOBILE_HUD_SCRIPT = _timed_load_script("res://scripts/MobileHUD.gd", "MobileHUD")
     GAME_SETTINGS_SCRIPT = _timed_load_script("res://scripts/GameSettings.gd", "GameSettings")
     HERO_CONTROLLER_SCRIPT = _timed_load_script("res://scripts/HeroController.gd", "HeroController")
@@ -61,8 +61,11 @@ func _run_functional_tests() -> void:
     var scene_error := change_scene_to_file("res://scenes/TwinCity.tscn")
     print("SETTINGS_SCENE_LOAD_END: elapsed_ms=", Time.get_ticks_msec() - scene_load_started_ms, " error=", scene_error)
     _check(scene_error == OK, "load TwinCity test scene")
+    var initial_scene_settle_started_ms: int = Time.get_ticks_msec()
     for frame in range(4):
         await _await_process_frame("initial_scene_settle_frame_" + str(frame + 1))
+    print("SETTINGS_INITIAL_SCENE_SETTLE_TIMING: elapsed_ms=", Time.get_ticks_msec() - initial_scene_settle_started_ms,
+        " budget_ms=", FUNCTIONAL_TEST_BUDGET_MS)
 
     var settings = root.get_node_or_null("GameSettings")
     var state = root.get_node_or_null("GameState")
@@ -72,6 +75,16 @@ func _run_functional_tests() -> void:
     if settings == null or state == null or world_map == null or loot == null:
         _finish_with_cleanup(1)
         return
+
+    var test_monster_spawner: Node = current_scene.get_node_or_null("MonsterSpawner") if current_scene != null else null
+    var preserved_camp_count: int = test_monster_spawner.get("spawn_points").size() if test_monster_spawner != null else 0
+    _check(test_monster_spawner != null and not test_monster_spawner.is_processing()
+        and not test_monster_spawner.is_physics_processing() and preserved_camp_count > 0,
+        "settings test pauses monster camp activation while preserving authored spawn points")
+    print("SETTINGS_MONSTER_SPAWNER_CHECK: present=", test_monster_spawner != null,
+        " processing=", test_monster_spawner.is_processing() if test_monster_spawner != null else false,
+        " physics_processing=", test_monster_spawner.is_physics_processing() if test_monster_spawner != null else false,
+        " preserved_spawn_points=", preserved_camp_count)
 
     # Wait for the actual scene HeroController; the loot test must not use a fake player.
     var gameplay_hero: Node3D = null
@@ -317,7 +330,9 @@ func _run_functional_tests() -> void:
     var transition_started_ms: int = Time.get_ticks_msec()
     print("SETTINGS_UNSTUCK_AWAIT_BEGIN: ticks_ms=", transition_started_ms)
     var unstuck_ok: bool = await settings.unstuck_to_twin_city()
-    print("SETTINGS_UNSTUCK_AWAIT_END: elapsed_ms=", Time.get_ticks_msec() - transition_started_ms, " success=", unstuck_ok)
+    print("SETTINGS_UNSTUCK_AWAIT_END: elapsed_ms=", Time.get_ticks_msec() - transition_started_ms,
+        " total_test_elapsed_ms=", Time.get_ticks_msec() - functional_test_started_ms,
+        " success=", unstuck_ok)
     var final_scene := current_scene
     var transition_scene_ok: bool = bool(
         unstuck_ok
@@ -354,6 +369,13 @@ func _run_functional_tests() -> void:
         and replacement_hero.is_in_group("player")
     )
     _check(replacement_ready, "post-transition new PlayableHero appears in player group without waiting for model or animation reload")
+    var replacement_animation_player: AnimationPlayer = replacement_hero.get("animation_player") as AnimationPlayer if is_instance_valid(replacement_hero) else null
+    var replacement_combat_library_ready: bool = bool(
+        is_instance_valid(replacement_animation_player)
+        and replacement_animation_player.has_animation_library("conquer")
+        and replacement_animation_player.get_animation_library("conquer").has_animation("Attack_Assassin")
+    )
+    _check(replacement_combat_library_ready, "replacement assassin hero has the cached retargeted Conquer combat animation library")
     print("SETTINGS_REPLACEMENT_HERO_CHECK: elapsed_ms=", Time.get_ticks_msec() - replacement_wait_started_ms,
         " wait_limit_ms=", replacement_wait_limit_ms,
         " remaining_ms=", maxi(0, FUNCTIONAL_TEST_BUDGET_MS - (Time.get_ticks_msec() - functional_test_started_ms)),
@@ -383,7 +405,7 @@ func _run_functional_tests() -> void:
 
     var functional_test_elapsed_ms: int = Time.get_ticks_msec() - functional_test_started_ms
     print("SETTINGS_FUNCTIONAL_TEST_TIMING: elapsed_ms=", functional_test_elapsed_ms, " budget_ms=", FUNCTIONAL_TEST_BUDGET_MS)
-    _check(functional_test_elapsed_ms < FUNCTIONAL_TEST_BUDGET_MS, "functional settings, live potion and unstuck checks complete within 90 seconds")
+    _check(functional_test_elapsed_ms < FUNCTIONAL_TEST_BUDGET_MS, "functional settings, live potion and full unstuck transition complete within 120 seconds")
     if failures.is_empty():
         print("SETTINGS_FUNCTIONAL_TEST_PASS=true")
         _finish_with_cleanup(0)

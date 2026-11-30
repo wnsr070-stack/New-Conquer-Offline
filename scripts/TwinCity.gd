@@ -26,25 +26,46 @@ var _is_shutting_down := false
 var phase5d_keep_alive := false
 
 func _ready() -> void:
+    var ready_started_ms: int = Time.get_ticks_msec()
+    var stage_started_ms: int = Time.get_ticks_msec()
     _apply_mobile_performance_profile()
+    _log_stage_timing("mobile_performance_profile", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     _lighting()
+    _log_stage_timing("lighting", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     if not _build_city():
+        _log_stage_timing("city_build_failed", stage_started_ms)
         await _shutdown(1)
         return
+    _log_stage_timing("city_build", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     var removed_origin_giants := _remove_stray_origin_giant_visuals()
     print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
+    _log_stage_timing("origin_giant_audit", stage_started_ms)
     if OS.get_environment("SETTINGS_FUNCTIONAL_TEST") == "1":
-        # SimulatedPlayersSystem normally activates up to 30 full 3D actors near the hero.
-        # Keep that independent gameplay subsystem out of this focused settings integration test.
+        # The spawner builds lightweight camp markers in _ready(), but its first
+        # _process after hero creation can synchronously instantiate up to 80 monsters.
+        # Preserve camp definitions while preventing runtime activation in this test.
+        var monster_spawner := get_node_or_null("MonsterSpawner")
+        if monster_spawner != null:
+            monster_spawner.set_process(false)
+            monster_spawner.set_physics_process(false)
+            print("TWIN_CITY_SETTINGS_TEST_MONSTER_SPAWNER_PAUSED: camp_definitions_preserved=true active_monsters=0")
         var simulated_players := get_node_or_null("/root/SimulatedPlayersSystem")
         if simulated_players != null:
             simulated_players.set_process(false)
             simulated_players.set_physics_process(false)
             print("TWIN_CITY_SETTINGS_TEST_SIMULATION_PAUSED: roster_preserved=true active_actors=0")
+        stage_started_ms = Time.get_ticks_msec()
         _camera()
+        _log_stage_timing("settings_test_camera", stage_started_ms)
+        stage_started_ms = Time.get_ticks_msec()
         _spawn_playable_hero()
+        _log_stage_timing("settings_test_hero_node_spawn", stage_started_ms)
         _install_mobile_hud.call_deferred()
         print("TWIN_CITY_SETTINGS_TEST_FAST_PATH: city=true wilderness=false rivers=false flora=false npcs=false hero=true hud=true")
+        _log_stage_timing("settings_test_ready_total", ready_started_ms)
         return
     # Let the newly-created plaza collider enter the physics space before NPC raycasts.
     await get_tree().physics_frame
@@ -89,6 +110,9 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
     if OS.get_environment("CI_CAPTURE") == "1" and not phase5d_keep_alive and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
+
+func _log_stage_timing(stage: String, started_ms: int) -> void:
+    print("TWIN_CITY_STAGE_TIMING: stage=", stage, " elapsed_ms=", Time.get_ticks_msec() - started_ms)
 
 func _apply_mobile_performance_profile() -> void:
     Engine.max_fps = 60
@@ -601,21 +625,39 @@ func _build_tea_house_garden() -> void:
     if tree_a != null and tree_b != null and rock_a != null and rock_b != null and rock_c != null:
         print("CHECKPOINT1_TEA_HOUSE_DECOR_OK: 2 side-offset ornamental maples + 3 perimeter rocks; doorway kept clear")
 func _build_city() -> bool:
+    var total_started_ms: int = Time.get_ticks_msec()
     var catalog := Assets._read_catalog()
     if not catalog.has("grab3d-dirt-road"):
         push_error("CHECKPOINT1_DIRT_ROAD_ASSET_MISSING")
         return false
+    var stage_started_ms: int = Time.get_ticks_msec()
     if not _build_dirt_ground():
+        _log_stage_timing("build_dirt_ground_failed", stage_started_ms)
         return false
+    _log_stage_timing("build_dirt_ground", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     _build_walls_moat_and_bridges()
+    _log_stage_timing("build_walls_moat_bridges", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     if not _build_plaza_and_palace():
+        _log_stage_timing("build_plaza_palace_failed", stage_started_ms)
         return false
+    _log_stage_timing("build_plaza_palace", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     if not _build_landmarks():
+        _log_stage_timing("build_landmarks_failed", stage_started_ms)
         return false
+    _log_stage_timing("build_landmarks", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     if not _build_house_blocks():
+        _log_stage_timing("build_house_blocks_failed", stage_started_ms)
         return false
+    _log_stage_timing("build_house_blocks", stage_started_ms)
+    stage_started_ms = Time.get_ticks_msec()
     _build_tea_house_garden()
+    _log_stage_timing("build_tea_house_garden", stage_started_ms)
     print("CHECKPOINT1_GEOMETRY_BUILD_COMPLETE: complete 320m city, 108 wall pieces, 18m moat, 4 bridges, palace and 4 landmarks")
+    _log_stage_timing("build_city_total", total_started_ms)
     return true
 func _shutdown(exit_code: int) -> void:
     _is_shutting_down = true

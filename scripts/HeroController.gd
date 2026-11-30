@@ -48,15 +48,22 @@ var weapon_nodes: Array[Node] = []
 var measured_model_height := 0.0
 var _camera_drag_active := false
 var _player_nameplate: Label3D
+# Retargeted combat tracks are relative to the assassin model root and can be shared
+# safely by replacement heroes using the same rig.
+static var _retargeted_conquer_libraries: Dictionary = {}
 # PHASE4C_DIRECTOR_HAND_POSE: preserve bow's approved 210-degree orientation; palm alignment is derived from finger-root geometry.
 
 func _ready() -> void:
+ var ready_started_ms: int = Time.get_ticks_msec()
  name = "PlayableHero"
  floor_snap_length = 0.35
  _ensure_input_actions()
  print("INPUTMAP_MOVEMENT_ACTIONS_READY: move_forward,move_back,move_left,move_right")
+ var model_started_ms: int = Time.get_ticks_msec()
  await _load_assassin_hero()
+ print("HERO_STAGE_TIMING: stage=load_assassin_hero elapsed_ms=", Time.get_ticks_msec() - model_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ var setup_started_ms: int = Time.get_ticks_msec()
  _restore_saved_world_position()
  _sync_vitals_from_game_state()
  _setup_camera()
@@ -69,7 +76,8 @@ func _ready() -> void:
  set_process_unhandled_input(true)
  _activate_gameplay_camera()
  gameplay_camera_ready.emit(camera)
- print("HERO_CONTROLLER_READY: classes=Archer,Trojan,Warrior,Taoist stamina=100")
+ print("HERO_STAGE_TIMING: stage=post_model_setup elapsed_ms=", Time.get_ticks_msec() - setup_started_ms)
+ print("HERO_CONTROLLER_READY: classes=Archer,Trojan,Warrior,Taoist stamina=100 total_elapsed_ms=", Time.get_ticks_msec() - ready_started_ms)
 
 func _sync_vitals_from_game_state() -> void:
  var state := get_node_or_null("/root/GameState")
@@ -169,8 +177,12 @@ func _load_assassin_hero() -> void:
  if not ResourceLoader.exists(ASSASSIN_HERO):
   push_error("HERO_ASSASSIN_GLB_MISSING: "+ASSASSIN_HERO)
   return
+ var import_started_ms: int = Time.get_ticks_msec()
  var packed := load(ASSASSIN_HERO) as PackedScene
+ print("HERO_STAGE_TIMING: stage=assassin_packed_scene_load elapsed_ms=", Time.get_ticks_msec() - import_started_ms)
+ import_started_ms = Time.get_ticks_msec()
  hero_model = packed.instantiate() as Node3D if packed else null
+ print("HERO_STAGE_TIMING: stage=assassin_model_instantiate elapsed_ms=", Time.get_ticks_msec() - import_started_ms)
  if hero_model == null:
   push_error("HERO_ASSASSIN_INSTANCE_FAILED")
   return
@@ -180,7 +192,9 @@ func _load_assassin_hero() -> void:
  add_child(hero_model)
  await get_tree().process_frame
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ var normalize_started_ms: int = Time.get_ticks_msec()
  await _normalize_hero_scale()
+ print("HERO_STAGE_TIMING: stage=assassin_scale_normalization elapsed_ms=", Time.get_ticks_msec() - normalize_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  if not is_instance_valid(hero_model): return
  var found := hero_model.find_children("*","Skeleton3D",true,false)
@@ -212,7 +226,9 @@ func _load_assassin_hero() -> void:
   push_error("HERO_ASSASSIN_WALK_RUN_CLIPS_MISSING: clips="+str(imported_clips))
   return
  print("HERO_ASSASSIN_RIGGED_GLB_READY: path=",ASSASSIN_HERO," walk=",walk_clip," run=",run_clip," clips=",imported_clips)
+ var retarget_stage_started_ms: int = Time.get_ticks_msec()
  _attach_retargeted_conquer_animations()
+ print("HERO_STAGE_TIMING: stage=attach_retargeted_animations elapsed_ms=", Time.get_ticks_msec() - retarget_stage_started_ms)
  animation_player.play(walk_clip)
  await get_tree().process_frame
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
@@ -267,6 +283,20 @@ func _resolve_assassin_bone(source_name: String) -> String:
 
 func _attach_retargeted_conquer_animations() -> void:
  if not is_instance_valid(hero_model) or not is_instance_valid(skeleton) or not is_instance_valid(animation_player): return
+ var retarget_started_ms: int = Time.get_ticks_msec()
+ var skeleton_path := str(hero_model.get_path_to(skeleton))
+ var skeleton_signature := skeleton_path
+ for bone_index in range(skeleton.get_bone_count()):
+  skeleton_signature += "|" + _normalize_bone_name(skeleton.get_bone_name(bone_index))
+ if _retargeted_conquer_libraries.has(skeleton_signature):
+  var cached_library := _retargeted_conquer_libraries[skeleton_signature] as AnimationLibrary
+  if is_instance_valid(cached_library) and cached_library.has_animation("Attack_Assassin"):
+   var cached_error := animation_player.add_animation_library("conquer", cached_library)
+   if cached_error == OK:
+    print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_HIT: clips=", cached_library.get_animation_list(), " retarget_elapsed_ms=", Time.get_ticks_msec() - retarget_started_ms)
+    return
+   push_error("HERO_ASSASSIN_COMBAT_LIBRARY_CACHE_ATTACH_FAILED: " + str(cached_error))
+   return
  if not ResourceLoader.exists(ANIMS):
   print("HERO_CONQUER_ANIMATION_LIBRARY_FALLBACK: using_retargeted_runtime=true")
   return
@@ -277,7 +307,6 @@ func _attach_retargeted_conquer_animations() -> void:
  var remapped_library := AnimationLibrary.new()
  var mapped_tracks := 0
  var dropped_tracks := 0
- var skeleton_path := str(hero_model.get_path_to(skeleton))
  for clip_name in source_library.get_animation_list():
   var source_animation := source_library.get_animation(clip_name)
   var animation := source_animation.duplicate(true) as Animation
@@ -306,7 +335,9 @@ func _attach_retargeted_conquer_animations() -> void:
  if library_error != OK:
   push_error("HERO_ASSASSIN_COMBAT_LIBRARY_ATTACH_FAILED: "+str(library_error))
   return
- print("HERO_ASSASSIN_COMBAT_ANIMATION_RETARGET_OK: clips=",remapped_library.get_animation_list()," mapped_tracks=",mapped_tracks," dropped_tracks=",dropped_tracks)
+ _retargeted_conquer_libraries[skeleton_signature] = remapped_library
+ print("HERO_ASSASSIN_COMBAT_ANIMATION_RETARGET_OK: clips=",remapped_library.get_animation_list()," mapped_tracks=",mapped_tracks," dropped_tracks=",dropped_tracks," elapsed_ms=",Time.get_ticks_msec() - retarget_started_ms)
+ print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_STORE: key_bones=", skeleton.get_bone_count(), " clips=", remapped_library.get_animation_list())
 
 func _play_hero_animation(token: String) -> bool:
  if animation_player == null:
