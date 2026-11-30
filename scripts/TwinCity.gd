@@ -487,13 +487,21 @@ func _build_plaza_and_palace() -> bool:
     if palace_path.is_empty() or not (ResourceLoader.exists(palace_path) if palace_path.begins_with("res://") else FileAccess.file_exists(palace_path)):
         push_error("CHECKPOINT1_PALACE_SOURCE_FILE_MISSING")
         return false
+    var palace_bytes := 0
+    var palace_header := PackedByteArray()
     var palace_file := FileAccess.open(palace_path, FileAccess.READ)
     if palace_file == null:
-        push_error("CHECKPOINT1_PALACE_SOURCE_UNREADABLE")
-        return false
-    var palace_bytes := palace_file.get_length()
-    var palace_header := palace_file.get_buffer(4)
-    palace_file.close()
+        if not palace_path.begins_with("res://"):
+            push_error("CHECKPOINT1_PALACE_SOURCE_UNREADABLE: " + palace_path)
+            return false
+        var palace_data := FileAccess.get_file_as_bytes(palace_path)
+        palace_bytes = palace_data.size()
+        if palace_bytes >= 4:
+            palace_header = palace_data.slice(0, 4)
+    else:
+        palace_bytes = palace_file.get_length()
+        palace_header = palace_file.get_buffer(4)
+        palace_file.close()
     if palace_bytes < 20 or palace_header != PackedByteArray([103, 108, 84, 70]):
         push_error("CHECKPOINT1_IMPERIAL_PALACE_GLB_INVALID: bytes=" + str(palace_bytes))
         return false
@@ -553,13 +561,21 @@ func _build_landmarks() -> bool:
     if forge_path.is_empty() or not (ResourceLoader.exists(forge_path) if forge_path.begins_with("res://") else FileAccess.file_exists(forge_path)):
         push_error("CHECKPOINT1_BLACKSMITH_SOURCE_FILE_MISSING: " + forge_path)
         return false
+    var forge_bytes := 0
+    var forge_header := PackedByteArray()
     var forge_file := FileAccess.open(forge_path, FileAccess.READ)
     if forge_file == null:
-        push_error("CHECKPOINT1_BLACKSMITH_SOURCE_UNREADABLE")
-        return false
-    var forge_bytes := forge_file.get_length()
-    var forge_header := forge_file.get_buffer(4)
-    forge_file.close()
+        if not forge_path.begins_with("res://"):
+            push_error("CHECKPOINT1_BLACKSMITH_SOURCE_UNREADABLE: " + forge_path)
+            return false
+        var forge_data := FileAccess.get_file_as_bytes(forge_path)
+        forge_bytes = forge_data.size()
+        if forge_bytes >= 4:
+            forge_header = forge_data.slice(0, 4)
+    else:
+        forge_bytes = forge_file.get_length()
+        forge_header = forge_file.get_buffer(4)
+        forge_file.close()
     if forge_bytes < 20 or forge_header != PackedByteArray([103, 108, 84, 70]):
         push_error("CHECKPOINT1_BLACKSMITH_GLB_INVALID: bytes=" + str(forge_bytes))
         return false
@@ -664,34 +680,41 @@ func _build_tea_house_garden() -> void:
         print("CHECKPOINT1_TEA_HOUSE_DECOR_OK: 2 side-offset ornamental maples + 3 perimeter rocks; doorway kept clear")
 func _build_city() -> bool:
     var total_started_ms: int = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_1_CATALOG")
     var catalog := Assets._read_catalog()
     if not catalog.has("grab3d-dirt-road"):
         push_error("CHECKPOINT1_DIRT_ROAD_ASSET_MISSING")
         return false
     var stage_started_ms: int = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_2_DIRT_GROUND")
     if not _build_dirt_ground():
         _log_stage_timing("build_dirt_ground_failed", stage_started_ms)
         return false
     _log_stage_timing("build_dirt_ground", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_3_WALLS_MOAT")
     _build_walls_moat_and_bridges()
     _log_stage_timing("build_walls_moat_bridges", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_4_PLAZA_PALACE")
     if not _build_plaza_and_palace():
         _log_stage_timing("build_plaza_palace_failed", stage_started_ms)
         return false
     _log_stage_timing("build_plaza_palace", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_5_LANDMARKS")
     if not _build_landmarks():
         _log_stage_timing("build_landmarks_failed", stage_started_ms)
         return false
     _log_stage_timing("build_landmarks", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_6_HOUSES")
     if not _build_house_blocks():
         _log_stage_timing("build_house_blocks_failed", stage_started_ms)
         return false
     _log_stage_timing("build_house_blocks", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_3_7_TEA_GARDEN")
     _build_tea_house_garden()
     _log_stage_timing("build_tea_house_garden", stage_started_ms)
     print("CHECKPOINT1_GEOMETRY_BUILD_COMPLETE: complete 320m city, 108 wall pieces, 18m moat, 4 bridges, palace and 4 landmarks")
