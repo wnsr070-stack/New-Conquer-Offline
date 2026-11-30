@@ -85,20 +85,20 @@ jobs:
             test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN secret is required to restore approved Phase 3B hero assets"; exit 1; }
             python3 -m pip install --disable-pip-version-check --no-cache-dir "huggingface_hub>=0.26,<1.0"
             python3 - <<'PY'
-            import pathlib, shutil, os
-            from huggingface_hub import hf_hub_download
-            repo = "ZzwahwahzZ/clash-of-legends-terrain-assets"
-            targets = {
-                "phase3b/characters/archer_male.glb": pathlib.Path("assets/phase3b/characters/Male_Ranger.glb"),
-                "phase3b/weapons/bow_beginner.glb": pathlib.Path("assets/phase3b/weapons/bow_beginner.glb"),
-            }
-            for source, target in targets.items():
-                downloaded = pathlib.Path(hf_hub_download(
-                    repo_id=repo, repo_type="dataset", filename=source,
-                    token=os.environ["HF_TOKEN"]))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(downloaded, target)
-                print("PHASE5A_APPROVED_MODEL_FETCHED:", target, "bytes=", target.stat().st_size)
+          import pathlib, shutil, os
+          from huggingface_hub import hf_hub_download
+          repo = "ZzwahwahzZ/clash-of-legends-terrain-assets"
+          targets = {
+              "phase3b/characters/archer_male.glb": pathlib.Path("assets/phase3b/characters/Male_Ranger.glb"),
+              "phase3b/weapons/bow_beginner.glb": pathlib.Path("assets/phase3b/weapons/bow_beginner.glb"),
+          }
+          for source, target in targets.items():
+              downloaded = pathlib.Path(hf_hub_download(
+                  repo_id=repo, repo_type="dataset", filename=source,
+                  token=os.environ["HF_TOKEN"]))
+              target.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(downloaded, target)
+              print("PHASE5A_APPROVED_MODEL_FETCHED:", target, "bytes=", target.stat().st_size)
           PY
           else
             echo "PHASE5A_APPROVED_RANGER_BOW_CACHE_HIT=true"
