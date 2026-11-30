@@ -99,7 +99,7 @@ jobs:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(downloaded, target)
                 print("PHASE5A_APPROVED_MODEL_FETCHED:", target, "bytes=", target.stat().st_size)
-PY
+          PY
           else
             echo "PHASE5A_APPROVED_RANGER_BOW_CACHE_HIT=true"
           fi
@@ -124,7 +124,7 @@ PY
               print("PHASE5A_APPROVED_REAL_MODEL_VERIFIED:", name,
                     "bytes=", len(data), "meshes=", len(doc["meshes"]),
                     "skins=", len(doc.get("skins", [])))
-PY
+          PY
 
       - name: Restore Godot imported resources
         uses: actions/cache@v4
