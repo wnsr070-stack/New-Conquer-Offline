@@ -925,9 +925,22 @@ jobs:
           fi
           keytool -list -keystore "$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore" \
             -storepass android -alias androiddebugkey
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
           test -f export_presets.cfg
           grep -Fq 'name="Android"' export_presets.cfg
           grep -Fq 'package/unique_name="com.wnsr070.newconqueroffline"' export_presets.cfg
+          grep -Fq 'package/name="New Conquer Offline"' export_presets.cfg
+          grep -Fq 'gradle_build/use_gradle_build=false' export_presets.cfg
           grep -Fq 'architectures/arm64-v8a=true' export_presets.cfg
           grep -Fq 'architectures/armeabi-v7a=true' export_presets.cfg
           echo "ANDROID_EXPORT_PRESET_PREFLIGHT_PASS=true"
@@ -971,7 +984,7 @@ jobs:
           "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://.ci_validate_export_preset.gd 2>&1 | tee artifacts/export_preset_config_validation.log
           rm -f .ci_validate_export_preset.gd
           echo "ANDROID_EXPORT_PRESET_PREFLIGHT_PASS=true"
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" \
+          "$GODOT_BIN" --headless --verbose --path "$GITHUB_WORKSPACE" \
             --export-debug "Android" "$GITHUB_WORKSPACE/artifacts/NewConquerOffline.apk" \
             2>&1 | tee artifacts/android_export.log
           test -s artifacts/NewConquerOffline.apk || { echo "::error::Godot did not produce NewConquerOffline.apk"; exit 1; }
