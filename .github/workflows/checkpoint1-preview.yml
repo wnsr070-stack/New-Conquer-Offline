@@ -168,12 +168,20 @@ jobs:
           set -euo pipefail
           .venv/bin/python ci/fetch_items_consumables.py --download 2>&1 | tee artifacts/items_consumables_assets.log
           grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_LICENSE_SOURCE_OK: licenses/kenney/LICENSE.txt" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_LICENSE_SOURCE_OK: licenses/kaykit-dungeon-remastered/LICENSE.txt" artifacts/items_consumables_assets.log
+          test -s assets/items_and_consumables/licenses/kenney/LICENSE.txt
+          test -s assets/items_and_consumables/licenses/kaykit-dungeon-remastered/LICENSE.txt
       - name: Verify cached HF loot models and icons
         if: steps.assets.outputs.cache-hit == 'true'
         run: |
           set -euo pipefail
           python3 ci/fetch_items_consumables.py --from-cache 2>&1 | tee artifacts/items_consumables_assets.log
           grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_LICENSE_SOURCE_OK: licenses/kenney/LICENSE.txt" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_LICENSE_SOURCE_OK: licenses/kaykit-dungeon-remastered/LICENSE.txt" artifacts/items_consumables_assets.log
+          test -s assets/items_and_consumables/licenses/kenney/LICENSE.txt
+          test -s assets/items_and_consumables/licenses/kaykit-dungeon-remastered/LICENSE.txt
       - name: Prepare Checkpoint 2 terrain assets and upload CC0 textures
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -256,6 +264,10 @@ jobs:
           set -euo pipefail
           python3 ci/fetch_items_consumables.py --from-cache 2>&1 | tee artifacts/items_consumables_assets.log
           grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_LICENSE_SOURCE_OK: licenses/kenney/LICENSE.txt" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_LICENSE_SOURCE_OK: licenses/kaykit-dungeon-remastered/LICENSE.txt" artifacts/items_consumables_assets.log
+          test -s assets/items_and_consumables/licenses/kenney/LICENSE.txt
+          test -s assets/items_and_consumables/licenses/kaykit-dungeon-remastered/LICENSE.txt
       - name: Restore Godot imported resources
         uses: actions/cache@v4
         with:

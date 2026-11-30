@@ -9,6 +9,10 @@ CACHE_ROOT=pathlib.Path(".cache/hf-assets/items_and_consumables")
 SOURCE_MANIFEST=CACHE_ROOT/"source_asset_manifest.json"
 REQUIRED_MODELS={"gold_coin_single.glb","gold_stack.glb","gold_chest.glb","meteor.glb","upgrade_crystal.glb","dragon_gem_crystal.glb","potion_green_bottle.glb","treasure_chest.glb"}
 EXPECTED_ASSET_COUNT,EXPECTED_MODEL_COUNT,EXPECTED_ICON_COUNT=145,12,131
+REQUIRED_LICENSE_ASSETS={
+    "assets/items_and_consumables/licenses/kenney/LICENSE.txt",
+    "assets/items_and_consumables/licenses/kaykit-dungeon-remastered/LICENSE.txt",
+}
 FORBIDDEN_GLTF_EXTENSIONS={"KHR_mesh_quantization","EXT_meshopt_compression","KHR_draco_mesh_compression","EXT_texture_webp"}
 
 def verify_glb(path:pathlib.Path, require_compatible:bool=False)->set[str]:
@@ -40,6 +44,8 @@ def load_source_manifest()->dict:
     if not isinstance(assets,list) or len(assets)!=EXPECTED_ASSET_COUNT: raise RuntimeError("HF manifest asset count mismatch")
     paths={str(item.get("path","")) for item in assets if isinstance(item,dict)}
     if len(paths)!=EXPECTED_ASSET_COUNT: raise RuntimeError("HF manifest contains duplicate or invalid asset paths")
+    missing_licenses=REQUIRED_LICENSE_ASSETS-paths
+    if missing_licenses: raise RuntimeError("HF manifest is missing required source licenses: "+", ".join(sorted(missing_licenses)))
     models={pathlib.PurePosixPath(p).name for p in paths if p.endswith(".glb")}
     icons=[p for p in paths if p.lower().endswith(".png")]
     if len(models)!=EXPECTED_MODEL_COUNT or len(icons)!=EXPECTED_ICON_COUNT: raise RuntimeError(f"HF manifest counts invalid: models={len(models)} icons={len(icons)}")
@@ -72,6 +78,10 @@ def materialize()->None:
         target=RUNTIME_ROOT/suffix
         target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(source_for_copy,target)
+        if str(rel) in REQUIRED_LICENSE_ASSETS:
+            if not target.is_file() or target.stat().st_size==0: raise RuntimeError(f"required source license was not materialized: {target}")
+            verify_asset(target,record)
+            print(f"PHASE4D_LOOT_LICENSE_SOURCE_OK: {suffix} bytes={target.stat().st_size} sha256={hashlib.sha256(target.read_bytes()).hexdigest()}")
     runtime_path=RUNTIME_ROOT/"asset_manifest.json"
     runtime=json.loads(runtime_path.read_text(encoding="utf-8"))
     if runtime.get("schema")!="conquer-offline-loot-v1": raise RuntimeError("runtime loot definitions manifest schema changed")

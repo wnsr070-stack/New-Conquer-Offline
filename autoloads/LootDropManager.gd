@@ -53,6 +53,13 @@ func _load_asset_manifest()->void:
 			continue
 		var relative_path:=String(entry.get("path",""))
 		var asset_path:="res://"+relative_path.trim_prefix("res://")
+		if asset_path.ends_with(".txt"):
+			if not FileAccess.file_exists(asset_path):
+				print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
+				missing+=1
+			else:
+				print("PHASE4D_LOOT_LICENSE_FILE_OK: ", asset_path)
+			continue
 		if relative_path.is_empty() or not ResourceLoader.exists(asset_path):
 			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
 			missing+=1
