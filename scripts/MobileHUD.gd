@@ -2161,37 +2161,19 @@ func _cleanup_character_preview() -> void:
  _character_preview_dragging = false
 
 func _is_valid_png_icon(path: String) -> bool:
- if not FileAccess.file_exists(path):
+ if not ResourceLoader.exists(path):
   return false
- var file := FileAccess.open(path,FileAccess.READ)
- if file == null:
-  return false
- var signature := file.get_buffer(8)
- file.close()
- var expected := PackedByteArray([137,80,78,71,13,10,26,10])
- if signature != expected:
-  return false
- return load(path) is Texture2D
+ return ResourceLoader.load(path) is Texture2D
 
 func _validate_mobile_hud_icons() -> bool:
  if CHARACTER_PREVIEW_CAMERA_POSITION.z < 5.5 or CHARACTER_PREVIEW_CAMERA_FOV < 40.0:
   push_error("PHASE5A_CHARACTER_PREVIEW_CAMERA_FRAMING_INVALID")
   return false
  var categories := ["bow","sword","dagger","armor","helmet","boots","ring","necklace","gem","skill","fan","tower","wing","steed","mount_whip","mount_skin","garment","weapon_accessory"]
- var directory := DirAccess.open("res://assets/icons/rpg")
- if directory == null:
-  push_error("PHASE5A_RPG_ICON_DIRECTORY_MISSING")
-  return false
- var files := directory.get_files()
  for category in categories:
-  var found := false
-  for file_name in files:
-   var normalized_file := file_name.to_lower()
-   if normalized_file.begins_with(category+"__") and normalized_file.ends_with(".png") and _is_valid_png_icon("res://assets/icons/rpg/"+file_name):
-    found = true
-    break
-  if not found:
-   push_error("PHASE5A_RPG_CATEGORY_ICON_MISSING_OR_INVALID: "+category)
+  var icon_path: String = "res://assets/icons/rpg/" + category + "__1.png"
+  if not _is_valid_png_icon(icon_path):
+   push_error("PHASE5A_RPG_CATEGORY_ICON_MISSING_OR_INVALID: " + category + " path=" + icon_path)
    return false
  for filename in SKILL_ICON_FILES.values():
   var skill_path := "res://assets/ui/skills/"+String(filename)

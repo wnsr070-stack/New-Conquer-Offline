@@ -40,18 +40,33 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
  return instance
 
 static func _load_gltf(path: String) -> Node3D:
- if path.is_empty() or not (ResourceLoader.exists(path) if path.begins_with("res://") else FileAccess.file_exists(path)): return null
+ if path.is_empty(): return null
+ var is_resource_path := path.begins_with("res://")
+ if is_resource_path:
+  if not ResourceLoader.exists(path): return null
+  var imported_resource := ResourceLoader.load(path)
+  var imported_scene := imported_resource as PackedScene
+  if imported_scene != null:
+   var imported_node := imported_scene.instantiate()
+   if imported_node is Node3D:
+    var imported_model := imported_node as Node3D
+    _apply_vertex_color_pbr(imported_model)
+    return imported_model
+   if imported_node != null: imported_node.free()
+ elif not FileAccess.file_exists(path):
+  return null
  var doc := GLTFDocument.new()
  var state := GLTFState.new()
- var err: Error = doc.append_from_file(path,state)
- if err != OK and OS.get_name() == "Android":
-  # Some Android APK/PCK paths cannot be consumed by append_from_file().
-  # Retry from the resource bytes while preserving the source directory for external buffers.
+ var err: Error = ERR_CANT_OPEN
+ if OS.get_name() == "Android" or is_resource_path:
   var file_bytes := FileAccess.get_file_as_bytes(path)
-  if not file_bytes.is_empty():
-   state = GLTFState.new()
-   var base_path := path.get_base_dir().trim_suffix("/") + "/"
-   err = doc.append_from_buffer(file_bytes,base_path,state)
+  if file_bytes.is_empty():
+   push_warning("AssetLoader: GLB bytes unavailable for fallback: " + path)
+   return null
+  var base_path := "" if OS.get_name() == "Android" and is_resource_path else path.get_base_dir().trim_suffix("/") + "/"
+  err = doc.append_from_buffer(file_bytes,base_path,state)
+ else:
+  err = doc.append_from_file(path,state)
  if err != OK:
   push_warning("AssetLoader: GLB import failed (%s): %s" % [err,path])
   return null

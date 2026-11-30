@@ -8,7 +8,7 @@ static func tex(key:String)->Texture2D:
     if not FileAccess.file_exists(p): push_error("CITY_TEXTURE_FILE_MISSING: "+p); return null
     var im=Image.load_from_file(p)
     if im==null or im.is_empty(): push_error("CITY_TEXTURE_DECODE_FAILED: "+key); return null
-    if im.get_mipmap_count()==0: im.generate_mipmaps()
+    if not im.is_compressed() and im.get_mipmap_count()==0: im.generate_mipmaps()
     return ImageTexture.create_from_image(im)
 static func mat(prefix:String,tint:Color,scale:float=55.0)->StandardMaterial3D:
     var d=tex(prefix+"_diffuse"); var n=tex(prefix+"_normal"); var r=tex(prefix+"_roughness")

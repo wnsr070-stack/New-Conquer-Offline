@@ -16,7 +16,9 @@ static func _texture(key: String) -> Texture2D:
     if image == null or image.is_empty():
         push_error("CHECKPOINT2_TEXTURE_DECODE_FAILED: " + key)
         return null
-    var mipmap_error := image.generate_mipmaps()
+    var mipmap_error: Error = OK
+    if not image.is_compressed():
+        mipmap_error = image.generate_mipmaps()
     if mipmap_error != OK:
         push_error("CHECKPOINT2_TEXTURE_MIPMAP_GENERATION_FAILED: " + key)
         return null

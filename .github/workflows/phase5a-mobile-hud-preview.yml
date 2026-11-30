@@ -5,6 +5,9 @@ on:
     branches: ['test/phase5-mobile-ui-audio-apk']
     paths:
       - '.github/workflows/phase5a-mobile-hud-preview.yml'
+      - 'scripts/**'
+      - 'autoloads/**'
+      - 'ci/**'
   workflow_dispatch:
 
 permissions:
@@ -75,6 +78,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p assets/ui/borders assets/ui/slots assets/ui/buttons assets/ui/skills assets/ui/menu assets/icons/rpg assets/fonts
+          # Remove stale cache-era filenames so the fixed 19-resource index is deterministic.
+          find assets/icons/rpg -maxdepth 1 -type f -iname '*.png' -delete
           rm -rf /tmp/kenney
           trap 'rm -rf /tmp/kenney' EXIT
           git clone --depth 1 https://github.com/shorepine/kenney.git /tmp/kenney
@@ -207,7 +212,7 @@ jobs:
                   raise SystemExit("Not enough distinct real PNG artworks for category: " + category)
               source = candidates[0][0]
               used_icon_sources.add(str(source))
-              copy_png(source, f"assets/icons/rpg/{category}__1__{source.name}")
+              copy_png(source, f"assets/icons/rpg/{category}__1.png")
               copied += 1
           
           # Required menu artwork: every visible quick action gets a real PNG.

@@ -612,6 +612,11 @@ func _ensure_loot_albedo(model: Node3D, loot_name: String) -> bool:
   return false
  var loot_image := source_colormap.get_image()
  if loot_image == null or loot_image.is_empty(): return false
+ if loot_image.is_compressed():
+  var decompress_error: Error = loot_image.decompress()
+  if decompress_error != OK:
+   push_error("PHASE4D_LOOT_PROOF_IMAGE_DECOMPRESS_FAILED: " + str(decompress_error))
+   return false
  loot_image.convert(Image.FORMAT_RGBA8)
  var white_pixels_removed := 0
  for py in range(loot_image.get_height()):

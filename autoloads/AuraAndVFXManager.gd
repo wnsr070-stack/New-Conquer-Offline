@@ -137,6 +137,11 @@ func _build_frames(effect_type: String, variant: int) -> SpriteFrames:
   if source_texture == null: return null
   var alpha_image := source_texture.get_image()
   if alpha_image == null or alpha_image.is_empty(): return null
+  if alpha_image.is_compressed():
+   var decompress_error: Error = alpha_image.decompress()
+   if decompress_error != OK:
+    push_warning("PHASE4D_VFX_IMAGE_DECOMPRESS_FAILED: " + path + " error=" + str(decompress_error))
+    return null
   alpha_image.convert(Image.FORMAT_RGBA8)
   for py in range(alpha_image.get_height()):
    for px in range(alpha_image.get_width()):
@@ -185,6 +190,11 @@ func load_loot_icon_texture(path: String) -> ImageTexture:
  if source == null: return null
  var image := source.get_image()
  if image == null or image.is_empty(): return null
+ if image.is_compressed():
+  var decompress_error: Error = image.decompress()
+  if decompress_error != OK:
+   push_warning("PHASE4D_LOOT_ICON_IMAGE_DECOMPRESS_FAILED: " + path + " error=" + str(decompress_error))
+   return null
  image.convert(Image.FORMAT_RGBA8)
  for y in range(image.get_height()):
   for x in range(image.get_width()):

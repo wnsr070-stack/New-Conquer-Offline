@@ -34,7 +34,7 @@ func _find_hero()->Node3D:
 
 func _load_asset_manifest()->void:
 	_asset_manifest_valid=false
-	if not FileAccess.file_exists(ASSET_MANIFEST_PATH):
+	if not ResourceLoader.exists(ASSET_MANIFEST_PATH) and not FileAccess.file_exists(ASSET_MANIFEST_PATH):
 		push_warning("PHASE4D_LOOT_ASSET_MANIFEST_MISSING: "+ASSET_MANIFEST_PATH)
 		return
 	var file:=FileAccess.open(ASSET_MANIFEST_PATH,FileAccess.READ)
@@ -52,41 +52,31 @@ func _load_asset_manifest()->void:
 			continue
 		var relative_path:=String(entry.get("path",""))
 		var asset_path:="res://"+relative_path.trim_prefix("res://")
-		if relative_path.is_empty() or not (ResourceLoader.exists(asset_path) or FileAccess.file_exists(asset_path)):
+		if relative_path.is_empty() or not ResourceLoader.exists(asset_path):
 			missing+=1
 			continue
-		var asset_file:=FileAccess.open(asset_path,FileAccess.READ)
-		if asset_file==null:
+		var loaded_asset: Resource = ResourceLoader.load(asset_path)
+		if loaded_asset == null:
 			missing+=1
 			continue
-		var asset_size:=asset_file.get_length()
 		if asset_path.ends_with(".glb"):
 			models+=1
-			if asset_size<=1024 or asset_file.get_buffer(4)!=PackedByteArray([0x67,0x6c,0x54,0x46]): missing+=1
+			if not loaded_asset is PackedScene: missing+=1
 		elif asset_path.ends_with(".png"):
 			icons+=1
-			if asset_size<=100 or asset_file.get_buffer(8)!=PackedByteArray([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]): missing+=1
-		elif asset_size<=0:
-			missing+=1
-		asset_file.close()
+			var icon_texture := loaded_asset as Texture2D
+			if icon_texture == null or icon_texture.get_image() == null: missing+=1
 	var required_model_files:Dictionary={}
 	for model_key in MODEL_BY_TYPE: required_model_files[String(MODEL_BY_TYPE[model_key])]=true
 	var required_models_valid:=true
 	for model_file in required_model_files:
 		var required_path:=MODEL_ROOT+String(model_file)
-		if not (ResourceLoader.exists(required_path) or FileAccess.file_exists(required_path)):
+		if not ResourceLoader.exists(required_path):
 			required_models_valid=false
 			missing+=1
 			continue
-		var required_asset:=FileAccess.open(required_path,FileAccess.READ)
-		if required_asset==null:
-			required_models_valid=false
-			missing+=1
-			continue
-		var required_size:=required_asset.get_length()
-		var required_magic:=required_asset.get_buffer(4)
-		required_asset.close()
-		if required_size<=1024 or required_magic!=PackedByteArray([0x67,0x6c,0x54,0x46]):
+		var required_scene := ResourceLoader.load(required_path) as PackedScene
+		if required_scene == null:
 			required_models_valid=false
 			missing+=1
 	var items:Dictionary=parsed.get("items",{})
@@ -172,7 +162,7 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	var model_key:=_model_key(item_id,item_type,amount)
 	var model_path:=MODEL_ROOT+String(MODEL_BY_TYPE.get(model_key,"treasure_chest.glb"))
 	if not ResourceLoader.exists(model_path): push_warning("PHASE4D_LOOT_MODEL_MISSING: "+model_path); return null
-	var packed:=load(model_path) as PackedScene
+	var packed:=ResourceLoader.load(model_path) as PackedScene
 	if packed==null: push_warning("PHASE4D_LOOT_MODEL_INVALID: "+model_path); return null
 	var model:=packed.instantiate() as Node3D
 	if model==null: return null

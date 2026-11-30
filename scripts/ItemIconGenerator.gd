@@ -22,22 +22,18 @@ func _refresh_aura() -> void:
   _aura_intensity = float(presentation.get("intensity",0.0))
 
 func _find_rpg_texture(kind: String) -> Texture2D:
- var directory: DirAccess = DirAccess.open("res://assets/icons/rpg")
- if directory == null: return null
- var files: PackedStringArray = directory.get_files()
- files.sort()
- var prefixes: Array[String] = []
+ var candidates: Array[String] = []
  match kind:
-  "blade": prefixes = ["dagger__","sword__"]
-  "armor": prefixes = ["armor__"]
-  "orb", "gem": prefixes = ["gem__"]
-  "scroll": prefixes = ["skill__","potion__"]
-  _: prefixes = [kind+"__"]
- for prefix in prefixes:
-  for file_name in files:
-   if file_name.to_lower().begins_with(prefix) and file_name.to_lower().ends_with(".png"):
-    var texture := load("res://assets/icons/rpg/"+file_name) as Texture2D
-    if texture != null: return texture
+  "blade": candidates = ["dagger__1.png","sword__1.png"]
+  "armor": candidates = ["armor__1.png"]
+  "orb", "gem": candidates = ["gem__1.png"]
+  "scroll": candidates = ["skill__1.png","potion__1.png"]
+  _: candidates = [kind+"__1.png"]
+ for file_name in candidates:
+  var path := "res://assets/icons/rpg/" + file_name
+  if not ResourceLoader.exists(path): continue
+  var texture := ResourceLoader.load(path) as Texture2D
+  if texture != null: return texture
  return null
 
 func configure(data: Dictionary,plus_level: int = -1) -> void:

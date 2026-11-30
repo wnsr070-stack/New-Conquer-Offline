@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Materialize pinned loot assets from the approved Hugging Face dataset."""
 from __future__ import annotations
-import argparse, hashlib, json, os, pathlib, shutil, struct
+import argparse, hashlib, json, os, pathlib, shutil, struct, subprocess
 REPO_ID="ZzwahwahzZ/clash-of-legends-terrain-assets"
 SOURCE_ROOT="project-assets/items_and_resources"
 RUNTIME_ROOT=pathlib.Path("assets/items_and_consumables")
@@ -9,8 +9,9 @@ CACHE_ROOT=pathlib.Path(".cache/hf-assets/items_and_consumables")
 SOURCE_MANIFEST=CACHE_ROOT/"source_asset_manifest.json"
 REQUIRED_MODELS={"gold_coin_single.glb","gold_stack.glb","gold_chest.glb","meteor.glb","upgrade_crystal.glb","dragon_gem_crystal.glb","potion_green_bottle.glb","treasure_chest.glb"}
 EXPECTED_ASSET_COUNT,EXPECTED_MODEL_COUNT,EXPECTED_ICON_COUNT=145,12,131
+FORBIDDEN_GLTF_EXTENSIONS={"KHR_mesh_quantization","EXT_meshopt_compression","KHR_draco_mesh_compression","EXT_texture_webp"}
 
-def verify_glb(path:pathlib.Path)->None:
+def verify_glb(path:pathlib.Path, require_compatible:bool=False)->set[str]:
     data=path.read_bytes()
     if len(data)<=1024 or data[:4]!=b"glTF": raise RuntimeError(f"invalid or undersized GLB: {path}")
     magic,version,total=struct.unpack_from("<4sII",data,0)
@@ -19,6 +20,11 @@ def verify_glb(path:pathlib.Path)->None:
     if chunk_type!=0x4E4F534A or chunk_len<2 or 20+chunk_len>len(data): raise RuntimeError(f"invalid GLB JSON chunk: {path}")
     doc=json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \0"))
     if doc.get("asset",{}).get("version")!="2.0" or not doc.get("meshes"): raise RuntimeError(f"GLB has no glTF 2.0 mesh payload: {path}")
+    extensions=sorted(set(doc.get("extensionsUsed",[]))|set(doc.get("extensionsRequired",[])))
+    print(f"LOOT_GLB_EXTENSIONS_AUDITED: {path.name} extensions={extensions}")
+    forbidden=set(extensions)&FORBIDDEN_GLTF_EXTENSIONS
+    if require_compatible and forbidden: raise RuntimeError(f"unsupported GLB extensions remain after gltfpack -noq: {path}: {sorted(forbidden)}")
+    return set(extensions)
 
 def verify_asset(path:pathlib.Path,record:dict)->None:
     data=path.read_bytes()
@@ -52,9 +58,20 @@ def materialize()->None:
         cached=CACHE_ROOT/suffix
         if not cached.is_file(): raise RuntimeError(f"cached loot asset missing: {cached}")
         verify_asset(cached,record)
+        source_for_copy=cached
+        if cached.suffix.lower()==".glb":
+            source_extensions=verify_glb(cached)
+            if source_extensions & FORBIDDEN_GLTF_EXTENSIONS:
+                normalized=CACHE_ROOT/"godot43"/suffix
+                normalized.parent.mkdir(parents=True,exist_ok=True)
+                subprocess.run(["gltfpack","-i",str(cached),"-o",str(normalized),"-noq"],check=True,timeout=180)
+                verify_glb(normalized,require_compatible=True)
+                source_for_copy=normalized
+            else:
+                verify_glb(cached,require_compatible=True)
         target=RUNTIME_ROOT/suffix
         target.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(cached,target)
+        shutil.copy2(source_for_copy,target)
     runtime_path=RUNTIME_ROOT/"asset_manifest.json"
     runtime=json.loads(runtime_path.read_text(encoding="utf-8"))
     if runtime.get("schema")!="conquer-offline-loot-v1": raise RuntimeError("runtime loot definitions manifest schema changed")

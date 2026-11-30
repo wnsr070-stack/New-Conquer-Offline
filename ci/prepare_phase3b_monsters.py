@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 from pathlib import Path
 
 REPO_ID = "ZzwahwahzZ/clash-of-legends-terrain-assets"
@@ -30,6 +31,7 @@ NORMAL_FILES = (
     "pigeon.glb",
     "yeti.glb",
 )
+FORBIDDEN_GLTF_EXTENSIONS = {"KHR_mesh_quantization", "EXT_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp"}
 BOSS_FILES = (
     "alpaking_evolved.glb",
     "blue_demon.glb",
@@ -39,7 +41,7 @@ BOSS_FILES = (
 )
 
 
-def validate_glb(path: Path) -> int:
+def validate_glb(path: Path, require_compatible: bool = False) -> int:
     data = path.read_bytes()
     if len(data) <= 1024:
         raise RuntimeError(f"GLB is empty or implausibly small: {path} ({len(data)} bytes)")
@@ -59,6 +61,11 @@ def validate_glb(path: Path) -> int:
         raise RuntimeError(f"glTF document has no scene/nodes: {path}")
     if not document.get("meshes"):
         raise RuntimeError(f"glTF document has no meshes: {path}")
+    extensions = sorted(set(document.get("extensionsUsed", [])) | set(document.get("extensionsRequired", [])))
+    print(f"PHASE3B_MONSTER_GLB_EXTENSIONS_AUDITED: {path.name} extensions={extensions}")
+    forbidden = set(extensions) & FORBIDDEN_GLTF_EXTENSIONS
+    if require_compatible and forbidden:
+        raise RuntimeError(f"unsupported extensions remain after gltfpack -noq: {path}: {sorted(forbidden)}")
     return len(data)
 
 
@@ -96,10 +103,9 @@ def main() -> None:
         target = ASSET_ROOT / relative
         if args.from_cache:
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(cached, target)
-            target_size = validate_glb(target)
-            if target_size != size:
-                raise RuntimeError(f"Copied GLB size mismatch: {target}")
+            subprocess.run(["gltfpack", "-i", str(cached), "-o", str(target), "-noq"], check=True, timeout=180)
+            target_size = validate_glb(target, require_compatible=True)
+            print(f"PHASE3B_MONSTER_GLB_NORMALIZED: {relative.as_posix()} source_bytes={size} output_bytes={target_size}")
         validated += 1
         print(f"PHASE3B_MONSTER_GLB_OK: {relative.as_posix()} bytes={size}")
 

@@ -520,28 +520,19 @@ func _build_plaza_and_palace() -> bool:
         push_error("CHECKPOINT1_PALACE_SOURCE_MISSING: " + PALACE_ID)
         return false
     var palace_path := String(catalog[PALACE_ID].get("path", ""))
-    if palace_path.is_empty() or not (ResourceLoader.exists(palace_path) if palace_path.begins_with("res://") else FileAccess.file_exists(palace_path)):
+    if palace_path.is_empty() or (palace_path.begins_with("res://") and not ResourceLoader.exists(palace_path)) or (not palace_path.begins_with("res://") and not FileAccess.file_exists(palace_path)):
         push_error("CHECKPOINT1_PALACE_SOURCE_FILE_MISSING")
         return false
-    var palace_bytes := 0
-    var palace_header := PackedByteArray()
-    var palace_file := FileAccess.open(palace_path, FileAccess.READ)
-    if palace_file == null:
-        if not palace_path.begins_with("res://"):
-            push_error("CHECKPOINT1_PALACE_SOURCE_UNREADABLE: " + palace_path)
-            return false
-        var palace_data := FileAccess.get_file_as_bytes(palace_path)
-        palace_bytes = palace_data.size()
-        if palace_bytes >= 4:
-            palace_header = palace_data.slice(0, 4)
-    else:
-        palace_bytes = palace_file.get_length()
-        palace_header = palace_file.get_buffer(4)
-        palace_file.close()
-    if palace_bytes < 20 or palace_header != PackedByteArray([103, 108, 84, 70]):
-        push_error("CHECKPOINT1_IMPERIAL_PALACE_GLB_INVALID: bytes=" + str(palace_bytes))
+    var palace_probe := Assets.load_model(PALACE_ID, "")
+    if palace_probe == null:
+        push_error("CHECKPOINT1_IMPERIAL_PALACE_IMPORTED_SCENE_INVALID: " + palace_path)
         return false
-    print("CHECKPOINT1_IMPERIAL_PALACE_SOURCE_OK: valid GLB bytes=", palace_bytes, " (gltfpack-normalized size accepted)")
+    var palace_probe_bounds := Assets._measure_bounds(palace_probe, Transform3D.IDENTITY)
+    palace_probe.free()
+    if palace_probe_bounds.size.x < 10.0 or palace_probe_bounds.size.y < 4.0 or palace_probe_bounds.size.z < 10.0:
+        push_error("CHECKPOINT1_IMPERIAL_PALACE_IMPORTED_SCENE_BOUNDS_INVALID: " + str(palace_probe_bounds))
+        return false
+    print("CHECKPOINT1_IMPERIAL_PALACE_RESOURCE_OK: imported PackedScene; bounds=", palace_probe_bounds)
     var palace := _place_width(PALACE_ID, Vector3(0, 3.5, -75), 28.0, PI)
     if palace == null:
         return false
@@ -594,28 +585,19 @@ func _build_landmarks() -> bool:
         push_error("CHECKPOINT1_BLACKSMITH_SOURCE_MISSING: blacksmith_forge")
         return false
     var forge_path := String(forge_catalog["blacksmith_forge"].get("path", ""))
-    if forge_path.is_empty() or not (ResourceLoader.exists(forge_path) if forge_path.begins_with("res://") else FileAccess.file_exists(forge_path)):
+    if forge_path.is_empty() or (forge_path.begins_with("res://") and not ResourceLoader.exists(forge_path)) or (not forge_path.begins_with("res://") and not FileAccess.file_exists(forge_path)):
         push_error("CHECKPOINT1_BLACKSMITH_SOURCE_FILE_MISSING: " + forge_path)
         return false
-    var forge_bytes := 0
-    var forge_header := PackedByteArray()
-    var forge_file := FileAccess.open(forge_path, FileAccess.READ)
-    if forge_file == null:
-        if not forge_path.begins_with("res://"):
-            push_error("CHECKPOINT1_BLACKSMITH_SOURCE_UNREADABLE: " + forge_path)
-            return false
-        var forge_data := FileAccess.get_file_as_bytes(forge_path)
-        forge_bytes = forge_data.size()
-        if forge_bytes >= 4:
-            forge_header = forge_data.slice(0, 4)
-    else:
-        forge_bytes = forge_file.get_length()
-        forge_header = forge_file.get_buffer(4)
-        forge_file.close()
-    if forge_bytes < 20 or forge_header != PackedByteArray([103, 108, 84, 70]):
-        push_error("CHECKPOINT1_BLACKSMITH_GLB_INVALID: bytes=" + str(forge_bytes))
+    var forge_probe := Assets.load_model("blacksmith_forge", "")
+    if forge_probe == null:
+        push_error("CHECKPOINT1_BLACKSMITH_IMPORTED_SCENE_INVALID: " + forge_path)
         return false
-    print("CHECKPOINT1_BLACKSMITH_SOURCE_OK: valid local GLB bytes=", forge_bytes)
+    var forge_probe_bounds := Assets._measure_bounds(forge_probe, Transform3D.IDENTITY)
+    forge_probe.free()
+    if forge_probe_bounds.size.x <= 0.001 or forge_probe_bounds.size.y <= 0.001 or forge_probe_bounds.size.z <= 0.001:
+        push_error("CHECKPOINT1_BLACKSMITH_IMPORTED_SCENE_BOUNDS_INVALID: " + str(forge_probe_bounds))
+        return false
+    print("CHECKPOINT1_BLACKSMITH_RESOURCE_OK: imported PackedScene; bounds=", forge_probe_bounds)
     if _place_width("blacksmith_forge", Vector3(-92, 0, 92), 14.0, 0.0) == null:
         push_error("CHECKPOINT1_BLACKSMITH_GODOT_IMPORT_FAILED")
         return false
@@ -1091,6 +1073,12 @@ func _capture_phase4a_proofs() -> void:
         if class_image == null:
             await _shutdown(1)
             return
+        if class_image.is_compressed():
+            var decompress_error: Error = class_image.decompress()
+            if decompress_error != OK:
+                push_error("PHASE4A_CLASS_PROOF_IMAGE_DECOMPRESS_FAILED: " + str(decompress_error))
+                await _shutdown(1)
+                return
         class_image.convert(Image.FORMAT_RGBA8)
         class_images.append(class_image)
         print("PHASE4A_CLASS_PROOF_OK: ", class_ids[index], " weapons=", expected_sockets[index])

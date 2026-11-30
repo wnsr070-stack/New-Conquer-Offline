@@ -147,9 +147,10 @@ def normalize_runtime_glbs(catalog):
    raise RuntimeError(f"gltfpack output has invalid GLB JSON chunk: {asset_id}")
   gltf = json.loads(data[20:20 + json_length].decode("utf-8").rstrip("\\x00 "))
   extensions = set(gltf.get("extensionsUsed", [])) | set(gltf.get("extensionsRequired", []))
-  forbidden = extensions.intersection({"KHR_mesh_quantization", "EXT_meshopt_compression"})
+  forbidden = extensions.intersection({"KHR_mesh_quantization", "EXT_meshopt_compression", "KHR_draco_mesh_compression", "EXT_texture_webp"})
   if forbidden:
-   raise RuntimeError(f"Unsupported compression extensions remain in {asset_id}: {sorted(forbidden)}")
+   raise RuntimeError(f"Unsupported glTF extensions remain after gltfpack -noq in {asset_id}: {sorted(forbidden)}")
+  print("GLTF_OUTPUT_EXTENSIONS_COMPATIBLE:", asset_id, sorted(extensions))
   item["path"] = str(output)
   converted_by_source[source_key] = str(output)
   print("GODOT43_GLTF_COMPAT_OK:", asset_id,
