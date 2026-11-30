@@ -168,7 +168,7 @@ func _run_functional_tests() -> void:
     _check(absf(float(reloaded.get_setting("camera_sensitivity")) - 1.7) < 0.001 and absf(float(reloaded.get_setting("music_volume")) - 42.0) < 0.001, "settings config reload preserves values")
     var reloaded_object: Object = reloaded
     if is_instance_valid(reloaded_object) and reloaded_object is Object and not (reloaded_object is RefCounted):
-        reloaded_object.free()
+        (reloaded_object as Node).queue_free()
 
     # Restore the user's save/settings and clean up temporary test nodes before the scene reload.
     state.player_data = original_player_data
@@ -182,14 +182,18 @@ func _run_functional_tests() -> void:
     settings.apply_world_settings()
     loot._drops.erase("settings_functional_probe")
     await process_frame
-    if is_instance_valid(test_root):
-        if is_instance_valid(drop_node) and drop_node.get_parent() == test_root and not drop_node.is_queued_for_deletion():
-            test_root.remove_child(drop_node)
-            drop_node.free()
-        for node in [world_environment, light, name_label, damage_label, hp_bar, simulated]:
-            if is_instance_valid(node):
-                test_root.remove_child(node)
-                node.free()
+    for node in [drop_node, world_environment, light, name_label, damage_label, hp_bar, simulated]:
+        if is_instance_valid(node) and not node.is_queued_for_deletion():
+            node.queue_free()
+    await process_frame
+    drop_node = null
+    world_environment = null
+    light = null
+    name_label = null
+    damage_label = null
+    hp_bar = null
+    simulated = null
+    test_root = null
 
     # Validate the fully initialized camera on the already-loaded Twin City hero BEFORE scene transition.
     # This avoids waiting for the assassin model and animation import a second time after unstuck.
@@ -287,6 +291,23 @@ func _run_functional_tests() -> void:
         " new_instance=", is_instance_valid(replacement_hero) and replacement_hero.get_instance_id() != original_hero_id,
         " success=", replacement_ready)
     settings.set_setting("camera_sensitivity", float(original_settings.get("camera_sensitivity", 1.0)))
+    camera_hero = null
+    camera_pivot = null
+    hero_camera = null
+    active_camera = null
+    replacement_hero = null
+    gameplay_hero = null
+    final_scene = null
+    player_group.clear()
+    settings = null
+    state = null
+    world_map = null
+    loot = null
+    reloaded = null
+    reloaded_object = null
+    original_player_data = {}
+    original_inventory_slots = []
+    original_inventory = {}
 
     if failures.is_empty():
         print("SETTINGS_FUNCTIONAL_TEST_PASS=true")
@@ -296,8 +317,11 @@ func _run_functional_tests() -> void:
         _finish_with_cleanup(1)
 
 func _finish_with_cleanup(exit_code: int) -> void:
-    AssetLoader.clear_cached_prototypes()
     await _free_root_children()
+    AssetLoader.clear_cached_prototypes()
+    for frame in range(2):
+        await process_frame
+    print("PHASE5A_SETTINGS_TEST_RESOURCE_RELEASE_SETTLED: cached_prototypes=cleared post_scene_frames=2")
     failures.clear()
     quit(exit_code)
 
@@ -306,16 +330,17 @@ func _free_root_children() -> void:
     _clear_autoload_runtime_references()
     _stop_all_root_processing()
     var root_node := root
+    var queued_scene_roots := 0
     for i in range(root_node.get_child_count() - 1, -1, -1):
         var child := root_node.get_child(i)
         if ProjectSettings.has_setting("autoload/" + child.name):
             continue
-        child.queue_free()
-    await process_frame
-    await process_frame
-    await process_frame
-    await process_frame
-    print("PHASE5A_SETTINGS_TEST_ROOT_CLEANUP_OK: scene_and_autoloads_freed=true process_frames=4")
+        if not child.is_queued_for_deletion():
+            child.queue_free()
+            queued_scene_roots += 1
+    for frame in range(6):
+        await process_frame
+    print("PHASE5A_SETTINGS_TEST_ROOT_CLEANUP_OK: queued_scene_roots=", queued_scene_roots, " autoloads_preserved=true process_frames=6")
 
 func _clear_autoload_runtime_references() -> void:
     for hero in root.find_children("*", "Node", true, false):

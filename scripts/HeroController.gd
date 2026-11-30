@@ -1,6 +1,8 @@
 extends CharacterBody3D
 class_name HeroController
 
+signal gameplay_camera_ready(camera: Camera3D)
+
 const ASSASSIN_HERO := "res://assets/mounts/hero_assassin.glb"
 const ANIMS := "res://assets/phase4/animations/conquer_hero_anims.res"
 const WEAPON_ROOT := "res://assets/phase3b/weapons/"
@@ -60,6 +62,8 @@ func _ready() -> void:
  var mount_system := get_node_or_null("/root/MountSystem")
  if mount_system != null: mount_system.bind_hero(self)
  set_process_unhandled_input(true)
+ _activate_gameplay_camera()
+ gameplay_camera_ready.emit(camera)
  print("HERO_CONTROLLER_READY: classes=Archer,Trojan,Warrior,Taoist stamina=100")
 
 func _measure_hero_local_aabb() -> AABB:
@@ -309,9 +313,25 @@ func _setup_camera() -> void:
  camera.position = Vector3(0,0,14.0)
  camera.fov = 42.0
  print("HERO_CAMERA_CONFIG: distance=14m height≈10m pitch=-45 yaw=45")
- camera.current = true
  camera_pivot.add_child(camera)
  camera_pivot.position = Vector3.ZERO
+ _activate_gameplay_camera()
+
+func _activate_gameplay_camera() -> void:
+ if not is_inside_tree() or not is_instance_valid(camera) or not camera.is_inside_tree():
+  return
+ var viewport := get_viewport()
+ if viewport == null:
+  return
+ for other_node in viewport.find_children("*", "Camera3D", true, false):
+  var other_camera := other_node as Camera3D
+  if is_instance_valid(other_camera) and other_camera != camera and other_camera.current:
+   other_camera.current = false
+ camera.make_current()
+ if viewport.get_camera_3d() != camera:
+  push_error("HERO_GAMEPLAY_CAMERA_ACTIVATION_FAILED: viewport camera does not belong to HeroController")
+ else:
+  print("HERO_GAMEPLAY_CAMERA_ACTIVE: path=", camera.get_path(), " competing_cameras_disabled=true")
 
 func _restore_saved_world_position() -> void:
  var state := get_node_or_null("/root/GameState")

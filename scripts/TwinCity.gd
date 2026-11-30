@@ -103,7 +103,7 @@ func _remove_stray_origin_giant_visuals() -> int:
         if origin_sky_giant:
             print("TWIN_CITY_STRAY_ORIGIN_GIANT_REMOVED: node=", child.name, " bounds=", bounds)
             remove_child(child)
-            child.free()
+            child.queue_free()
             removed += 1
     return removed
 
@@ -116,7 +116,7 @@ func _remove_named_apron_meshes(node: Node, removed: Array[int]) -> void:
         )
         if is_apron:
             node.remove_child(child)
-            child.free()
+            child.queue_free()
             removed[0] += 1
         else:
             _remove_named_apron_meshes(child, removed)
@@ -234,7 +234,7 @@ func _build_dirt_ground() -> bool:
     # Preserve the original green Ground underlay; only the imported road meshes get cobblestone.
     var grass_diffuse := _texture("leafy_grass_diffuse")
     if grass_diffuse == null:
-        source.free()
+        source.queue_free()
         push_error("CHECKPOINT1_GROUND_GREEN_TEXTURE_MISSING: leafy_grass_diffuse")
         return false
     var ground_material := _mat(Color(0.62, 0.78, 0.45))
@@ -248,7 +248,7 @@ func _build_dirt_ground() -> bool:
     _collect_meshes(source, Transform3D.IDENTITY, meshes)
     if meshes.is_empty():
         push_error("CHECKPOINT1_DIRT_ROAD_HAS_NO_MESHES")
-        source.free()
+        source.queue_free()
         return false
     var tile_span := CITY_SIZE / float(DIRT_TILES_PER_SIDE)
     var tile_scale := (tile_span / DIRT_TILE_SOURCE_SIZE) * 1.002
@@ -265,7 +265,7 @@ func _build_dirt_ground() -> bool:
         if dirt_material == null:
             instance_node.queue_free()
             push_error("CHECKPOINT1_DIRT_ROAD_COBBLESTONE_TEXTURE_MISSING")
-            source.free()
+            source.queue_free()
             return false
         dirt_material.roughness = 0.92
         dirt_material.uv1_scale = Vector3(20.0, 20.0, 1.0)
@@ -279,7 +279,7 @@ func _build_dirt_ground() -> bool:
                 var tile_transform := Transform3D(Basis.from_scale(Vector3(tile_scale, 1.0, tile_scale)), Vector3(x, -0.22, z))
                 multimesh.set_instance_transform(index, tile_transform * mesh_data["transform"])
                 index += 1
-    source.free()
+    source.queue_free()
     print("CHECKPOINT1_UNIFIED_DIRT_GROUND_OK: grab3d-dirt-road tiled ", DIRT_TILES_PER_SIDE, "x", DIRT_TILES_PER_SIDE, " covers 320x320m")
     print("CHECKPOINT1_FULL_GROUND_NO_GREEN_GAPS_OK: 320x320m")
     var road_layers := find_children("Grab3DDirtRoad_TiledSurface", "MultiMeshInstance3D", true, false)
@@ -353,7 +353,7 @@ func _place_width(asset_id: String, position: Vector3, target_width: float, rota
     var source_width := maxf(bounds.size.x, bounds.size.z)
     if source_width <= 0.001:
         push_error("CHECKPOINT1_MODEL_WIDTH_INVALID: " + asset_id)
-        node.free()
+        node.queue_free()
         return null
     var factor := target_width / source_width
     node.scale *= Vector3.ONE * factor
@@ -441,7 +441,7 @@ func _build_plaza_and_palace() -> bool:
     var stair_bounds := Assets._measure_bounds(stairs, Transform3D.IDENTITY)
     if stair_bounds.size.x <= 0.001 or stair_bounds.size.y <= 0.001 or stair_bounds.size.z <= 0.001:
         push_error("CHECKPOINT1_ENTRANCE_STAIRS_BOUNDS_INVALID")
-        stairs.free()
+        stairs.queue_free()
         return false
     stairs.scale *= Vector3(8.0 / stair_bounds.size.x, 3.5 / stair_bounds.size.y, 8.0 / stair_bounds.size.z)
     stairs.position = Vector3(0, 0, -59.5)
@@ -505,7 +505,7 @@ func _remove_house_bases(node: Node, removed: Array[int]) -> void:
         )
         if is_base_mesh:
             node.remove_child(child)
-            child.free()
+            child.queue_free()
             removed[0] += 1
         else:
             _remove_house_bases(child, removed)
@@ -552,7 +552,7 @@ func _build_house_blocks() -> bool:
                     total_houses += 1
             quadrant_counts.append(count)
     for prototype in prototypes:
-        prototype.free()
+        prototype.queue_free()
     if quadrant_counts.size() != 4 or quadrant_counts.min() < 8:
         push_error("CHECKPOINT1_QUADRANT_DENSITY_FAILED: " + str(quadrant_counts))
         return false
@@ -615,14 +615,18 @@ func _shutdown(exit_code: int) -> void:
         if manager != null:
             manager.set_process(false)
             manager.set_physics_process(false)
+    var queued_scene_nodes := 0
     for child in get_children():
-        remove_child(child)
-        child.free()
+        if is_instance_valid(child) and not child.is_queued_for_deletion():
+            child.queue_free()
+            queued_scene_nodes += 1
+    for frame in range(4):
+        await get_tree().process_frame
     Assets.clear_cached_prototypes()
-    for frame in range(3):
+    for frame in range(2):
         await get_tree().process_frame
     RenderingServer.force_sync()
-    print("GODOT_RESOURCE_CLEANUP_COMPLETE: scene nodes and cached GLTF prototypes released audio_shutdown=true process_frames=3")
+    print("GODOT_RESOURCE_CLEANUP_COMPLETE: queued_scene_nodes=", queued_scene_nodes, " cached_gltf_prototypes_released=true audio_shutdown=true process_frames=6")
     get_tree().quit(exit_code)
 
 func _wait_owned_timer(duration: float) -> void:
@@ -636,10 +640,7 @@ func _wait_owned_timer(duration: float) -> void:
     await timer.timeout
     if _is_shutting_down:
         return
-    if is_instance_valid(timer):
-        var parent := timer.get_parent()
-        if parent != null:
-            parent.remove_child(timer)
+    if is_instance_valid(timer) and not timer.is_queued_for_deletion():
         timer.queue_free()
 
 func _release_owned_timers() -> void:
@@ -648,8 +649,7 @@ func _release_owned_timers() -> void:
             var timer := child as Timer
             timer.timeout.emit()
             timer.stop()
-            remove_child(timer)
-            timer.free()
+            timer.queue_free()
 
 func _exit_tree() -> void:
     _is_shutting_down = true
@@ -677,7 +677,7 @@ func _capture() -> void:
         camera.global_position = Vector3(specification.pos.x, maxf(specification.pos.y, 4.0), specification.pos.z)
         camera.fov = specification.fov
         camera.look_at(specification.target, Vector3.UP)
-        await RenderingServer.frame_post_draw
+        await _wait_owned_timer(0.05)
         var image := get_viewport().get_texture().get_image()
         var path := directory.path_join(specification.file)
         if image == null or image.is_empty():
@@ -717,10 +717,24 @@ func _spawn_playable_hero() -> void:
     var spawn_position := HERO_PLAZA_SPAWN
     hero.position = spawn_position
     hero.add_to_group("player")
+    hero.connect("gameplay_camera_ready", _on_playable_hero_camera_ready.bind(hero), CONNECT_ONE_SHOT)
     add_child(hero)
     print("TWIN_CITY_PLAYABLE_HERO_SPAWNED: position=", spawn_position, " camera=Conquer45Iso")
 
+func _on_playable_hero_camera_ready(_camera: Camera3D, hero: Node) -> void:
+    if not is_instance_valid(hero) or not hero.is_inside_tree() or not hero.has_method("_activate_gameplay_camera"):
+        return
+    hero.call("_activate_gameplay_camera")
+    var hero_camera := hero.get("camera") as Camera3D
+    var active_camera := get_viewport().get_camera_3d()
+    if is_instance_valid(hero_camera) and active_camera == hero_camera and hero_camera.current:
+        print("TWIN_CITY_GAMEPLAY_CAMERA_CONFIRMED: hero=PlayableHero viewport_camera=hero_camera")
+    else:
+        push_error("TWIN_CITY_GAMEPLAY_CAMERA_CONFIRMATION_FAILED: hero camera is not active")
+
 func _phase4a_capture_image(camera: Camera3D, hero: CharacterBody3D) -> Image:
+    var original_camera_transform := camera.transform
+    var original_camera_fov := camera.fov
     var camera_offset := Vector3(12.0, 16.97, 12.0)
     camera.global_position = hero.global_position + camera_offset
     camera.fov = 48.0
@@ -732,8 +746,12 @@ func _phase4a_capture_image(camera: Camera3D, hero: CharacterBody3D) -> Image:
     print("PHASE4A_CAMERA_HEIGHT_OK: y=", camera.global_position.y, " target=", hero.global_position + Vector3(0, 1.0, 0))
     print("PHASE4A_CAMERA_COMPOSITION_OK: distance=", camera_distance, " target_range=24m pitch=45 yaw=45 fov=48 framing=full_imperial_palace_facade_and_surrounding_houses hero_position=", hero.global_position)
     await get_tree().process_frame
-    await RenderingServer.frame_post_draw
+    await _wait_owned_timer(0.05)
     var image := get_viewport().get_texture().get_image()
+    camera.transform = original_camera_transform
+    camera.fov = original_camera_fov
+    if is_instance_valid(camera) and camera.is_inside_tree():
+        camera.make_current()
     if image == null or image.is_empty():
         push_error("PHASE4A_CAPTURE_EMPTY_FRAMEBUFFER")
         return null
@@ -787,17 +805,34 @@ func _capture_phase4a_proofs() -> void:
     if _is_shutting_down or not is_inside_tree():
         return
     var hero := get_node_or_null("PlayableHero") as CharacterBody3D
-    var runtime_camera := get_viewport().get_camera_3d()
-    if hero == null or runtime_camera == null:
+    var camera: Camera3D = null
+    var camera_wait_timer := Timer.new()
+    camera_wait_timer.one_shot = false
+    camera_wait_timer.wait_time = 0.1
+    add_child(camera_wait_timer)
+    camera_wait_timer.start()
+    var camera_wait_started_ms := Time.get_ticks_msec()
+    while not _is_shutting_down and is_inside_tree() and Time.get_ticks_msec() - camera_wait_started_ms < 540000:
+        camera = hero.get("camera") as Camera3D if is_instance_valid(hero) else null
+        if is_instance_valid(camera) and camera.is_inside_tree():
+            break
+        await camera_wait_timer.timeout
+    camera_wait_timer.stop()
+    if not camera_wait_timer.is_queued_for_deletion():
+        camera_wait_timer.queue_free()
+    print("PHASE4A_HERO_CAMERA_READY_WAIT: elapsed_ms=", Time.get_ticks_msec() - camera_wait_started_ms,
+        " camera_ready=", is_instance_valid(camera) and camera.is_inside_tree(),
+        " shutdown=", _is_shutting_down)
+    if not is_instance_valid(hero) or not is_instance_valid(camera) or not camera.is_inside_tree():
         push_error("PHASE4A_HERO_OR_CAMERA_MISSING")
         await _shutdown(1)
         return
-    var camera := Camera3D.new()
-    camera.name = "Phase4A_ProofCamera"
-    camera.fov = 35.0
-    add_child(camera)
-    camera.current = true
-    print("PHASE4A_DEDICATED_PROOF_CAMERA_READY: runtime_camera_kept_separate=true plaza_spawn=", HERO_PLAZA_SPAWN, " landmark=imperial_palace_entrance_stairs_z_minus_59_5 framing=central_main_street_and_palace_door")
+    hero.call("_activate_gameplay_camera")
+    if get_viewport().get_camera_3d() != camera:
+        push_error("PHASE4A_HERO_GAMEPLAY_CAMERA_NOT_ACTIVE")
+        await _shutdown(1)
+        return
+    print("PHASE4A_DEDICATED_PROOF_CAMERA_READY: proof_uses_hero_camera=true separate_camera_created=false plaza_spawn=", HERO_PLAZA_SPAWN, " landmark=imperial_palace_entrance_stairs_z_minus_59_5 framing=central_main_street_and_palace_door")
 
     var start_position := hero.global_position
     hero.set("move_target", start_position + Vector3(2.0, 0.0, 0.0))
@@ -1041,7 +1076,7 @@ func _capture_mount_showcase() -> void:
         camera.look_at(hero.global_position + Vector3(0, 3.0, 0), Vector3.UP)
         await get_tree().process_frame
         await get_tree().process_frame
-        await RenderingServer.frame_post_draw
+        await _wait_owned_timer(0.05)
         var image := get_viewport().get_texture().get_image()
         var image_path := directory.path_join(String(entry.file))
         if image == null or image.is_empty() or image.save_png(image_path) != OK:
