@@ -25,15 +25,31 @@ const MOBILE_HUD_SCENE := preload("res://scenes/MobileHUD.tscn")
 var _is_shutting_down := false
 var phase5d_keep_alive := false
 
+func _write_boot_trace(step: String) -> void:
+    var trace_path := "user://last_boot_trace.txt"
+    var mode := FileAccess.READ_WRITE if FileAccess.file_exists(trace_path) else FileAccess.WRITE
+    var file := FileAccess.open(trace_path, mode)
+    if file == null:
+        push_error("TWIN_CITY_BOOT_TRACE_OPEN_FAILED: " + trace_path)
+        return
+    if mode == FileAccess.READ_WRITE:
+        file.seek_end()
+    file.store_line(step)
+    file.flush()
+    file.close()
+
 func _ready() -> void:
     var ready_started_ms: int = Time.get_ticks_msec()
     var stage_started_ms: int = Time.get_ticks_msec()
+    _write_boot_trace("TC_STEP_1_PROFILE")
     _apply_mobile_performance_profile()
     _log_stage_timing("mobile_performance_profile", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_STEP_2_LIGHTING")
     _lighting()
     _log_stage_timing("lighting", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
+    _write_boot_trace("TC_STEP_3_BUILD_CITY")
     if not _build_city():
         _log_stage_timing("city_build_failed", stage_started_ms)
         await _shutdown(1)
@@ -58,44 +74,57 @@ func _ready() -> void:
             simulated_players.set_physics_process(false)
             print("TWIN_CITY_SETTINGS_TEST_SIMULATION_PAUSED: roster_preserved=true active_actors=0")
         stage_started_ms = Time.get_ticks_msec()
+        _write_boot_trace("TC_STEP_7_CAMERA_HERO")
         _camera()
         _log_stage_timing("settings_test_camera", stage_started_ms)
         stage_started_ms = Time.get_ticks_msec()
         _spawn_playable_hero()
         _log_stage_timing("settings_test_hero_node_spawn", stage_started_ms)
+        _write_boot_trace("TC_STEP_8_HUD")
         _install_mobile_hud.call_deferred()
         print("TWIN_CITY_SETTINGS_TEST_FAST_PATH: city=true wilderness=false rivers=false flora=false npcs=false hero=true hud=true")
+        _write_boot_trace("TWIN_CITY_READY")
         _log_stage_timing("settings_test_ready_total", ready_started_ms)
         return
     # Let the newly-created plaza collider enter the physics space before NPC raycasts.
     await get_tree().physics_frame
     var npc_system := get_node_or_null("/root/NPCMerchantSystem")
     if npc_system != null:
+        _write_boot_trace("TC_STEP_4_NPCS")
         npc_system.spawn_city_npcs(self)
     var removed_aprons: Array[int] = [0]
     _remove_named_apron_meshes(self, removed_aprons)
     print("CHECKPOINT2_APRON_SURFACE_AUDIT_OK: removed_named_surfaces=", removed_aprons[0], "; city moat, bridges and dirt floor preserved")
     if OS.get_environment("PHASE4A_CAPTURE") == "1" and not phase5d_keep_alive:
+        _write_boot_trace("TC_STEP_7_CAMERA_HERO")
         _camera()
         _spawn_playable_hero()
         _capture_phase4a_proofs.call_deferred()
+        _write_boot_trace("TWIN_CITY_READY")
         return
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
+        _write_boot_trace("TC_STEP_7_CAMERA_HERO")
         _camera()
         _spawn_playable_hero()
+        _write_boot_trace("TC_STEP_8_HUD")
         _install_mobile_hud.call_deferred()
         print("PHASE5A_MOBILE_HUD_PREVIEW_SCENE_READY: TwinCity_only=true wilderness_skipped=true")
+        _write_boot_trace("TWIN_CITY_READY")
         return
     if OS.get_environment("MOUNT_SHOWCASE") == "1" and not phase5d_keep_alive:
+        _write_boot_trace("TC_STEP_7_CAMERA_HERO")
         _camera()
         _spawn_playable_hero()
         _capture_mount_showcase.call_deferred()
         print("MOUNT_SHOWCASE_SCENE_READY: TwinCity_only=true wilderness_skipped=true hero_spawned=true")
+        _write_boot_trace("TWIN_CITY_READY")
         return
+    _write_boot_trace("TC_STEP_5_WILDERNESS")
     if not Wilderness.build(self):
         await _shutdown(1)
         return
     captures.append_array(Wilderness.captures())
+    _write_boot_trace("TC_STEP_6_RIVERS_VEG")
     if not RiverBuilder.build(self):
         await _shutdown(1)
         return
@@ -104,12 +133,15 @@ func _ready() -> void:
         await _shutdown(1)
         return
     captures.append_array(Flora.captures())
+    _write_boot_trace("TC_STEP_7_CAMERA_HERO")
     _camera()
     _spawn_playable_hero()
+    _write_boot_trace("TC_STEP_8_HUD")
     if OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _install_mobile_hud.call_deferred()
     if OS.get_environment("CI_CAPTURE") == "1" and not phase5d_keep_alive and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
+    _write_boot_trace("TWIN_CITY_READY")
 
 func _log_stage_timing(stage: String, started_ms: int) -> void:
     print("TWIN_CITY_STAGE_TIMING: stage=", stage, " elapsed_ms=", Time.get_ticks_msec() - started_ms)
