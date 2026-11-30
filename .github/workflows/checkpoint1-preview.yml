@@ -700,8 +700,89 @@ jobs:
           )
           PY
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          catalog_path = Path("assets/runtime_hf_cache/twin_city_runtime_assets.json")
+          catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+          required_prefix = "res://assets/runtime_hf_cache/"
+          resolved_paths = []
+
+          def validate_paths(value):
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key == "path":
+                          if not isinstance(item, str) or not item.startswith(required_prefix):
+                              raise SystemExit("Runtime catalog path is not rooted at " + required_prefix + ": " + repr(item))
+                          disk_path = Path(item[len("res://"):])
+                          if not disk_path.is_file():
+                              raise SystemExit("Runtime catalog asset file is missing: " + item)
+                          resolved_paths.append(item)
+                      else:
+                          validate_paths(item)
+              elif isinstance(value, list):
+                  for item in value:
+                      validate_paths(item)
+
+          validate_paths(catalog)
+          if not resolved_paths:
+              raise SystemExit("Runtime asset catalog contains no validated asset paths")
+          print("ANDROID_RUNTIME_CATALOG_PATHS_VALID=true")
+          print("ANDROID_RUNTIME_CATALOG_PATH_COUNT=" + str(len(resolved_paths)))
+          print("ANDROID_RUNTIME_CATALOG_ALL_PATHS_RES_ROOTED=true")
+          PY
+          gdignore_files="$(find assets -type f -name .gdignore -print)"
+          if [ -n "$gdignore_files" ]; then
+            echo "::error::Godot .gdignore found under assets; runtime assets may be excluded:"
+            printf '%s\n' "$gdignore_files"
+            exit 1
+          fi
+          echo "ANDROID_RUNTIME_ASSETS_GDIGNORE_SCAN_PASS=true"
           echo "ANDROID_RUNTIME_ASSET_BUNDLE_READY=true"
           echo "ANDROID_RUNTIME_ASSET_FILE_COUNT=$(find assets/runtime_hf_cache -type f | wc -l)"
+      - name: Normalize palace and blacksmith GLBs for Godot 4.3
+        run: |
+          set -euo pipefail
+          gltfpack_bin="$GITHUB_WORKSPACE/.cache/tools/bin/gltfpack"
+          test -x "$gltfpack_bin" || { echo "::error::Cached gltfpack executable is missing"; exit 1; }
+          normalized_count=0
+          for root in .cache/hf-assets assets; do
+            [ -d "$root" ] || continue
+            while IFS= read -r source; do
+              [ -n "$source" ] || continue
+              temp_output="${source%.glb}.gltfpack-normalized.tmp.glb"
+              rm -f "$temp_output"
+              "$gltfpack_bin" -i "$source" -o "$temp_output" -noq
+              test -s "$temp_output" || { echo "::error::gltfpack output missing: $temp_output"; exit 1; }
+              python3 - "$temp_output" <<'PY'
+          import json
+          import struct
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          data = path.read_bytes()
+          if len(data) < 20 or data[:4] != b"glTF":
+              raise SystemExit("Invalid normalized GLB header: " + str(path))
+          magic, version, total = struct.unpack_from("<4sII", data, 0)
+          chunk_length, chunk_type = struct.unpack_from("<II", data, 12)
+          if version != 2 or total != len(data) or chunk_type != 0x4E4F534A:
+              raise SystemExit("Invalid normalized GLB structure: " + str(path))
+          gltf = json.loads(data[20:20 + chunk_length].decode("utf-8").rstrip(" \0"))
+          extensions = set(gltf.get("extensionsUsed", [])) | set(gltf.get("extensionsRequired", []))
+          unsupported = extensions.intersection({"KHR_mesh_quantization", "EXT_meshopt_compression"})
+          if unsupported:
+              raise SystemExit("Unsupported GLB extensions remain after gltfpack: " + repr(sorted(unsupported)))
+          print("GODOT43_GLTF_NORMALIZED_OK:", path, "bytes=", len(data))
+          PY
+              mv "$temp_output" "$source"
+              normalized_count=$((normalized_count + 1))
+            done < <(find "$root" -type f \( -name 'imperial_china_palace_and_garden.glb' -o -name 'blacksmith_forge.glb' \) -print)
+          done
+          echo "GODOT43_SPECIAL_GLBS_NORMALIZED_COUNT=$normalized_count"
+          echo "GODOT43_SPECIAL_GLBS_NORMALIZATION_PASS=true"
+
       - name: Import Godot project
         run: |
           set -euo pipefail
@@ -984,6 +1065,36 @@ jobs:
           grep -Fq 'gradle_build/use_gradle_build=false' export_presets.cfg
           grep -Fq 'architectures/arm64-v8a=true' export_presets.cfg
           grep -Fq 'architectures/armeabi-v7a=true' export_presets.cfg
+          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json || { echo "::error::Runtime HF asset catalog missing immediately before Android export"; exit 1; }
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          catalog = json.loads(Path("assets/runtime_hf_cache/twin_city_runtime_assets.json").read_text(encoding="utf-8"))
+          prefix = "res://assets/runtime_hf_cache/"
+          paths = []
+
+          def check(value):
+              if isinstance(value, dict):
+                  for key, item in value.items():
+                      if key == "path":
+                          if not isinstance(item, str) or not item.startswith(prefix):
+                              raise SystemExit("Invalid pre-export runtime path: " + repr(item))
+                          if not Path(item[len("res://"):]).is_file():
+                              raise SystemExit("Pre-export runtime asset is missing: " + item)
+                          paths.append(item)
+                      else:
+                          check(item)
+              elif isinstance(value, list):
+                  for item in value:
+                      check(item)
+
+          check(catalog)
+          if not paths:
+              raise SystemExit("Pre-export runtime catalog has no asset paths")
+          print("ANDROID_RUNTIME_CATALOG_PRESENT_BEFORE_EXPORT=true")
+          print("ANDROID_RUNTIME_CATALOG_VERIFIED_PATHS=" + str(len(paths)))
+          PY
           echo "ANDROID_EXPORT_PRESET_PREFLIGHT_PASS=true"
           sed -i "s|^keystore/debug=.*$|keystore/debug=\"$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore\"|" export_presets.cfg
           grep -Fq "keystore/debug=\"$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore\"" export_presets.cfg
@@ -1043,25 +1154,28 @@ jobs:
           if grep -Fxq "$catalog_path" artifacts/apk_contents.txt; then
             catalog_location="$catalog_path"
             echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_APK_ENTRY=$catalog_location"
-          else
-            pack_dir="$(mktemp -d)"
-            trap 'rm -rf "$pack_dir"' EXIT
-            while IFS= read -r pack_path; do
-              case "$pack_path" in
-                assets/*.pack|assets/*.pck)
-                  pack_file="$pack_dir/$(basename "$pack_path")"
-                  unzip -p artifacts/NewConquerOffline.apk "$pack_path" > "$pack_file"
-                  if grep -aFq "$catalog_path" "$pack_file"; then
-                    catalog_location="$pack_path (embedded path: $catalog_path)"
-                    echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_GODOT_PACK=$catalog_location"
-                    break
-                  fi
-                  ;;
-              esac
-            done < artifacts/apk_contents.txt
-            rm -rf "$pack_dir"
-            trap - EXIT
           fi
+          pack_dir="$(mktemp -d)"
+          trap 'rm -rf "$pack_dir"' EXIT
+          while IFS= read -r pack_path; do
+            case "$pack_path" in
+              assets/*.pack|assets/*.pck)
+                pack_file="$pack_dir/$(basename "$pack_path")"
+                unzip -p artifacts/NewConquerOffline.apk "$pack_path" > "$pack_file"
+                strings_file="$pack_file.strings"
+                strings -a "$pack_file" > "$strings_file"
+                echo "ANDROID_GODOT_PACK_PATHS_BEGIN=$pack_path"
+                grep -Eo '(res://)?assets/[A-Za-z0-9_./-]+' "$strings_file" | sort -u | sed -n '1,30p' | sed 's/^/ANDROID_GODOT_PACK_PATH=/' || true
+                echo "ANDROID_GODOT_PACK_PATHS_END=$pack_path"
+                if [ -z "$catalog_location" ] && { grep -Fq "$catalog_path" "$strings_file" || grep -Fq "res://$catalog_path" "$strings_file"; }; then
+                  catalog_location="$pack_path (embedded path: $catalog_path; res:// accepted)"
+                  echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_GODOT_PACK=$catalog_location"
+                fi
+                ;;
+            esac
+          done < artifacts/apk_contents.txt
+          rm -rf "$pack_dir"
+          trap - EXIT
           if [ -z "$catalog_location" ]; then
             echo "::error::Runtime HF asset catalog missing from APK entry list and all embedded Godot .pack/.pck files"
             exit 1
