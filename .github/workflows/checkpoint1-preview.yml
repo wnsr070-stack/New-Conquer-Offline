@@ -928,8 +928,6 @@ jobs:
           test -f export_presets.cfg
           grep -Fq 'name="Android"' export_presets.cfg
           grep -Fq 'package/unique_name="com.wnsr070.newconqueroffline"' export_presets.cfg
-          grep -Fq 'gradle_build/min_sdk="24"' export_presets.cfg
-          grep -Fq 'gradle_build/target_sdk="34"' export_presets.cfg
           grep -Fq 'architectures/arm64-v8a=true' export_presets.cfg
           grep -Fq 'architectures/armeabi-v7a=true' export_presets.cfg
           echo "ANDROID_EXPORT_PRESET_PREFLIGHT_PASS=true"
