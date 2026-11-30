@@ -255,26 +255,44 @@ func _texture(key: String) -> Texture2D:
     if not catalog.has(key):
         push_error("CHECKPOINT1_TEXTURE_CATALOG_MISSING: " + key)
         return null
-    var path := String(catalog[key].get("path", ""))
+    var entry: Variant = catalog.get(key)
+    if not entry is Dictionary:
+        push_error("CHECKPOINT1_TEXTURE_CATALOG_ENTRY_INVALID: " + key)
+        return null
+    var path := String(entry.get("path", ""))
     if path.is_empty() or not (ResourceLoader.exists(path) if path.begins_with("res://") else FileAccess.file_exists(path)):
         push_error("CHECKPOINT1_TEXTURE_FILE_MISSING: " + key + " " + path)
         return null
     if path.begins_with("res://"):
         var loaded_resource := ResourceLoader.load(path)
         if loaded_resource is Texture2D:
+            print("TC_TEXTURE_RESOURCE_READY: key=", key, " type=", loaded_resource.get_class())
             return loaded_resource as Texture2D
         push_error("CHECKPOINT1_TEXTURE_RESOURCE_LOAD_FAILED: " + key + " " + path)
         return null
     var image := Image.load_from_file(path)
     if image == null or image.is_empty():
-        push_error("CHECKPOINT1_TEXTURE_IMAGE_DECODE_FAILED: " + key)
+        push_error("CHECKPOINT1_TEXTURE_IMAGE_DECODE_FAILED: " + key + " path=" + path)
         return null
-    if image.get_mipmap_count() == 0:
-        var mipmap_error := image.generate_mipmaps()
-        if mipmap_error != OK:
-            push_error("CHECKPOINT1_TEXTURE_MIPMAP_GENERATION_FAILED: " + key + " error=" + str(mipmap_error))
-            return null
-    return ImageTexture.create_from_image(image)
+    # ETC2/ASTC images are already GPU-compressed. Never ask Image to generate
+    # mipmaps for compressed payloads; preserve them and use non-mipmap filtering.
+    var mipmap_count := -1
+    if image.is_compressed():
+        print("TC_TEXTURE_COMPRESSED_IMAGE_PRESERVED: key=", key, " format=", image.get_format())
+    else:
+        mipmap_count = image.get_mipmap_count()
+        if mipmap_count == 0:
+            var mipmap_error := image.generate_mipmaps()
+            if mipmap_error != OK:
+                push_error("CHECKPOINT1_TEXTURE_MIPMAP_GENERATION_FAILED: " + key + " error=" + str(mipmap_error))
+                return null
+            mipmap_count = image.get_mipmap_count()
+    var texture := ImageTexture.create_from_image(image)
+    if texture == null:
+        push_error("CHECKPOINT1_TEXTURE_IMAGE_TEXTURE_CREATE_FAILED: " + key + " path=" + path)
+        return null
+    print("TC_TEXTURE_IMAGE_READY: key=", key, " compressed=", image.is_compressed(), " mipmaps=", mipmap_count)
+    return texture
 func _cobble() -> StandardMaterial3D:
     var material := _mat(Color.WHITE)
     var diffuse := _texture("cobblestone_diffuse")
@@ -287,7 +305,7 @@ func _cobble() -> StandardMaterial3D:
     material.normal_enabled = true
     material.normal_texture = normal
     material.roughness_texture = roughness
-    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+    material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
     material.uv1_scale = Vector3(20.0, 20.0, 1.0)
     print("CHECKPOINT1_COBBLE_RUNTIME_IMAGE_TEXTURES_OK: diffuse=true normal=true roughness=true")
     return material
@@ -302,29 +320,46 @@ func _collect_meshes(node: Node, parent_transform: Transform3D, output: Array[Di
     for child in node.get_children():
         _collect_meshes(child, transform, output)
 func _build_dirt_ground() -> bool:
+    _write_boot_trace("TC_3_2A_DIRT_GLB_LOAD")
+    print("TC_3_2A_BEGIN: loading grab3d-dirt-road GLB")
     var source: Node3D = Assets.load_model("grab3d-dirt-road", "")
     if source == null:
         push_error("CHECKPOINT1_DIRT_ROAD_IMPORT_FAILED")
         return false
+    print("TC_3_2A_PASS: dirt GLB loaded; node_type=", source.get_class(), " children=", source.get_child_count())
+    _write_boot_trace("TC_3_2B_GRASS_TEXTURE")
     # Preserve the original green Ground underlay; only the imported road meshes get cobblestone.
     var grass_diffuse := _texture("leafy_grass_diffuse")
     if grass_diffuse == null:
         source.queue_free()
         push_error("CHECKPOINT1_GROUND_GREEN_TEXTURE_MISSING: leafy_grass_diffuse")
         return false
+    print("TC_3_2B_PASS: leafy grass texture resolved; class=", grass_diffuse.get_class())
+    _write_boot_trace("TC_3_2C_GROUND_MATERIAL")
     var ground_material := _mat(Color(0.62, 0.78, 0.45))
+    if ground_material == null:
+        source.queue_free()
+        push_error("CHECKPOINT1_GROUND_MATERIAL_CREATE_FAILED")
+        return false
     ground_material.albedo_texture = grass_diffuse
-    ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+    ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
     ground_material.uv1_scale = Vector3(65.0, 65.0, 1.0)
     var ground := _plane("Ground", Vector2(CITY_SIZE, CITY_SIZE), Vector3(0, -0.27, 0), ground_material)
-    assert(ground.name == "Ground" and ground.material_override == ground_material and ground_material.albedo_texture != null)
+    if ground == null or ground.material_override != ground_material or ground_material.albedo_texture == null:
+        source.queue_free()
+        push_error("CHECKPOINT1_GROUND_NODE_OR_MATERIAL_INVALID")
+        return false
     print("CHECKPOINT1_GROUND_GREEN_MATERIAL_OVERRIDE_OK: Ground=leafy_grass_diffuse uv1_scale=65; preserved beneath road layers")
+    _write_boot_trace("TC_3_2D_COLLECT_GLB_MESHES")
     var meshes: Array[Dictionary] = []
     _collect_meshes(source, Transform3D.IDENTITY, meshes)
     if meshes.is_empty():
         push_error("CHECKPOINT1_DIRT_ROAD_HAS_NO_MESHES")
         source.queue_free()
         return false
+    print("TC_3_2D_PASS: collected imported mesh surfaces=", meshes.size())
+    _write_boot_trace("TC_3_2E_BUILD_MULTIMESH_AND_COBBLE")
+    print("TC_3_2E_BEGIN: creating tiled road instances and cobblestone material")
     var tile_span := CITY_SIZE / float(DIRT_TILES_PER_SIDE)
     var tile_scale := (tile_span / DIRT_TILE_SOURCE_SIZE) * 1.002
     var instances_per_mesh := DIRT_TILES_PER_SIDE * DIRT_TILES_PER_SIDE
@@ -355,6 +390,7 @@ func _build_dirt_ground() -> bool:
                 multimesh.set_instance_transform(index, tile_transform * mesh_data["transform"])
                 index += 1
     source.queue_free()
+    print("TC_3_2E_PASS: tiled road instances completed; mesh_count=", meshes.size())
     print("CHECKPOINT1_UNIFIED_DIRT_GROUND_OK: grab3d-dirt-road tiled ", DIRT_TILES_PER_SIDE, "x", DIRT_TILES_PER_SIDE, " covers 320x320m")
     print("CHECKPOINT1_FULL_GROUND_NO_GREEN_GAPS_OK: 320x320m")
     var road_layers := find_children("Grab3DDirtRoad_TiledSurface", "MultiMeshInstance3D", true, false)
