@@ -1038,26 +1038,36 @@ jobs:
           unzip -Z1 artifacts/NewConquerOffline.apk > artifacts/apk_contents.txt
           grep -Fxq "AndroidManifest.xml" artifacts/apk_contents.txt
           grep -Eq "^assets/" artifacts/apk_contents.txt
-          pack_dir="$(mktemp -d)"
-          catalog_found=0
-          while IFS= read -r pack_path; do
-            case "$pack_path" in
-              assets/*.pack|assets/*.pck)
-                pack_file="$pack_dir/$(basename "$pack_path")"
-                unzip -p artifacts/NewConquerOffline.apk "$pack_path" > "$pack_file"
-                if grep -aFq "assets/runtime_hf_cache/twin_city_runtime_assets.json" "$pack_file"; then
-                  catalog_found=1
-                  break
-                fi
-                ;;
-            esac
-          done < artifacts/apk_contents.txt
-          rm -rf "$pack_dir"
-          if [ "$catalog_found" -ne 1 ]; then
-            echo "::error::Runtime HF asset catalog missing from Godot .pack/.pck inside Android APK"
+          catalog_path="assets/runtime_hf_cache/twin_city_runtime_assets.json"
+          catalog_location=""
+          if grep -Fxq "$catalog_path" artifacts/apk_contents.txt; then
+            catalog_location="$catalog_path"
+            echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_APK_ENTRY=$catalog_location"
+          else
+            pack_dir="$(mktemp -d)"
+            trap 'rm -rf "$pack_dir"' EXIT
+            while IFS= read -r pack_path; do
+              case "$pack_path" in
+                assets/*.pack|assets/*.pck)
+                  pack_file="$pack_dir/$(basename "$pack_path")"
+                  unzip -p artifacts/NewConquerOffline.apk "$pack_path" > "$pack_file"
+                  if grep -aFq "$catalog_path" "$pack_file"; then
+                    catalog_location="$pack_path (embedded path: $catalog_path)"
+                    echo "ANDROID_RUNTIME_ASSET_CATALOG_FOUND_IN_GODOT_PACK=$catalog_location"
+                    break
+                  fi
+                  ;;
+              esac
+            done < artifacts/apk_contents.txt
+            rm -rf "$pack_dir"
+            trap - EXIT
+          fi
+          if [ -z "$catalog_location" ]; then
+            echo "::error::Runtime HF asset catalog missing from APK entry list and all embedded Godot .pack/.pck files"
             exit 1
           fi
           echo "ANDROID_RUNTIME_ASSET_CATALOG_IN_APK=true"
+          echo "ANDROID_RUNTIME_ASSET_CATALOG_PATH=$catalog_location"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs artifacts/NewConquerOffline.apk
           echo "APK_EXPORT_VALIDATION_PASS=true"
           echo "APK_SIGNING=DEBUG_KEYSTORE_VERIFIED"
