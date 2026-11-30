@@ -34,6 +34,13 @@ func _ready() -> void:
     var removed_origin_giants := _remove_stray_origin_giant_visuals()
     print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
     if OS.get_environment("SETTINGS_FUNCTIONAL_TEST") == "1":
+        # SimulatedPlayersSystem normally activates up to 30 full 3D actors near the hero.
+        # Keep that independent gameplay subsystem out of this focused settings integration test.
+        var simulated_players := get_node_or_null("/root/SimulatedPlayersSystem")
+        if simulated_players != null:
+            simulated_players.set_process(false)
+            simulated_players.set_physics_process(false)
+            print("TWIN_CITY_SETTINGS_TEST_SIMULATION_PAUSED: roster_preserved=true active_actors=0")
         _camera()
         _spawn_playable_hero()
         _install_mobile_hud.call_deferred()

@@ -1,11 +1,11 @@
 extends SceneTree
 
-const MOBILE_HUD_SCRIPT = preload("res://scripts/MobileHUD.gd")
-const GAME_SETTINGS_SCRIPT = preload("res://scripts/GameSettings.gd")
-const HERO_CONTROLLER_SCRIPT = preload("res://scripts/HeroController.gd")
-const MONSTER_ACTOR_SCRIPT = preload("res://scripts/MonsterActor.gd")
-const COMBAT_SYSTEM_SCRIPT = preload("res://scripts/CombatSystem.gd")
-const LOOT_DROP_MANAGER_SCRIPT = preload("res://autoloads/LootDropManager.gd")
+var MOBILE_HUD_SCRIPT: Script
+var GAME_SETTINGS_SCRIPT: Script
+var HERO_CONTROLLER_SCRIPT: Script
+var MONSTER_ACTOR_SCRIPT: Script
+var COMBAT_SYSTEM_SCRIPT: Script
+var LOOT_DROP_MANAGER_SCRIPT: Script
 
 var failures: Array[String] = []
 
@@ -19,9 +19,35 @@ func _check(condition: bool, label: String) -> void:
         failures.append(label)
         push_error("SETTINGS_TEST_FAILED: " + label)
 
+func _timed_load_script(path: String, label: String) -> Script:
+    var started_ms: int = Time.get_ticks_msec()
+    print("SETTINGS_TIMED_LOAD_BEGIN: ", label, " path=", path, " ticks_ms=", started_ms)
+    var loaded := load(path) as Script
+    print("SETTINGS_TIMED_LOAD_END: ", label, " elapsed_ms=", Time.get_ticks_msec() - started_ms, " success=", loaded != null)
+    return loaded
+
+func _await_process_frame(label: String) -> void:
+    var started_ms: int = Time.get_ticks_msec()
+    print("SETTINGS_AWAIT_BEGIN: ", label, " signal=process_frame ticks_ms=", started_ms)
+    await process_frame
+    print("SETTINGS_AWAIT_END: ", label, " elapsed_ms=", Time.get_ticks_msec() - started_ms)
+
+func _await_physics_frame(label: String) -> void:
+    var started_ms: int = Time.get_ticks_msec()
+    print("SETTINGS_AWAIT_BEGIN: ", label, " signal=physics_frame ticks_ms=", started_ms)
+    await physics_frame
+    print("SETTINGS_AWAIT_END: ", label, " elapsed_ms=", Time.get_ticks_msec() - started_ms)
+
 func _run_functional_tests() -> void:
     var functional_test_started_ms: int = Time.get_ticks_msec()
-    const FUNCTIONAL_TEST_BUDGET_MS: int = 600000
+    const FUNCTIONAL_TEST_BUDGET_MS: int = 90000
+    MOBILE_HUD_SCRIPT = _timed_load_script("res://scripts/MobileHUD.gd", "MobileHUD")
+    GAME_SETTINGS_SCRIPT = _timed_load_script("res://scripts/GameSettings.gd", "GameSettings")
+    HERO_CONTROLLER_SCRIPT = _timed_load_script("res://scripts/HeroController.gd", "HeroController")
+    MONSTER_ACTOR_SCRIPT = _timed_load_script("res://scripts/MonsterActor.gd", "MonsterActor")
+    COMBAT_SYSTEM_SCRIPT = _timed_load_script("res://scripts/CombatSystem.gd", "CombatSystem")
+    LOOT_DROP_MANAGER_SCRIPT = _timed_load_script("res://autoloads/LootDropManager.gd", "LootDropManager")
+    print("SETTINGS_FUNCTIONAL_TEST_STARTED: budget_ms=", FUNCTIONAL_TEST_BUDGET_MS, " ticks_ms=", functional_test_started_ms)
     var scripts := [MOBILE_HUD_SCRIPT, GAME_SETTINGS_SCRIPT, HERO_CONTROLLER_SCRIPT, MONSTER_ACTOR_SCRIPT, COMBAT_SYSTEM_SCRIPT, LOOT_DROP_MANAGER_SCRIPT]
     for script in scripts:
         _check(script != null, "required script preload")
@@ -30,10 +56,13 @@ func _run_functional_tests() -> void:
         return
     print("PHASE5A_MOBILE_HUD_PARSE_OK")
 
+    var scene_load_started_ms: int = Time.get_ticks_msec()
+    print("SETTINGS_SCENE_LOAD_BEGIN: res://scenes/TwinCity.tscn ticks_ms=", scene_load_started_ms)
     var scene_error := change_scene_to_file("res://scenes/TwinCity.tscn")
+    print("SETTINGS_SCENE_LOAD_END: elapsed_ms=", Time.get_ticks_msec() - scene_load_started_ms, " error=", scene_error)
     _check(scene_error == OK, "load TwinCity test scene")
     for frame in range(4):
-        await process_frame
+        await _await_process_frame("initial_scene_settle_frame_" + str(frame + 1))
 
     var settings = root.get_node_or_null("GameSettings")
     var state = root.get_node_or_null("GameState")
@@ -54,7 +83,7 @@ func _run_functional_tests() -> void:
             gameplay_hero = candidate as Node3D
             if gameplay_hero.get("camera_pivot") is Node3D:
                 break
-        await process_frame
+        await _await_process_frame("process_frame_2")
     _check(gameplay_hero != null and gameplay_hero.get("camera_pivot") is Node3D, "live TwinCity HeroController initialized")
     if gameplay_hero == null:
         _finish_with_cleanup(1)
@@ -66,12 +95,12 @@ func _run_functional_tests() -> void:
         mobile_hud = current_scene.find_child("MobileHUD", true, false) if current_scene != null else null
         if mobile_hud != null:
             break
-        await process_frame
+        await _await_process_frame("process_frame_3")
     _check(mobile_hud != null, "live TwinCity MobileHUD initialized for System window test")
     if mobile_hud != null:
         mobile_hud.call("_open_window", "System")
-        await process_frame
-        await process_frame
+        await _await_process_frame("process_frame_4")
+        await _await_process_frame("process_frame_5")
         var window_layer := mobile_hud.get("_window_layer") as Control
         var settings_window_open: bool = String(mobile_hud.get("_active_window")) == "System" and window_layer != null
         var checkboxes: Array[Node] = window_layer.find_children("*", "CheckBox", true, false) if window_layer != null else []
@@ -167,7 +196,7 @@ func _run_functional_tests() -> void:
     _check(int(state.get_item_count("HPPotion")) == before_probe and loot._drops.has("settings_functional_probe"), "auto-loot disabled prevents pickup")
     settings.set_setting("auto_loot", true)
     for frame in range(8):
-        await physics_frame
+        await _await_physics_frame("physics_frame_2")
     # Run the same manager process path once after the physics-frame settling window.
     loot._process(0.01)
     var probe_collected: bool = bool(int(state.get_item_count("HPPotion")) == before_probe + 1 and not loot._drops.has("settings_functional_probe"))
@@ -222,11 +251,11 @@ func _run_functional_tests() -> void:
     settings.apply_audio_settings()
     settings.apply_world_settings()
     loot._drops.erase("settings_functional_probe")
-    await process_frame
+    await _await_process_frame("process_frame_6")
     for node in [drop_node, world_environment, light, name_label, damage_label, hp_bar, simulated]:
         if is_instance_valid(node) and not node.is_queued_for_deletion():
             node.queue_free()
-    await process_frame
+    await _await_process_frame("process_frame_7")
     drop_node = null
     world_environment = null
     light = null
@@ -286,7 +315,9 @@ func _run_functional_tests() -> void:
 
     # Complete the real unstuck transition, then verify the replacement HeroController exists.
     var transition_started_ms: int = Time.get_ticks_msec()
+    print("SETTINGS_UNSTUCK_AWAIT_BEGIN: ticks_ms=", transition_started_ms)
     var unstuck_ok: bool = await settings.unstuck_to_twin_city()
+    print("SETTINGS_UNSTUCK_AWAIT_END: elapsed_ms=", Time.get_ticks_msec() - transition_started_ms, " success=", unstuck_ok)
     var final_scene := current_scene
     var transition_scene_ok: bool = bool(
         unstuck_ok
@@ -314,7 +345,7 @@ func _run_functional_tests() -> void:
                 break
         if is_instance_valid(replacement_hero):
             break
-        await process_frame
+        await _await_process_frame("process_frame_8")
     var replacement_ready: bool = bool(
         transition_scene_ok
         and is_instance_valid(replacement_hero)
@@ -350,6 +381,9 @@ func _run_functional_tests() -> void:
     original_inventory_slots = []
     original_inventory = {}
 
+    var functional_test_elapsed_ms: int = Time.get_ticks_msec() - functional_test_started_ms
+    print("SETTINGS_FUNCTIONAL_TEST_TIMING: elapsed_ms=", functional_test_elapsed_ms, " budget_ms=", FUNCTIONAL_TEST_BUDGET_MS)
+    _check(functional_test_elapsed_ms < FUNCTIONAL_TEST_BUDGET_MS, "functional settings, live potion and unstuck checks complete within 90 seconds")
     if failures.is_empty():
         print("SETTINGS_FUNCTIONAL_TEST_PASS=true")
         _finish_with_cleanup(0)
@@ -358,10 +392,13 @@ func _run_functional_tests() -> void:
         _finish_with_cleanup(1)
 
 func _finish_with_cleanup(exit_code: int) -> void:
+    var cleanup_started_ms: int = Time.get_ticks_msec()
+    print("SETTINGS_ROOT_CLEANUP_BEGIN: ticks_ms=", cleanup_started_ms)
     await _free_root_children()
+    print("SETTINGS_ROOT_CLEANUP_END: elapsed_ms=", Time.get_ticks_msec() - cleanup_started_ms)
     AssetLoader.clear_cached_prototypes()
     for frame in range(2):
-        await process_frame
+        await _await_process_frame("process_frame_9")
     print("PHASE5A_SETTINGS_TEST_RESOURCE_RELEASE_SETTLED: cached_prototypes=cleared post_scene_frames=2")
     failures.clear()
     quit(exit_code)
@@ -380,7 +417,7 @@ func _free_root_children() -> void:
             child.queue_free()
             queued_scene_roots += 1
     for frame in range(6):
-        await process_frame
+        await _await_process_frame("process_frame_10")
     print("PHASE5A_SETTINGS_TEST_ROOT_CLEANUP_OK: queued_scene_roots=", queued_scene_roots, " autoloads_preserved=true process_frames=6")
 
 func _clear_autoload_runtime_references() -> void:
