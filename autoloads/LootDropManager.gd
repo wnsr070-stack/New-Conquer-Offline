@@ -52,7 +52,7 @@ func _load_asset_manifest()->void:
 			continue
 		var relative_path:=String(entry.get("path",""))
 		var asset_path:="res://"+relative_path.trim_prefix("res://")
-		if relative_path.is_empty() or not FileAccess.file_exists(asset_path):
+		if relative_path.is_empty() or not (ResourceLoader.exists(asset_path) if asset_path.begins_with("res://") else FileAccess.file_exists(asset_path)):
 			missing+=1
 			continue
 		var asset_file:=FileAccess.open(asset_path,FileAccess.READ)
@@ -74,7 +74,7 @@ func _load_asset_manifest()->void:
 	var required_models_valid:=true
 	for model_file in required_model_files:
 		var required_path:=MODEL_ROOT+String(model_file)
-		if not FileAccess.file_exists(required_path):
+		if not (ResourceLoader.exists(required_path) if required_path.begins_with("res://") else FileAccess.file_exists(required_path)):
 			required_models_valid=false
 			missing+=1
 			continue

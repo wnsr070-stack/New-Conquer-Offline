@@ -224,7 +224,7 @@ func _texture(key: String) -> Texture2D:
         push_error("CHECKPOINT1_TEXTURE_CATALOG_MISSING: " + key)
         return null
     var path := String(catalog[key].get("path", ""))
-    if path.is_empty() or not FileAccess.file_exists(path):
+    if path.is_empty() or not (ResourceLoader.exists(path) if path.begins_with("res://") else FileAccess.file_exists(path)):
         push_error("CHECKPOINT1_TEXTURE_FILE_MISSING: " + key + " " + path)
         return null
     var image := Image.load_from_file(path)
@@ -446,7 +446,7 @@ func _build_plaza_and_palace() -> bool:
         push_error("CHECKPOINT1_PALACE_SOURCE_MISSING: " + PALACE_ID)
         return false
     var palace_path := String(catalog[PALACE_ID].get("path", ""))
-    if palace_path.is_empty() or not FileAccess.file_exists(palace_path):
+    if palace_path.is_empty() or not (ResourceLoader.exists(palace_path) if palace_path.begins_with("res://") else FileAccess.file_exists(palace_path)):
         push_error("CHECKPOINT1_PALACE_SOURCE_FILE_MISSING")
         return false
     var palace_file := FileAccess.open(palace_path, FileAccess.READ)
@@ -512,7 +512,7 @@ func _build_landmarks() -> bool:
         push_error("CHECKPOINT1_BLACKSMITH_SOURCE_MISSING: blacksmith_forge")
         return false
     var forge_path := String(forge_catalog["blacksmith_forge"].get("path", ""))
-    if forge_path.is_empty() or not FileAccess.file_exists(forge_path):
+    if forge_path.is_empty() or not (ResourceLoader.exists(forge_path) if forge_path.begins_with("res://") else FileAccess.file_exists(forge_path)):
         push_error("CHECKPOINT1_BLACKSMITH_SOURCE_FILE_MISSING: " + forge_path)
         return false
     var forge_file := FileAccess.open(forge_path, FileAccess.READ)
@@ -725,7 +725,8 @@ func _capture() -> void:
         await _shutdown(1)
         return
     var directory := ProjectSettings.globalize_path("res://artifacts")
-    DirAccess.make_dir_recursive_absolute(directory)
+    if OS.get_name() != "Android" or directory.begins_with("user://"):
+        DirAccess.make_dir_recursive_absolute(directory)
     for specification in captures:
         var is_wilderness := String(specification.file).begins_with("wilderness_")
         print("WILDERNESS_CAPTURE_START: " if is_wilderness else "TWIN_CITY_CAPTURE_START: ", specification.file)
@@ -842,7 +843,8 @@ func _save_phase4a_image(image: Image, file_name: String) -> bool:
         push_error("PHASE4A_CAPTURE_INVALID_IMAGE: " + file_name)
         return false
     var directory := ProjectSettings.globalize_path("res://artifacts")
-    DirAccess.make_dir_recursive_absolute(directory)
+    if OS.get_name() != "Android" or directory.begins_with("user://"):
+        DirAccess.make_dir_recursive_absolute(directory)
     var path := directory.path_join(file_name)
     var error := image.save_png(path)
     if error != OK:
@@ -1020,7 +1022,8 @@ func _capture_hero_preview() -> void:
         push_error("TWIN_CITY_HERO_CAPTURE_EMPTY")
         return
     var path := ProjectSettings.globalize_path("res://artifacts/twin_city_hero_isometric.png")
-    DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+    if OS.get_name() != "Android" or path.get_base_dir().begins_with("user://"):
+        DirAccess.make_dir_recursive_absolute(path.get_base_dir())
     var error := image.save_png(path)
     if error != OK:
         push_error("TWIN_CITY_HERO_CAPTURE_SAVE_FAILED: " + str(error))
@@ -1111,7 +1114,8 @@ func _capture_mount_showcase() -> void:
         {"type":"wolf", "file":"mount_showcase_wolf.png"}
     ]
     var directory := ProjectSettings.globalize_path("res://artifacts")
-    DirAccess.make_dir_recursive_absolute(directory)
+    if OS.get_name() != "Android" or directory.begins_with("user://"):
+        DirAccess.make_dir_recursive_absolute(directory)
     for entry in showcase:
         var kind := String(entry.type)
         if kind == "steed":

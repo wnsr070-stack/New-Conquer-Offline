@@ -2,7 +2,10 @@
 config_version=5
 [application]
 config/name="New Conquer Offline"
-run/main_scene="res://scenes/TwinCity.tscn"
+config/icon="res://icon.svg"
+boot_splash/show_image=true
+boot_splash/bg_color=Color(0.08, 0.06, 0.04, 1)
+run/main_scene="res://scenes/BootScene.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 [autoload]
 WorldNavigationSystem="*res://autoloads/WorldNavigationSystem.gd"

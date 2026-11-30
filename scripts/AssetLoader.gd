@@ -12,7 +12,7 @@ static func _cache_root() -> String:
 static func _read_catalog() -> Dictionary:
  if not _catalog.is_empty(): return _catalog
  var path := _cache_root().path_join("twin_city_runtime_assets.json")
- if not FileAccess.file_exists(path): return {}
+ if not (ResourceLoader.exists(path) if path.begins_with("res://") else FileAccess.file_exists(path)): return {}
  var f := FileAccess.open(path,FileAccess.READ)
  if f == null: return {}
  var parsed: Variant = JSON.parse_string(f.get_as_text())
@@ -39,7 +39,7 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
  return instance
 
 static func _load_gltf(path: String) -> Node3D:
- if path.is_empty() or not FileAccess.file_exists(path): return null
+ if path.is_empty() or not (ResourceLoader.exists(path) if path.begins_with("res://") else FileAccess.file_exists(path)): return null
  var doc := GLTFDocument.new()
  var state := GLTFState.new()
  var err: Error = doc.append_from_file(path,state)
