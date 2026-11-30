@@ -1030,20 +1030,38 @@ jobs:
             2>&1 | tee artifacts/android_export.log
           test -s artifacts/NewConquerOffline.apk || { echo "::error::Godot did not produce NewConquerOffline.apk"; exit 1; }
           apk_bytes="$(stat -c%s artifacts/NewConquerOffline.apk)"
+          echo "APK_SIZE_BYTES=$apk_bytes"
+          echo "APK_SIZE_MB=$(awk -v bytes="$apk_bytes" 'BEGIN { printf "%.2f", bytes/1000000 }')"
           [ "$apk_bytes" -gt 150000000 ] || { echo "::error::APK is not a complete offline package (>150 MB required): $apk_bytes bytes"; exit 1; }
           [ "$apk_bytes" -lt 1800000000 ] || { echo "::error::APK exceeds 1.8 GB: $apk_bytes bytes"; exit 1; }
           unzip -t artifacts/NewConquerOffline.apk | tail -n 1
           unzip -Z1 artifacts/NewConquerOffline.apk > artifacts/apk_contents.txt
           grep -Fxq "AndroidManifest.xml" artifacts/apk_contents.txt
           grep -Eq "^assets/" artifacts/apk_contents.txt
-          grep -Fxq "assets/runtime_hf_cache/twin_city_runtime_assets.json" artifacts/apk_contents.txt || { echo "::error::Runtime HF asset catalog missing from Android APK"; exit 1; }
+          pack_dir="$(mktemp -d)"
+          catalog_found=0
+          while IFS= read -r pack_path; do
+            case "$pack_path" in
+              assets/*.pack|assets/*.pck)
+                pack_file="$pack_dir/$(basename "$pack_path")"
+                unzip -p artifacts/NewConquerOffline.apk "$pack_path" > "$pack_file"
+                if grep -aFq "assets/runtime_hf_cache/twin_city_runtime_assets.json" "$pack_file"; then
+                  catalog_found=1
+                  break
+                fi
+                ;;
+            esac
+          done < artifacts/apk_contents.txt
+          rm -rf "$pack_dir"
+          if [ "$catalog_found" -ne 1 ]; then
+            echo "::error::Runtime HF asset catalog missing from Godot .pack/.pck inside Android APK"
+            exit 1
+          fi
           echo "ANDROID_RUNTIME_ASSET_CATALOG_IN_APK=true"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs artifacts/NewConquerOffline.apk
           echo "APK_EXPORT_VALIDATION_PASS=true"
-          echo "APK_SIZE_BYTES=$apk_bytes"
-          echo "APK_SIZE_MB=$(awk -v bytes="$apk_bytes" 'BEGIN { printf "%.2f", bytes/1000000 }')"
           echo "APK_SIGNING=DEBUG_KEYSTORE_VERIFIED"
-          echo "APK_CONTENTS=AndroidManifest.xml,assets/"
+          echo "APK_CONTENTS=AndroidManifest.xml,assets/ and Godot pack catalog"
 
       - name: Upload signed Android APK artifact
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
