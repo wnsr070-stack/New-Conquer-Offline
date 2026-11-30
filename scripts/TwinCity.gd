@@ -227,6 +227,12 @@ func _texture(key: String) -> Texture2D:
     if path.is_empty() or not (ResourceLoader.exists(path) if path.begins_with("res://") else FileAccess.file_exists(path)):
         push_error("CHECKPOINT1_TEXTURE_FILE_MISSING: " + key + " " + path)
         return null
+    if path.begins_with("res://"):
+        var loaded_resource := ResourceLoader.load(path)
+        if loaded_resource is Texture2D:
+            return loaded_resource as Texture2D
+        push_error("CHECKPOINT1_TEXTURE_RESOURCE_LOAD_FAILED: " + key + " " + path)
+        return null
     var image := Image.load_from_file(path)
     if image == null or image.is_empty():
         push_error("CHECKPOINT1_TEXTURE_IMAGE_DECODE_FAILED: " + key)

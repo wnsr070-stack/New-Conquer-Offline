@@ -43,6 +43,14 @@ static func _load_gltf(path: String) -> Node3D:
  var doc := GLTFDocument.new()
  var state := GLTFState.new()
  var err: Error = doc.append_from_file(path,state)
+ if err != OK and OS.get_name() == "Android":
+  # Some Android APK/PCK paths cannot be consumed by append_from_file().
+  # Retry from the resource bytes while preserving the source directory for external buffers.
+  var file_bytes := FileAccess.get_file_as_bytes(path)
+  if not file_bytes.is_empty():
+   state = GLTFState.new()
+   var base_path := path.get_base_dir().trim_suffix("/") + "/"
+   err = doc.append_from_buffer(file_bytes,base_path,state)
  if err != OK:
   push_warning("AssetLoader: GLB import failed (%s): %s" % [err,path])
   return null
