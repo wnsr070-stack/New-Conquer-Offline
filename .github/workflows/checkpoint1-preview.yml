@@ -207,7 +207,7 @@ jobs:
     name: Import project and render six Twin City views
     needs: prepare-assets-and-tools
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -826,6 +826,125 @@ jobs:
           echo "PHASE5D_FINAL_VALIDATION_PASS=true"
           echo "VISUAL_POLISH_AND_CLEANUP_PASS=true"
 
+      - name: Cache Godot 4.3 Android export templates
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        uses: actions/cache@v4
+        with:
+          path: .cache/godot-export-templates/4.3.stable
+          key: godot-export-templates-4.3-stable-linux-v1
+
+      - name: Install verified Godot 4.3 Android export templates
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        run: |
+          set -euo pipefail
+          template_cache="$GITHUB_WORKSPACE/.cache/godot-export-templates/4.3.stable"
+          template_target="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$template_cache" "$template_target"
+          if [ ! -s "$template_cache/android_debug.apk" ] || [ ! -s "$template_cache/android_release.apk" ]; then
+            archive="$RUNNER_TEMP/Godot_v4.3-stable_export_templates.tpz"
+            temp_dir="$(mktemp -d)"
+            trap 'rm -rf "$temp_dir"' EXIT
+            curl --fail --location --retry 4 --retry-all-errors \
+              "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz" \
+              -o "$archive"
+            unzip -q "$archive" -d "$temp_dir"
+            test -d "$temp_dir/templates" || { echo "::error::Godot 4.3 export template archive has no templates directory"; exit 1; }
+            cp -a "$temp_dir/templates/." "$template_cache/"
+          fi
+          test -s "$template_cache/android_debug.apk"
+          test -s "$template_cache/android_release.apk"
+          cp -a "$template_cache/." "$template_target/"
+          echo "GODOT_ANDROID_EXPORT_TEMPLATES_READY: version=4.3.stable cached=true"
+          ls -lh "$template_target/android_debug.apk" "$template_target/android_release.apk"
+
+      - name: Set up Java 17 and Android SDK
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK platform and signing tools
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 34 build platform and configure Godot SDK paths
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" || { echo "::error::Android SDK path was not configured"; exit 1; }
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          test -x "$ANDROID_HOME/build-tools/34.0.0/aapt"
+          test -x "$JAVA_HOME/bin/keytool"
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          echo "ANDROID_SDK_READY: platform=34 build_tools=34.0.0 java=17"
+
+      - name: Cache stable Android preview debug keystore
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        uses: actions/cache@v4
+        with:
+          path: .cache/android-signing/debug.keystore
+          key: android-preview-debug-keystore-v1
+
+      - name: Generate debug keystore and export signed offline APK
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts .cache/android-signing
+          if [ ! -s .cache/android-signing/debug.keystore ]; then
+            keytool -genkeypair -noprompt -v \
+              -keystore "$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore" \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "ANDROID_PREVIEW_DEBUG_KEY_CREATED=true"
+          else
+            echo "ANDROID_PREVIEW_DEBUG_KEY_RESTORED_FROM_CACHE=true"
+          fi
+          keytool -list -keystore "$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore" \
+            -storepass android -alias androiddebugkey
+          test -f export_presets.cfg
+          sed -i "s|^keystore/debug=.*$|keystore/debug=$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore|" export_presets.cfg
+          grep -Fq "keystore/debug=$GITHUB_WORKSPACE/.cache/android-signing/debug.keystore" export_presets.cfg
+          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" \
+            --export-debug "Android" "$GITHUB_WORKSPACE/artifacts/NewConquerOffline.apk" \
+            2>&1 | tee artifacts/android_export.log
+          test -s artifacts/NewConquerOffline.apk || { echo "::error::Godot did not produce NewConquerOffline.apk"; exit 1; }
+          apk_bytes="$(stat -c%s artifacts/NewConquerOffline.apk)"
+          [ "$apk_bytes" -gt 150000000 ] || { echo "::error::APK is not a complete offline package (>150 MB required): $apk_bytes bytes"; exit 1; }
+          [ "$apk_bytes" -lt 1800000000 ] || { echo "::error::APK exceeds 1.8 GB: $apk_bytes bytes"; exit 1; }
+          unzip -t artifacts/NewConquerOffline.apk | tail -n 1
+          unzip -Z1 artifacts/NewConquerOffline.apk > artifacts/apk_contents.txt
+          grep -Fxq "AndroidManifest.xml" artifacts/apk_contents.txt
+          grep -Eq "^assets/" artifacts/apk_contents.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs artifacts/NewConquerOffline.apk
+          echo "APK_EXPORT_VALIDATION_PASS=true"
+          echo "APK_SIZE_BYTES=$apk_bytes"
+          echo "APK_SIZE_MB=$(awk -v bytes="$apk_bytes" 'BEGIN { printf "%.2f", bytes/1000000 }')"
+          echo "APK_SIGNING=DEBUG_KEYSTORE_VERIFIED"
+          echo "APK_CONTENTS=AndroidManifest.xml,assets/"
+
+      - name: Upload signed Android APK artifact
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NewConquerOffline-apk-${{ github.run_number }}
+          path: artifacts/NewConquerOffline.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Test mount, equipment and capture three mounted animals in Twin City
         if: false
         env:
@@ -988,3 +1107,36 @@ jobs:
           grep -q "CHECKPOINT1_LANDMARK_OK: SW_BLACKSMITH" artifacts/godot.log
           for image in twin_city_overview.png twin_city_palace.png twin_city_ne_pagoda.png twin_city_nw_quest_hall.png twin_city_se_tea_house.png twin_city_sw_blacksmith.png; do grep -Fq "TWIN_CITY_CAPTURE_DONE: $image" artifacts/godot.log; done
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|TWIN_CITY_CAPTURE_FAILED|WILDERNESS_CAPTURE_FAILED|CHECKPOINT2_PROPORTION_REJECTED|CHECKPOINT2_BASE_ABOVE_GROUND|CHECKPOINT2_BASE_BURIAL_OUT_OF_RANGE|CHECKPOINT2_AABB_INVALID|LANDMARKS_PREVIEW_FAILED|GLB import failed|ARCHITECTURE_WHITELIST_VIOLATION" artifacts/godot.log
+
+  publish-android-prerelease:
+    name: Publish signed Android APK pre-release
+    needs: render-checkpoint1
+    if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: NewConquerOffline-apk-${{ github.run_number }}
+          path: artifacts
+      - name: Create GitHub pre-release with APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-preview-${{ github.run_number }}
+          name: "New Conquer Offline APK Preview #${{ github.run_number }}"
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          draft: false
+          make_latest: false
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          files: artifacts/NewConquerOffline.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Print direct APK download URL
+        run: |
+          set -euo pipefail
+          echo "APK_DIRECT_DOWNLOAD_URL=https://github.com/wnsr070-stack/New-Conquer-Offline/releases/download/apk-preview-${GITHUB_RUN_NUMBER}/NewConquerOffline.apk"
