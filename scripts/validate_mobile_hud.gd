@@ -20,6 +20,8 @@ func _check(condition: bool, label: String) -> void:
         push_error("SETTINGS_TEST_FAILED: " + label)
 
 func _run_functional_tests() -> void:
+    var functional_test_started_ms: int = Time.get_ticks_msec()
+    const FUNCTIONAL_TEST_BUDGET_MS: int = 600000
     var scripts := [MOBILE_HUD_SCRIPT, GAME_SETTINGS_SCRIPT, HERO_CONTROLLER_SCRIPT, MONSTER_ACTOR_SCRIPT, COMBAT_SYSTEM_SCRIPT, LOOT_DROP_MANAGER_SCRIPT]
     for script in scripts:
         _check(script != null, "required script preload")
@@ -189,53 +191,101 @@ func _run_functional_tests() -> void:
                 test_root.remove_child(node)
                 node.free()
 
-    # The method must await the actual scene transition, not just set current_city.
+    # Validate the fully initialized camera on the already-loaded Twin City hero BEFORE scene transition.
+    # This avoids waiting for the assassin model and animation import a second time after unstuck.
+    settings.set_setting("camera_sensitivity", 2.0)
+    var original_hero_id: int = gameplay_hero.get_instance_id()
+    var camera_hero: Node = null
+    var camera_pivot: Node3D = null
+    var hero_camera: Camera3D = null
+    var active_camera: Camera3D = null
+    var player_group := get_nodes_in_group("player")
+    for candidate in player_group:
+        if candidate != null and candidate.get_script() == HERO_CONTROLLER_SCRIPT and candidate.get_instance_id() == original_hero_id:
+            camera_hero = candidate
+            break
+    if is_instance_valid(camera_hero):
+        camera_pivot = camera_hero.get("camera_pivot") as Node3D
+        hero_camera = camera_hero.get("camera") as Camera3D
+        var hero_viewport := camera_hero.get_viewport()
+        active_camera = hero_viewport.get_camera_3d() if hero_viewport != null else null
+    var camera_ready: bool = bool(
+        is_instance_valid(camera_hero)
+        and is_instance_valid(camera_pivot)
+        and is_instance_valid(hero_camera)
+        and is_instance_valid(active_camera)
+        and active_camera == hero_camera
+        and hero_camera.current
+    )
+    print("SETTINGS_CAMERA_PRE_TRANSITION_CHECK: elapsed_ms=", Time.get_ticks_msec() - functional_test_started_ms,
+        " remaining_ms=", maxi(0, FUNCTIONAL_TEST_BUDGET_MS - (Time.get_ticks_msec() - functional_test_started_ms)),
+        " player_group_count=", player_group.size(),
+        " hero_found=", is_instance_valid(camera_hero),
+        " hero_name=", String(camera_hero.name) if is_instance_valid(camera_hero) else "none",
+        " pivot_ready=", is_instance_valid(camera_pivot),
+        " hero_camera_ready=", is_instance_valid(hero_camera),
+        " viewport_camera_ready=", is_instance_valid(active_camera),
+        " viewport_camera_matches_hero=", is_instance_valid(active_camera) and is_instance_valid(hero_camera) and active_camera == hero_camera,
+        " hero_camera_current=", is_instance_valid(hero_camera) and hero_camera.current)
+    _check(camera_ready, "pre-transition active Viewport Camera3D belongs to initialized TwinCity HeroController")
+    if camera_ready and camera_hero.has_method("_rotate_camera"):
+        var original_yaw := camera_pivot.rotation_degrees.y
+        camera_hero.call("_rotate_camera", Vector2(10.0, 0.0))
+        var yaw_delta: float = camera_pivot.rotation_degrees.y - original_yaw
+        _check(absf(yaw_delta + 3.2) < 0.05, "pre-transition HeroController camera rotation uses configured sensitivity (-3.2 degrees)")
+        camera_pivot.rotation_degrees.y = original_yaw
+        print("SETTINGS_CAMERA_PRE_TRANSITION_PASS: yaw_delta=", yaw_delta, " expected=-3.2")
+    else:
+        _check(false, "pre-transition HeroController camera sensitivity method and active camera are available")
+        print("SETTINGS_CAMERA_PRE_TRANSITION_FAIL: rotation_test_skipped=true")
+
+    # Complete the real unstuck transition, then verify the replacement HeroController exists.
+    var transition_started_ms: int = Time.get_ticks_msec()
     var unstuck_ok: bool = await settings.unstuck_to_twin_city()
     var final_scene := current_scene
-    _check(unstuck_ok and String(world_map.current_city) == "TwinCity" and not bool(world_map.transition_in_progress) and final_scene != null and String(final_scene.scene_file_path).ends_with("TwinCity.tscn"), "unstuck performs completed TwinCity scene transition")
+    var transition_scene_ok: bool = bool(
+        unstuck_ok
+        and String(world_map.current_city) == "TwinCity"
+        and not bool(world_map.transition_in_progress)
+        and final_scene != null
+        and String(final_scene.scene_file_path) == "res://scenes/TwinCity.tscn"
+    )
+    _check(transition_scene_ok, "unstuck completes actual transition to res://scenes/TwinCity.tscn")
+    print("SETTINGS_UNSTUCK_TRANSITION_CHECK: elapsed_ms=", Time.get_ticks_msec() - transition_started_ms,
+        " remaining_ms=", maxi(0, FUNCTIONAL_TEST_BUDGET_MS - (Time.get_ticks_msec() - functional_test_started_ms)),
+        " scene=", String(final_scene.scene_file_path) if final_scene != null else "null",
+        " city=", String(world_map.current_city),
+        " transition_in_progress=", bool(world_map.transition_in_progress),
+        " success=", transition_scene_ok)
 
-    settings.set_setting("camera_sensitivity", 2.0)
-    var hero_controller: Node = null
-    var active_camera: Camera3D = null
-    var hero_camera: Camera3D = null
-    var camera_pivot: Node3D = null
-    var camera_wait_started_ms: int = Time.get_ticks_msec()
-    var camera_wait_timeout_ms: int = 120000
-    var next_camera_diagnostic_ms: int = 0
-    print("SETTINGS_CAMERA_DISCOVERY_BEGIN: city=", String(current_scene.scene_file_path) if current_scene != null else "null", " transition_in_progress=", bool(world_map.transition_in_progress), " timeout_ms=", camera_wait_timeout_ms, " lookup=player_group")
-    while Time.get_ticks_msec() - camera_wait_started_ms < camera_wait_timeout_ms:
-        # TwinCity initially names the real player TwinCityPlayableHero; HeroController renames it to PlayableHero in _ready().
-        # The player group is assigned before add_child(), so avoid two recursive full-tree find_child() scans on every frame.
-        var hero_group_nodes := get_nodes_in_group("player")
-        for candidate in hero_group_nodes:
-            if candidate != null and candidate.get_script() == HERO_CONTROLLER_SCRIPT:
-                hero_controller = candidate
+    var replacement_hero: Node = null
+    var replacement_wait_started_ms: int = Time.get_ticks_msec()
+    var replacement_wait_limit_ms: int = 10000
+    while transition_scene_ok and Time.get_ticks_msec() - replacement_wait_started_ms < replacement_wait_limit_ms:
+        var replacement_players := get_nodes_in_group("player")
+        for candidate in replacement_players:
+            if candidate != null and candidate.get_script() == HERO_CONTROLLER_SCRIPT and candidate.name == "PlayableHero" and candidate.get_instance_id() != original_hero_id:
+                replacement_hero = candidate
                 break
-        if is_instance_valid(hero_controller):
-            hero_camera = hero_controller.get("camera") as Camera3D
-            camera_pivot = hero_controller.get("camera_pivot") as Node3D
-            var hero_viewport := hero_controller.get_viewport()
-            active_camera = hero_viewport.get_camera_3d() if hero_viewport != null else null
-            if is_instance_valid(camera_pivot) and is_instance_valid(hero_camera) and active_camera == hero_camera and hero_camera.current:
-                print("SETTINGS_CAMERA_DISCOVERY_READY: elapsed_ms=", Time.get_ticks_msec() - camera_wait_started_ms, " hero_name=", hero_controller.name, " hero_group_count=", hero_group_nodes.size(), " camera_current=true viewport_camera_matches_hero=true")
-                break
-        var elapsed_ms: int = Time.get_ticks_msec() - camera_wait_started_ms
-        if elapsed_ms >= next_camera_diagnostic_ms:
-            var hero_name := String(hero_controller.name) if is_instance_valid(hero_controller) else "not_found"
-            print("SETTINGS_CAMERA_DISCOVERY_POLL: elapsed_ms=", elapsed_ms, " hero_group_count=", hero_group_nodes.size(), " hero=", hero_name, " pivot_ready=", is_instance_valid(camera_pivot), " hero_camera_ready=", is_instance_valid(hero_camera), " viewport_camera_ready=", is_instance_valid(active_camera), " viewport_camera_matches_hero=", is_instance_valid(active_camera) and is_instance_valid(hero_camera) and active_camera == hero_camera, " hero_camera_current=", is_instance_valid(hero_camera) and hero_camera.current)
-            next_camera_diagnostic_ms = elapsed_ms + 10000
+        if is_instance_valid(replacement_hero):
+            break
         await process_frame
-    var camera_ready: bool = bool(is_instance_valid(hero_controller) and is_instance_valid(camera_pivot) and is_instance_valid(hero_camera) and is_instance_valid(active_camera) and active_camera == hero_camera and hero_camera.current)
-    if not camera_ready:
-        print("SETTINGS_CAMERA_DISCOVERY_TIMEOUT: elapsed_ms=", Time.get_ticks_msec() - camera_wait_started_ms, " hero_found=", is_instance_valid(hero_controller), " hero_name=", String(hero_controller.name) if is_instance_valid(hero_controller) else "none", " pivot_ready=", is_instance_valid(camera_pivot), " hero_camera_ready=", is_instance_valid(hero_camera), " viewport_camera_ready=", is_instance_valid(active_camera), " viewport_camera_matches_hero=", is_instance_valid(active_camera) and is_instance_valid(hero_camera) and active_camera == hero_camera, " hero_camera_current=", is_instance_valid(hero_camera) and hero_camera.current)
-    _check(camera_ready, "active Viewport Camera3D belongs to dynamically discovered HeroController")
-    if camera_ready and hero_controller.has_method("_rotate_camera"):
-        var original_yaw := camera_pivot.rotation_degrees.y
-        hero_controller.call("_rotate_camera", Vector2(10.0, 0.0))
-        _check(absf((camera_pivot.rotation_degrees.y - original_yaw) + 3.2) < 0.05, "live HeroController camera rotation uses configured sensitivity")
-        camera_pivot.rotation_degrees.y = original_yaw
-    else:
-        _check(false, "HeroController camera sensitivity method and active camera are available")
+    var replacement_ready: bool = bool(
+        transition_scene_ok
+        and is_instance_valid(replacement_hero)
+        and replacement_hero.name == "PlayableHero"
+        and replacement_hero.get_instance_id() != original_hero_id
+        and replacement_hero.is_in_group("player")
+    )
+    _check(replacement_ready, "post-transition new PlayableHero appears in player group without waiting for model or animation reload")
+    print("SETTINGS_REPLACEMENT_HERO_CHECK: elapsed_ms=", Time.get_ticks_msec() - replacement_wait_started_ms,
+        " wait_limit_ms=", replacement_wait_limit_ms,
+        " remaining_ms=", maxi(0, FUNCTIONAL_TEST_BUDGET_MS - (Time.get_ticks_msec() - functional_test_started_ms)),
+        " player_group_count=", get_nodes_in_group("player").size(),
+        " hero_found=", is_instance_valid(replacement_hero),
+        " hero_name=", String(replacement_hero.name) if is_instance_valid(replacement_hero) else "none",
+        " new_instance=", is_instance_valid(replacement_hero) and replacement_hero.get_instance_id() != original_hero_id,
+        " success=", replacement_ready)
     settings.set_setting("camera_sensitivity", float(original_settings.get("camera_sensitivity", 1.0)))
 
     if failures.is_empty():
