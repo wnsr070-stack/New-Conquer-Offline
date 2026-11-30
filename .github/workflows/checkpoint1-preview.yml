@@ -853,7 +853,6 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL|ObjectDB instances leaked" artifacts/syntax_gate.log
           python3 -m json.tool assets/items_and_consumables/asset_manifest.json >/dev/null
       - name: Functional monster and wing system tests
-        if: false
         run: |
           set -euo pipefail
           "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
@@ -863,21 +862,18 @@ jobs:
           grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
           ! grep -E "PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource" artifacts/monsters_and_wings_test.log
       - name: Functional Phase 5B simulated players and chat system test
-        if: false
         run: |
           set -euo pipefail
           "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/phase5b_simulated_players_test.gd 2>&1 | tee artifacts/phase5b_simulated_players_test.log
           grep -q "PHASE5B_SIMULATED_PLAYERS_PASS=true" artifacts/phase5b_simulated_players_test.log
           ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_SIMULATED_PLAYERS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_simulated_players_test.log
       - name: Functional Phase 5C audio manager test
-        if: false
         run: |
           set -euo pipefail
           "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --audio-driver Dummy --script res://ci/phase5c_audio_test.gd 2>&1 | tee artifacts/phase5c_audio_test.log
           grep -q "PHASE5C_AUDIO_PASS=true" artifacts/phase5c_audio_test.log
           ! grep -E "SCRIPT ERROR|Parse Error|PHASE5C_AUDIO_FAIL|Failed to load script|Failed loading resource" artifacts/phase5c_audio_test.log
       - name: Upload Phase 5C audio test log
-        if: false
         uses: actions/upload-artifact@v4
         with:
           name: phase5c-audio-test-${{ github.run_number }}
@@ -885,7 +881,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Functional GameSettings integration test in Twin City scene
-        if: false
         env:
           SETTINGS_FUNCTIONAL_TEST: "1"
           PHASE4A_CAPTURE: "1"
@@ -905,13 +900,11 @@ jobs:
           test -s assets/phase4/animations/conquer_hero_anims.res
           grep -q "PHASE4A_ANIMATION_LIBRARY_OK" artifacts/hero_animation_build.log
       - name: Render Twin City and capture six views
-        if: false
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
           CI_CAPTURE=1 xvfb-run -a --server-args="-screen 0 1280x720x24" timeout 1500s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 res://scenes/TwinCity.tscn 2>&1 | tee artifacts/godot.log
       - name: Render Phase 3A-3 four cities and six preview views
-        if: false
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -925,7 +918,6 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE3A3_CAPTURE_FAILED|PHASE3A3_REQUIRED_ASSET_MISSING" artifacts/phase3a3.log
 
       - name: Render MobileHUD inventory and character preview
-        if: false
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -940,7 +932,6 @@ jobs:
           grep -q "VISUAL_POLISH_PART1_PASS=true" artifacts/mobile_hud_preview.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|PHASE5A_MOBILE_HUD_PREVIEW_FAILED" artifacts/mobile_hud_preview.log
       - name: Phase 5D full Twin City dress rehearsal
-        if: false
         env:
           CI_CAPTURE: "0"
           PHASE4A_CAPTURE: "0"
@@ -957,7 +948,6 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|ObjectDB instances leaked|PHASE5D_DRESS_REHEARSAL_FAIL" artifacts/phase5d_dress_rehearsal.log
 
       - name: Phase 5D unique asset size gate (2GB)
-        if: false
         run: |
           set -euo pipefail
           python3 - <<'PY' | tee artifacts/phase5d_size_gate.log
@@ -985,7 +975,6 @@ jobs:
           grep -Eq "mode=(SINGLE_APK_OFFLINE|APK_PLUS_EXTERNAL_PCK)" artifacts/phase5d_size_gate.log
 
       - name: Final visual polish and cleanup contract
-        if: false
         run: |
           set -euo pipefail
           set -x
@@ -1276,7 +1265,6 @@ jobs:
           retention-days: 30
 
       - name: Test mount, equipment and capture three mounted animals in Twin City
-        if: false
         env:
           MOUNT_SHOWCASE: "1"
           CI_CAPTURE: "1"
@@ -1305,7 +1293,6 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|MOUNT_AND_EQUIP_TEST_PASS=false|MOUNT_SHOWCASE_CAPTURE_FAILED|MOUNT_SHOWCASE_MOUNT_FAILED" artifacts/mount_showcase.log
 
       - name: Capture four Phase 5B simulated-player visual proofs
-        if: false
         run: |
           set -euo pipefail
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -1320,7 +1307,6 @@ jobs:
           grep -q "PHASE5B_VISUAL_PROOFS_PASS=true" artifacts/phase5b_visual_proofs.log
           ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_VISUAL_PROOFS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_visual_proofs.log
       - name: Upload Phase 5B Twin City crowd PNG
-        if: false
         uses: actions/upload-artifact@v4
         with:
           name: phase5b-twin-city-crowd-${{ github.run_number }}
@@ -1328,7 +1314,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload Phase 5B auras and mounts PNG
-        if: false
         uses: actions/upload-artifact@v4
         with:
           name: phase5b-auras-and-mounts-${{ github.run_number }}
@@ -1336,7 +1321,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload Phase 5B sub-cities PNG
-        if: false
         uses: actions/upload-artifact@v4
         with:
           name: phase5b-sub-cities-${{ github.run_number }}
@@ -1344,7 +1328,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload Phase 5B wilderness hunters PNG
-        if: false
         uses: actions/upload-artifact@v4
         with:
           name: phase5b-wild-hunters-${{ github.run_number }}
@@ -1375,7 +1358,6 @@ jobs:
             artifacts/phase5d_dress_rehearsal.log
             artifacts/phase5d_size_gate.log
       - name: Verify all six captures and checkpoint markers
-        if: false
         run: |
           set -euo pipefail
           for image in twin_city_overview.png twin_city_palace.png twin_city_ne_pagoda.png twin_city_nw_quest_hall.png twin_city_se_tea_house.png twin_city_sw_blacksmith.png; do test -s "artifacts/$image"; done
