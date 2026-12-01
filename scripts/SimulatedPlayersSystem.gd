@@ -228,7 +228,7 @@ func _spawn_pending_actors() -> void:
 		_last_spawn_frame = frame_index
 		_spawns_this_frame = 0
 	while _spawns_this_frame < MAX_SPAWNS_PER_FRAME and not _pending_actor_spawns.is_empty():
-		var entry := _pending_actor_spawns.pop_front()
+		var entry: Dictionary = _pending_actor_spawns.pop_front() as Dictionary
 		var actor_id := String(entry.id)
 		if _active_actors.has(actor_id) or String(entry.city) != _last_city:
 			continue
