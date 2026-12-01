@@ -314,7 +314,9 @@ func _lighting() -> void:
     sun.rotation_degrees = Vector3(-48, -28, 0)
     sun.light_energy = 0.52
     print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
-    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1"
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+    sun.directional_shadow_max_distance = 55.0
+    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
     print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
     add_child(sun)
 func _texture(key: String) -> Texture2D:
