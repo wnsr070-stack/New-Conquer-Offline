@@ -66,12 +66,13 @@ jobs:
             assets/fonts
           key: phase5a-mobile-ui-assets-v9-real-equipment-icons
 
-      - name: Cache approved Phase 3B native Assassin and beginner bow GLBs
+      - name: Cache native Assassin playable hero, NPC-only Ranger and beginner bow GLBs
         id: assassin_assets
         uses: actions/cache@v4
         with:
           path: |
             assets/mounts/hero_assassin.glb
+            assets/phase3b/characters/Male_Ranger.glb
             assets/phase3b/weapons/bow_beginner.glb
           key: phase5a-native-assassin-bow-v2
 
@@ -89,6 +90,7 @@ jobs:
           from huggingface_hub import hf_hub_download
           repo = "ZzwahwahzZ/clash-of-legends-terrain-assets"
           targets = {
+              "phase3b/characters/archer_male.glb": pathlib.Path("assets/phase3b/characters/Male_Ranger.glb"),
               "phase3b/weapons/bow_beginner.glb": pathlib.Path("assets/phase3b/weapons/bow_beginner.glb"),
           }
           for source, target in targets.items():
@@ -106,6 +108,7 @@ jobs:
           import json, pathlib, struct
           targets = {
               "assets/mounts/hero_assassin.glb": True,
+              "assets/phase3b/characters/Male_Ranger.glb": True,
               "assets/phase3b/weapons/bow_beginner.glb": False,
           }
           for name, require_skin in targets.items():
@@ -120,7 +123,7 @@ jobs:
               doc = json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \\0"))
               if not doc.get("meshes") or (require_skin and not doc.get("skins")):
                   raise SystemExit("PHASE5A_APPROVED_GLTF_GEOMETRY_OR_RIG_MISSING: " + name)
-              print("PHASE5A_NATIVE_ASSASSIN_OR_BOW_VERIFIED:", name,
+              print("PHASE5A_ASSASSIN_HERO_NPC_RANGER_OR_BOW_VERIFIED:", name,
                     "bytes=", len(data), "meshes=", len(doc["meshes"]),
                     "skins=", len(doc.get("skins", [])))
           PY
