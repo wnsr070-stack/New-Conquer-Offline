@@ -4,10 +4,9 @@ class_name HeroController
 signal gameplay_camera_ready(camera: Camera3D)
 
 const ASSASSIN_HERO := "res://assets/mounts/hero_assassin.glb"
-const ANIMS := "res://assets/phase4/animations/conquer_hero_anims.res"
 const WEAPON_ROOT := "res://assets/phase3b/weapons/"
 const CLASS_ORDER := ["archer", "trojan", "warrior", "taoist"]
-const CLASS_CLIPS := {"archer":"Attack_Bow","oriental_assassin":"Attack_Assassin","trojan":"Attack_Trojan","warrior":"Attack_SwordShield","taoist":"Attack_Staff"}
+const CLASS_CLIPS := {"archer":"Attack","oriental_assassin":"Attack","trojan":"Attack","warrior":"Attack","taoist":"Attack"}
 const PALETTES := {
  "archer":[Color("#3A1259"),Color("#16161C")],
  "oriental_assassin":[Color("#3A1259"),Color("#16161C")],
@@ -49,9 +48,6 @@ var measured_model_height := 0.0
 var _camera_drag_active := false
 var _player_nameplate: Label3D
 var _phase5d_physics_threshold_logged := false
-# Retargeted combat tracks are relative to the assassin model root and can be shared
-# safely by replacement heroes using the same rig.
-static var _retargeted_conquer_libraries: Dictionary = {}
 # PHASE4C_DIRECTOR_HAND_POSE: preserve bow's approved 210-degree orientation; palm alignment is derived from finger-root geometry.
 
 func _ready() -> void:
@@ -243,15 +239,22 @@ func _load_assassin_hero() -> void:
   return
  animation_player.root_node = animation_player.get_path_to(hero_model)
  var imported_clips := animation_player.get_animation_list()
- var run_clip := _find_animation_name("run")
- var walk_clip := _find_animation_name("walk")
- if run_clip.is_empty() or walk_clip.is_empty():
-  push_error("HERO_ASSASSIN_WALK_RUN_CLIPS_MISSING: clips="+str(imported_clips))
+ if imported_clips.is_empty():
+  push_error("HERO_ASSASSIN_NATIVE_ANIMATION_CLIPS_MISSING: path=" + ASSASSIN_HERO)
   return
- print("HERO_ASSASSIN_RIGGED_GLB_READY: path=",ASSASSIN_HERO," walk=",walk_clip," run=",run_clip," clips=",imported_clips)
- var retarget_stage_started_ms: int = Time.get_ticks_msec()
- _attach_retargeted_conquer_animations()
- print("HERO_STAGE_TIMING: stage=attach_retargeted_animations elapsed_ms=", Time.get_ticks_msec() - retarget_stage_started_ms)
+ var idle_clip := _find_animation_name("Idle")
+ var walk_clip := _find_animation_name("Walk")
+ var run_clip := _find_animation_name("Run")
+ var attack_clip := _find_animation_name("Attack")
+ if walk_clip.is_empty():
+  walk_clip = run_clip if not run_clip.is_empty() else String(imported_clips[0])
+ if run_clip.is_empty():
+  run_clip = walk_clip
+ if idle_clip.is_empty():
+  idle_clip = walk_clip
+ if attack_clip.is_empty():
+  attack_clip = walk_clip
+ print("HERO_ASSASSIN_NATIVE_ANIMATIONS_READY: path=", ASSASSIN_HERO, " idle=", idle_clip, " walk=", walk_clip, " run=", run_clip, " attack=", attack_clip, " clips=", imported_clips)
  animation_player.play(walk_clip)
  _phase5d_trace_mark("HERO_SKELETON_ANIM_END")
  await_started_ms = Time.get_ticks_msec()
@@ -259,9 +262,9 @@ func _load_assassin_hero() -> void:
  await get_tree().process_frame
  print("HERO_TRACE_STEP: stage=load_wait_2_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
- var combat_library_ready: bool = animation_player.has_animation_library("conquer") and animation_player.get_animation_library("conquer").has_animation("Attack_Assassin")
- print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: walk_run=true combat_library=", "conquer_hero_anims.res" if combat_library_ready else "unavailable")
- print("HERO_ASSASSIN_PRIMARY_MODEL_READY: npc_model_preserved=Male_Ranger.glb")
+ var native_clip_list := animation_player.get_animation_list()
+ print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: source=hero_assassin.glb native_player=true native_clips=", native_clip_list, " legacy_ranger_library=disabled")
+ print("HERO_ASSASSIN_PRIMARY_MODEL_READY: classes=archer,oriental_assassin,ninja shared_rig=true")
 
 func _normalize_bone_name(value: String) -> String:
  return value.to_lower().replace("_","").replace("-","").replace(" ","").replace(":","").replace(".","").replace("|","")
@@ -269,120 +272,48 @@ func _normalize_bone_name(value: String) -> String:
 func _find_animation_name(token: String) -> String:
  if not is_instance_valid(animation_player):
   return ""
+ var normalized_token := _normalize_bone_name(token)
+ var aliases: Array[String] = [normalized_token]
+ if normalized_token.contains("idle"):
+  aliases = ["idle", "stand", "breath", "rest"]
+ elif normalized_token.contains("walk") or normalized_token == "move":
+  aliases = ["walk", "locomotion", "move"]
+ elif normalized_token.contains("run") or normalized_token == "sprint":
+  aliases = ["run", "sprint", "jog", "locomotion"]
+ elif normalized_token.contains("attack") or normalized_token.contains("strike") or normalized_token.contains("slash"):
+  aliases = ["attack", "strike", "slash", "combat", "hit"]
+ elif normalized_token.contains("jump"):
+  aliases = ["jump", "leap"]
  for animation_name in animation_player.get_animation_list():
-  var normalized := _normalize_bone_name(String(animation_name))
-  if normalized.ends_with(token.to_lower()) or normalized.contains("/"+token.to_lower()):
-   return String(animation_name)
+  var normalized_name := _normalize_bone_name(String(animation_name))
+  for alias in aliases:
+   if normalized_name.contains(alias):
+    return String(animation_name)
  return ""
-
-func _resolve_assassin_bone(source_name: String) -> String:
- if not is_instance_valid(skeleton): return ""
- var aliases := {
-  "pelvis":["pelvis","hips"],
-  "spine01":["spine_01","spine1","spine"],
-  "spine02":["spine_02","spine2","chest"],
-  "spine03":["spine_03","spine3","upperchest"],
-  "neck01":["neck_01","neck1","neck"],
-  "head":["head"],
-  "claviclel":["clavicle_l","claviclel","leftshoulder","shoulderl"],
-  "clavicler":["clavicle_r","clavicler","rightshoulder","shoulderr"],
-  "upperarml":["upperarm_l","upperarml","leftupperarm","upperarml","leftarm","upperarml"],
-  "upperarmr":["upperarm_r","upperarmr","rightupperarm","upperarmr","rightarm"],
-  "lowerarml":["lowerarm_l","lowerarml","leftforearm","forearml","lowerarml"],
-  "lowerarmr":["lowerarm_r","lowerarmr","rightforearm","forearmr","lowerarmr"],
-  "handl":["hand_l","handl","lefthand"],
-  "handr":["hand_r","handr","righthand"],
-  "thighl":["thigh_l","thighl","leftupleg","upperlegl","leftthigh"],
-  "thighr":["thigh_r","thighr","rightupleg","upperlegr","rightthigh"],
-  "calfl":["calf_l","calfl","leftleg","lowerlegl","leftcalf"],
-  "calfr":["calf_r","calfr","rightleg","lowerlegr","rightcalf"],
-  "footl":["foot_l","footl","leftfoot"],
-  "footr":["foot_r","footr","rightfoot"]
- }
- var key := _normalize_bone_name(source_name)
- var candidates: Array = aliases.get(key,[source_name])
- for index in range(skeleton.get_bone_count()):
-  var actual := skeleton.get_bone_name(index)
-  var normalized := _normalize_bone_name(actual)
-  for alias in candidates:
-   if normalized == _normalize_bone_name(String(alias)):
-    return actual
- return ""
-
-func _attach_retargeted_conquer_animations() -> void:
- if not is_instance_valid(hero_model) or not is_instance_valid(skeleton) or not is_instance_valid(animation_player): return
- var retarget_started_ms: int = Time.get_ticks_msec()
- # Load and validate the baked shared resource before consulting any runtime fallback/cache.
- if not ResourceLoader.exists(ANIMS):
-  print("HERO_CONQUER_ANIMATION_LIBRARY_FALLBACK: missing_source=", ANIMS)
-  return
- var source_library := ResourceLoader.load(ANIMS, "AnimationLibrary", ResourceLoader.CACHE_MODE_REUSE) as AnimationLibrary
- if source_library == null or not source_library.has_animation("Attack_Assassin"):
-  push_error("HERO_CONQUER_ANIMATION_LIBRARY_INVALID_OR_ASSASSIN_CLIP_MISSING: path=" + ANIMS)
-  return
- print("HERO_ASSASSIN_COMBAT_ANIMATION_RESOURCE_READY: path=", ANIMS, " clips=", source_library.get_animation_list())
- var skeleton_path := str(hero_model.get_path_to(skeleton))
- var skeleton_signature := skeleton_path
- for bone_index in range(skeleton.get_bone_count()):
-  skeleton_signature += "|" + _normalize_bone_name(skeleton.get_bone_name(bone_index))
- if _retargeted_conquer_libraries.has(skeleton_signature):
-  var cached_library := _retargeted_conquer_libraries[skeleton_signature] as AnimationLibrary
-  if is_instance_valid(cached_library) and cached_library.has_animation("Attack_Assassin") and String(cached_library.get_meta("source_animation_resource", "")) == ANIMS:
-   var cached_error := animation_player.add_animation_library("conquer", cached_library)
-   if cached_error == OK:
-    print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_HIT: source=", ANIMS, " clips=", cached_library.get_animation_list(), " retarget_elapsed_ms=", Time.get_ticks_msec() - retarget_started_ms)
-    return
-   push_error("HERO_ASSASSIN_COMBAT_LIBRARY_CACHE_ATTACH_FAILED: " + str(cached_error))
-   return
-  _retargeted_conquer_libraries.erase(skeleton_signature)
- var remapped_library := AnimationLibrary.new()
- remapped_library.set_meta("source_animation_resource", ANIMS)
- var mapped_tracks := 0
- var dropped_tracks := 0
- for clip_name in source_library.get_animation_list():
-  var source_animation := source_library.get_animation(clip_name)
-  var animation := source_animation.duplicate(true) as Animation
-  for track_index in range(animation.get_track_count()-1,-1,-1):
-   var track_path := String(animation.track_get_path(track_index))
-   var separator := track_path.rfind(":")
-   if separator < 0:
-    continue
-   var old_bone := track_path.substr(separator+1)
-   var new_bone := _resolve_assassin_bone(old_bone)
-   if new_bone.is_empty():
-    animation.remove_track(track_index)
-    dropped_tracks += 1
-   else:
-    animation.track_set_path(track_index,NodePath(skeleton_path+":"+new_bone))
-    mapped_tracks += 1
-  if animation.get_track_count() > 0:
-   var add_error := remapped_library.add_animation(clip_name,animation)
-   if add_error != OK:
-    push_error("HERO_ASSASSIN_COMBAT_CLIP_ATTACH_FAILED: "+String(clip_name))
-    return
- if remapped_library.get_animation_list().is_empty() or not remapped_library.has_animation("Attack_Assassin"):
-  push_error("HERO_ASSASSIN_COMBAT_RETARGET_EMPTY_OR_ASSASSIN_CLIP_MISSING: clips="+str(remapped_library.get_animation_list()))
-  return
- var library_error := animation_player.add_animation_library("conquer",remapped_library)
- if library_error != OK:
-  push_error("HERO_ASSASSIN_COMBAT_LIBRARY_ATTACH_FAILED: "+str(library_error))
-  return
- _retargeted_conquer_libraries[skeleton_signature] = remapped_library
- print("HERO_ASSASSIN_COMBAT_ANIMATION_SOURCE_OK: path=", ANIMS, " animation_player=", animation_player.get_path())
- print("HERO_ASSASSIN_COMBAT_ANIMATION_RETARGET_OK: clips=",remapped_library.get_animation_list()," mapped_tracks=",mapped_tracks," dropped_tracks=",dropped_tracks," elapsed_ms=",Time.get_ticks_msec() - retarget_started_ms)
- print("HERO_ASSASSIN_COMBAT_ANIMATION_CACHE_STORE: source=", ANIMS, " key_bones=", skeleton.get_bone_count(), " clips=", remapped_library.get_animation_list())
-
 func _play_hero_animation(token: String) -> bool:
- if animation_player == null:
+ if not is_instance_valid(animation_player):
   return false
- var clip := _find_animation_name(token)
+ var normalized_token := _normalize_bone_name(token)
+ var category := "attack" if normalized_token.contains("attack") else "idle" if normalized_token.contains("idle") else "walk" if normalized_token.contains("walk") else "run" if normalized_token.contains("run") else "jump" if normalized_token.contains("jump") else normalized_token
+ var clip := _find_animation_name(category)
  if clip.is_empty():
-  for animation_name in animation_player.get_animation_list():
-   if _normalize_bone_name(String(animation_name)).contains("conquer") and _normalize_bone_name(String(animation_name)).ends_with(token.to_lower()):
-    clip = String(animation_name)
+  var fallback_categories := {
+   "idle": ["stand", "walk", "run"],
+   "walk": ["run", "move", "idle"],
+   "run": ["walk", "move", "idle"],
+   "attack": ["strike", "slash", "hit", "run", "walk"],
+   "jump": ["run", "walk", "idle"]
+  }
+  for fallback in fallback_categories.get(category, ["idle", "walk", "run"]):
+   clip = _find_animation_name(String(fallback))
+   if not clip.is_empty():
     break
  if clip.is_empty():
-  return false
+  var clips := animation_player.get_animation_list()
+  if clips.is_empty():
+   return false
+  clip = String(clips[0])
+ print("HERO_ASSASSIN_NATIVE_CLIP_SELECTED: requested=", token, " selected=", clip)
  animation_player.play(clip)
  return true
 

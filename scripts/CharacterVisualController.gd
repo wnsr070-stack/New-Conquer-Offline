@@ -1,7 +1,8 @@
 extends Node3D
 const ROOT := "res://assets/phase3b/"
 const CHARACTER_FILE_IDS := {
-    "archer":"Male_Ranger",
+    "archer":"assassin",
+    "npc_ranger":"Male_Ranger",
     "oriental_assassin":"assassin",
     "trojan":"trojan",
     "warrior":"warrior",
@@ -11,6 +12,7 @@ const CHARACTER_FILE_IDS := {
 }
 const WEAPONS := {
     "archer":"bow",
+    "npc_ranger":"bow",
     "oriental_assassin":"dual_knives",
     "trojan":"dual_blades",
     "warrior":"spear_halberd",
@@ -66,6 +68,21 @@ func build_character(class_id: String, level: int, gender: String = "male") -> v
             instantiated.free()
         return
     character_root.add_child(model)
+    if class_id in ["archer", "oriental_assassin", "ninja"]:
+        var native_players := model.find_children("*", "AnimationPlayer", true, false)
+        if not native_players.is_empty():
+            var native_player := native_players[0] as AnimationPlayer
+            if is_instance_valid(native_player):
+                var native_idle := _find_native_clip(native_player, ["idle", "stand", "breath"])
+                if not native_idle.is_empty():
+                    native_player.play(native_idle)
+                    print("PHASE3B_NATIVE_ASSASSIN_ANIMATION_READY: class=", class_id, " clip=", native_idle)
+                else:
+                    push_warning("PHASE3B_NATIVE_ASSASSIN_IDLE_CLIP_UNAVAILABLE: class=" + class_id + " clips=" + str(native_player.get_animation_list()))
+            else:
+                push_error("PHASE3B_NATIVE_ASSASSIN_ANIMATION_PLAYER_INVALID: class=" + class_id)
+        else:
+            push_error("PHASE3B_NATIVE_ASSASSIN_ANIMATION_PLAYER_MISSING: class=" + class_id)
     var skeleton := _find_skeleton(model)
     if skeleton == null:
         push_error("PHASE3B_CHARACTER_SKELETON_MISSING: " + character_path)
@@ -95,6 +112,16 @@ func build_character(class_id: String, level: int, gender: String = "male") -> v
         " right_bone=", right_bone_name, " right=", right_path,
         " left_bone=", _find_left_hand_bone(skeleton) if class_id in DUAL_CLASSES else "none",
         " left=", is_instance_valid(left_weapon_root))
+
+func _find_native_clip(player: AnimationPlayer, tokens: Array) -> String:
+    if not is_instance_valid(player):
+        return ""
+    for clip_value in player.get_animation_list():
+        var clip := String(clip_value).to_lower().replace("_", "").replace("-", "").replace(" ", "")
+        for token in tokens:
+            if clip.contains(String(token)):
+                return String(clip_value)
+    return ""
 
 func _resolve_character_asset_path(file_id: String, gender: String) -> String:
     if file_id == "assassin":

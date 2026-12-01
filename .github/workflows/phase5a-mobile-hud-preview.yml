@@ -66,22 +66,23 @@ jobs:
             assets/fonts
           key: phase5a-mobile-ui-assets-v9-real-equipment-icons
 
-      - name: Cache approved Phase 3B Ranger Hood and beginner bow GLBs
-        id: ranger_assets
+      - name: Cache native Assassin playable hero, NPC-only Ranger and beginner bow GLBs
+        id: assassin_assets
         uses: actions/cache@v4
         with:
           path: |
+            assets/mounts/hero_assassin.glb
             assets/phase3b/characters/Male_Ranger.glb
             assets/phase3b/weapons/bow_beginner.glb
-          key: phase3b-approved-ranger-bow-v1
+          key: phase5a-native-assassin-bow-v2
 
-      - name: Fetch and verify approved Ranger Hood and bow before Godot import
+      - name: Fetch and verify approved native Assassin and bow before Godot import
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p assets/phase3b/characters assets/phase3b/weapons
-          if [ "${{ steps.ranger_assets.outputs.cache-hit }}" != "true" ]; then
+          if [ "${{ steps.assassin_assets.outputs.cache-hit }}" != "true" ]; then
             test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN secret is required to restore approved Phase 3B hero assets"; exit 1; }
             python3 -m pip install --disable-pip-version-check --no-cache-dir "huggingface_hub>=0.26,<1.0"
             python3 - <<'PY'
@@ -101,11 +102,12 @@ jobs:
               print("PHASE5A_APPROVED_MODEL_FETCHED:", target, "bytes=", target.stat().st_size)
           PY
           else
-            echo "PHASE5A_APPROVED_RANGER_BOW_CACHE_HIT=true"
+            echo "PHASE5A_NATIVE_ASSASSIN_BOW_CACHE_HIT=true"
           fi
           python3 - <<'PY'
           import json, pathlib, struct
           targets = {
+              "assets/mounts/hero_assassin.glb": True,
               "assets/phase3b/characters/Male_Ranger.glb": True,
               "assets/phase3b/weapons/bow_beginner.glb": False,
           }
@@ -121,7 +123,7 @@ jobs:
               doc = json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \\0"))
               if not doc.get("meshes") or (require_skin and not doc.get("skins")):
                   raise SystemExit("PHASE5A_APPROVED_GLTF_GEOMETRY_OR_RIG_MISSING: " + name)
-              print("PHASE5A_APPROVED_REAL_MODEL_VERIFIED:", name,
+              print("PHASE5A_ASSASSIN_HERO_NPC_RANGER_OR_BOW_VERIFIED:", name,
                     "bytes=", len(data), "meshes=", len(doc["meshes"]),
                     "skins=", len(doc.get("skins", [])))
           PY
