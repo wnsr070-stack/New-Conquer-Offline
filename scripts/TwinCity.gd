@@ -24,6 +24,7 @@ var captures := [
 const MOBILE_HUD_SCENE := preload("res://scenes/MobileHUD.tscn")
 var _is_shutting_down := false
 var phase5d_keep_alive := false
+var is_world_ready: bool = false
 
 func _write_boot_trace(step: String) -> void:
     var trace_path := "user://last_boot_trace.txt"
@@ -47,6 +48,7 @@ func _ready() -> void:
         await get_tree().process_frame
         print("PHASE5A_MOBILE_HUD_PREVIEW_FAST_PATH: city_build=false city_assets=false hero_spawn=false hud=true")
         _write_boot_trace("TWIN_CITY_READY")
+        is_world_ready = true
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     var stage_started_ms: int = Time.get_ticks_msec()
@@ -97,6 +99,7 @@ func _ready() -> void:
         await get_tree().process_frame
         print("TWIN_CITY_SETTINGS_TEST_FAST_PATH: city=true wilderness=false rivers=false flora=false npcs=false hero=true hud=true")
         _write_boot_trace("TWIN_CITY_READY")
+        is_world_ready = true
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         _log_stage_timing("settings_test_ready_total", ready_started_ms)
         return
@@ -115,6 +118,7 @@ func _ready() -> void:
         _spawn_playable_hero()
         _capture_phase4a_proofs.call_deferred()
         _write_boot_trace("TWIN_CITY_READY")
+        is_world_ready = true
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
@@ -125,6 +129,7 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
         print("PHASE5A_MOBILE_HUD_PREVIEW_SCENE_READY: TwinCity_only=true wilderness_skipped=true")
         _write_boot_trace("TWIN_CITY_READY")
+        is_world_ready = true
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     if OS.get_environment("MOUNT_SHOWCASE") == "1" and not phase5d_keep_alive:
@@ -134,6 +139,7 @@ func _ready() -> void:
         _capture_mount_showcase.call_deferred()
         print("MOUNT_SHOWCASE_SCENE_READY: TwinCity_only=true wilderness_skipped=true hero_spawned=true")
         _write_boot_trace("TWIN_CITY_READY")
+        is_world_ready = true
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     _write_boot_trace("TC_STEP_5_WILDERNESS")
@@ -165,6 +171,7 @@ func _ready() -> void:
     _set_boot_progress(94.0, "Character and mobile interface ready...")
     await get_tree().process_frame
     _write_boot_trace("TWIN_CITY_READY")
+    is_world_ready = true
     _set_boot_progress(100.0, "World ready. Welcome back!", true)
 
 func _set_boot_progress(value: float, message: String, complete: bool = false) -> void:
