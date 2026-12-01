@@ -1191,83 +1191,16 @@ func _add_character_equipment_slot(column: VBoxContainer,slot: String,caption: S
 func _play_character_idle_animation(root: Node) -> bool:
  if root == null:
   return false
- var players: Array[AnimationPlayer] = []
  for candidate in root.find_children("*","AnimationPlayer",true,false):
   var player := candidate as AnimationPlayer
   if player == null:
    continue
-  players.append(player)
   for animation_name in player.get_animation_list():
    if String(animation_name).to_lower().contains("idle"):
     player.play(String(animation_name))
-    print("PHASE5A_CHARACTER_IDLE_ANIMATION_PLAYING: player=",player.get_path()," animation=",animation_name," source=embedded_case_insensitive")
+    print("PHASE5A_CHARACTER_IDLE_ANIMATION_PLAYING: player=",player.get_path()," animation=",animation_name," source=hero_assassin_glb_embedded")
     return true
- if players.is_empty():
-  var created_player := AnimationPlayer.new()
-  created_player.name = "PreviewSharedAnimationPlayer"
-  created_player.root_node = NodePath("..")
-  root.add_child(created_player)
-  players.append(created_player)
- var shared_library := load("res://assets/phase4/animations/conquer_hero_anims.res") as AnimationLibrary
- if shared_library == null:
-  push_warning("PHASE5A_CHARACTER_SHARED_ANIMATION_LIBRARY_UNAVAILABLE")
-  return false
- var shared_idle_name := ""
- for animation_name in shared_library.get_animation_list():
-  if String(animation_name).to_lower().contains("idle"):
-   shared_idle_name = String(animation_name)
-   break
- if shared_idle_name.is_empty():
-  push_warning("PHASE5A_CHARACTER_SHARED_IDLE_CLIP_MISSING")
-  return false
- var skeleton_matches: Array[Node] = root.find_children("*", "Skeleton3D", true, false)
- var skeleton: Skeleton3D = skeleton_matches[0] as Skeleton3D if not skeleton_matches.is_empty() else null
- if skeleton == null:
-  push_warning("PHASE5A_CHARACTER_IDLE_RETARGET_SKELETON_MISSING")
-  return false
- for player in players:
-  var animation_root := player.get_node_or_null(player.root_node)
-  if animation_root == null:
-   animation_root = player.get_parent()
-  if animation_root == null:
-   continue
-  var preview_animation := shared_library.get_animation(shared_idle_name).duplicate(true) as Animation
-  if preview_animation == null:
-   continue
-  var skeleton_path := animation_root.get_path_to(skeleton)
-  var mapped_tracks := 0
-  for track_index in range(preview_animation.get_track_count() - 1,-1,-1):
-   var track_path := String(preview_animation.track_get_path(track_index))
-   var separator := track_path.rfind(":")
-   if separator < 0:
-    continue
-   var source_bone := track_path.substr(separator + 1)
-   var normalized_source := source_bone.to_lower().replace("_","").replace("-","").replace(" ","").replace(".","").replace(":","")
-   var target_bone := ""
-   for bone_index in range(skeleton.get_bone_count()):
-    var candidate_bone := skeleton.get_bone_name(bone_index)
-    var normalized_candidate := candidate_bone.to_lower().replace("_","").replace("-","").replace(" ","").replace(".","").replace(":","")
-    if normalized_candidate == normalized_source:
-     target_bone = candidate_bone
-     break
-   if target_bone.is_empty():
-    preview_animation.remove_track(track_index)
-   else:
-    preview_animation.track_set_path(track_index,NodePath(String(skeleton_path) + ":" + target_bone))
-    mapped_tracks += 1
-  if mapped_tracks == 0:
-   continue
-  var preview_library := AnimationLibrary.new()
-  if preview_library.add_animation("Idle",preview_animation) != OK:
-   continue
-  if player.has_animation_library("preview_shared"):
-   player.remove_animation_library("preview_shared")
-  if player.add_animation_library("preview_shared",preview_library) != OK:
-   continue
-  player.play("preview_shared/Idle")
-  print("PHASE5A_CHARACTER_IDLE_ANIMATION_PLAYING: player=",player.get_path()," animation=preview_shared/Idle source=shared_library mapped_tracks=",mapped_tracks)
-  return true
- push_warning("PHASE5A_CHARACTER_IDLE_ANIMATION_NOT_FOUND: no embedded or retargetable shared Idle/idle clip")
+ push_warning("PHASE5A_CHARACTER_IDLE_ANIMATION_NOT_FOUND: no embedded Idle/idle clip in hero_assassin.glb")
  return false
 
 func _toggle_mount() -> void:
