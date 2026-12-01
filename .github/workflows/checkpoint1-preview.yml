@@ -335,6 +335,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p assets/ui/borders assets/ui/slots assets/ui/buttons assets/ui/skills assets/ui/menu assets/icons/rpg assets/fonts
+          find assets/icons/rpg -maxdepth 1 -type f -iname '*.png' -delete
           rm -rf /tmp/kenney
           trap 'rm -rf /tmp/kenney' EXIT
           git clone --depth 1 https://github.com/shorepine/kenney.git /tmp/kenney
@@ -467,7 +468,7 @@ jobs:
                   raise SystemExit("Not enough distinct real PNG artworks for category: " + category)
               source = candidates[0][0]
               used_icon_sources.add(str(source))
-              copy_png(source, f"assets/icons/rpg/{category}__1__{source.name}")
+              copy_png(source, f"assets/icons/rpg/{category}__1.png")
               copied += 1
           
           # Required menu artwork: every visible quick action gets a real PNG.
@@ -528,7 +529,7 @@ jobs:
             echo "PHASE5A_MENU_ICON_OK: $file"
           done
           for file in bow sword dagger armor helmet boots ring necklace potion gem skill fan tower wing steed mount_whip mount_skin garment weapon_accessory; do
-            if find assets/icons/rpg -maxdepth 1 -type f -iname "${file}__*.png" -print -quit | grep -q .; then
+            if test -s "assets/icons/rpg/${file}__1.png"; then
               echo "PHASE5A_RPG_CATEGORY_OK: $file"
             else
               echo "::error::Required equipment icon category missing: $file"
