@@ -1,6 +1,6 @@
 extends SceneTree
 ## Policy-compliant Phase 4D portrait proof:
-## Armor/headgear remain icon+stats only; Ranger Hood is the hero's sole head appearance.
+## Armor/headgear remain icon+stats only; The Oriental Assassin GLB is the shared playable hero model.
 func _initialize() -> void:
  call_deferred("_run_capture")
 
@@ -56,7 +56,7 @@ func _run_capture() -> void:
   _fail("gear_plus12_state_invalid")
   return
  if not vfx.attach_character_aura(hero,12,false):
-  _fail("ranger_hood_set_aura_attach_failed")
+  _fail("assassin_hero_set_aura_attach_failed")
   return
  var bow_socket := hero.find_child("HeroWeapon_bow_hand_l",true,false) as Node3D
  if bow_socket == null or bow_socket.get_child_count()==0:
@@ -79,7 +79,7 @@ func _run_capture() -> void:
  if old_camera != null:
   old_camera.current = false
  var camera := Camera3D.new()
- camera.name = "Phase4D_Ranger_Hood_Portrait_Camera"
+ camera.name = "Phase4D_Assassin_Portrait_Camera"
  camera.fov = 47.0
  camera.near = 0.05
  camera.far = 500.0
@@ -97,7 +97,7 @@ func _run_capture() -> void:
  overlay.add_child(panel)
  var stack := VBoxContainer.new()
  panel.add_child(stack)
- var labels := ["PHASE 4D — APPROVED RANGER APPEARANCE","RANGER HOOD: ORIGINAL HERO MODEL","ARMOR SLOT: Reinforced Metal Royal +12 (ICON / STATS)","HEADGEAR SLOT: Knight Helmet II Royal +12 (ICON / STATS)","WEAPON: Super Bow +12 — SPRITE AURA"]
+ var labels := ["PHASE 4D — ORIENTAL ASSASSIN APPEARANCE","ORIENTAL ASSASSIN: ORIGINAL HERO MODEL","ARMOR SLOT: Reinforced Metal Royal +12 (ICON / STATS)","HEADGEAR SLOT: Knight Helmet II Royal +12 (ICON / STATS)","WEAPON: Super Bow +12 — SPRITE AURA"]
  for i in range(labels.size()):
   var label := Label.new()
   label.text = labels[i]
@@ -107,15 +107,11 @@ func _run_capture() -> void:
  if animation_player == null:
   _fail("hero_animation_player_missing_for_idle_capture")
   return
- var idle_animation := ""
- for animation_name in animation_player.get_animation_list():
-  if str(animation_name) == "Idle" or str(animation_name).ends_with("/Idle"):
-   idle_animation = str(animation_name)
-   break
- if idle_animation.is_empty():
-  _fail("approved_idle_stance_animation_missing")
+ if not bool(hero.call("_play_hero_animation", "Idle")):
+  _fail("assassin_native_idle_animation_missing")
   return
  animation_player.stop()
+ var idle_animation := String(animation_player.current_animation)
  animation_player.play(idle_animation)
  animation_player.seek(0.0,true)
  for frame in range(6):
@@ -136,7 +132,7 @@ func _run_capture() -> void:
  if png_bytes < 20000 or image.get_width()!=1600 or image.get_height()!=1000:
   _fail("equipment_proof_png_invalid: bytes="+str(png_bytes)+" size="+str(image.get_size()))
   return
- print("PHASE4D_EQUIPMENT_VISUAL_PLUS12_OK: weapon=12 armor=12 helmet=12 ranger_hood_only=true 3d_armor_headgear=false")
+ print("PHASE4D_EQUIPMENT_VISUAL_PLUS12_OK: weapon=12 armor=12 helmet=12 assassin_native_model=true 3d_armor_headgear=false")
  print("PHASE4D_EQUIPMENT_CAPTURE_PNG_OK: ",output_path," bytes=",png_bytes," dimensions=1600x1000")
  quit(0)
 
