@@ -477,9 +477,9 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
  var trace_active := _phase5d_trace_before_world_ready()
- if trace_active:
-  if Engine.get_physics_frames() >= 24 and not _phase5d_physics_threshold_logged:
-   _phase5d_physics_threshold_logged = true
+ var threshold_trace := trace_active and Engine.get_physics_frames() >= 24 and not _phase5d_physics_threshold_logged
+ if threshold_trace:
+  _phase5d_physics_threshold_logged = true
   print("HERO_PHYS_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
  if trace_active: print("HERO_PHYS_INPUT_BEGIN: ticks_ms=", Time.get_ticks_msec())
  var input_dir := Input.get_vector("move_left","move_right","move_forward","move_back")
@@ -521,7 +521,7 @@ func _physics_process(delta: float) -> void:
   if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_BEGIN: ticks_ms=", Time.get_ticks_msec())
   move_and_slide()
   if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_END: ticks_ms=", Time.get_ticks_msec())
- if trace_active:
+ if threshold_trace:
   print("HERO_PHYS_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 
 func _unhandled_input(event: InputEvent) -> void:
