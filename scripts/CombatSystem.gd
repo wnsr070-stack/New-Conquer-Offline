@@ -187,7 +187,14 @@ func _grant_combat_xp(delta: float) -> void:
   if state != null: state.add_xp(value)
 
 func _is_alive_monster(node: Node) -> bool:
- return node != null and is_instance_valid(node) and node.has_method("is_dead") and not node.is_dead() and int(node.get("current_hp")) > 0
+ if node == null or not is_instance_valid(node) or not node is Node3D:
+  return false
+ var monster := node as Node3D
+ if not monster.is_visible_in_tree():
+  return false
+ if monster.has_method("is_sleeping") and bool(monster.call("is_sleeping")):
+  return false
+ return monster.has_method("is_dead") and not monster.is_dead() and int(monster.get("current_hp")) > 0
 
 func _equipped_weapon_family() -> String:
  var gear := get_node_or_null("/root/GearSystem")

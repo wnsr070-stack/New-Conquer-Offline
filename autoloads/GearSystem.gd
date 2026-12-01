@@ -5,13 +5,21 @@ var initialized := false
 var database: Node
 var equipped: Dictionary = {}
 func _ready() -> void:
+ var state := get_node_or_null("/root/GameState")
+ if state != null and state.has_signal("state_loaded") and not state.state_loaded.is_connected(_on_state_loaded):
+  state.state_loaded.connect(_on_state_loaded)
  _initialize()
 func _initialize() -> void:
  database = get_node_or_null("/root/GearDatabase")
- var state := get_node_or_null("/root/GameState")
- if state != null: equipped = state.player_data.get("equipped",{}).duplicate(true)
+ _on_state_loaded()
  initialized = database != null and database.initialized
  print("PHASE3B_GEAR_SYSTEM_READY: database_dependency=",initialized)
+func _on_state_loaded() -> void:
+ var state := get_node_or_null("/root/GameState")
+ if state == null:
+  return
+ var saved_equipped: Variant = state.player_data.get("equipped",{})
+ equipped = saved_equipped.duplicate(true) if saved_equipped is Dictionary else {}
 func equip_weapon(item_id: String,class_id: String) -> bool:
  if database == null: return false
  var item: Dictionary = database.get_item(item_id)

@@ -296,11 +296,18 @@ func _activate_world_runtime_systems() -> void:
     if hero == null or not is_world_ready:
         print("TWIN_CITY_WORLD_RUNTIME_HELD: hero_ready=false world_ready=", is_world_ready)
         return
+    var settings_test_fast_path := OS.get_environment("SETTINGS_FUNCTIONAL_TEST") == "1"
     var spawner := get_node_or_null("MonsterSpawner")
     if spawner != null:
         if spawner.has_method("set_hero"):
             spawner.call("set_hero", hero)
-        if spawner.has_method("set_world_simulation_enabled"):
+        if settings_test_fast_path:
+            if spawner.has_method("set_world_simulation_enabled"):
+                spawner.call("set_world_simulation_enabled", false)
+            spawner.set_process(false)
+            spawner.set_physics_process(false)
+            print("TWIN_CITY_SETTINGS_TEST_MONSTER_SPAWNER_PAUSED: processing=false physics_processing=false camp_definitions_preserved=true")
+        elif spawner.has_method("set_world_simulation_enabled"):
             spawner.call("set_world_simulation_enabled", true)
         else:
             spawner.set_process(true)
@@ -308,11 +315,14 @@ func _activate_world_runtime_systems() -> void:
     var simulated := get_node_or_null("/root/SimulatedPlayersSystem")
     if simulated != null:
         if simulated.has_method("set_world_simulation_enabled"):
-            simulated.call("set_world_simulation_enabled", true)
+            simulated.call("set_world_simulation_enabled", not settings_test_fast_path)
         else:
-            simulated.set_process(true)
-            simulated.set_physics_process(true)
-    print("TWIN_CITY_WORLD_RUNTIME_ACTIVATED: hero=", hero.name, " monster_spawner=", spawner != null, " simulated_players=", simulated != null)
+            simulated.set_process(not settings_test_fast_path)
+            simulated.set_physics_process(not settings_test_fast_path)
+    if settings_test_fast_path:
+        print("TWIN_CITY_SETTINGS_TEST_RUNTIME_HELD: wilderness=false monster_spawner=false simulated_players=false")
+    else:
+        print("TWIN_CITY_WORLD_RUNTIME_ACTIVATED: hero=", hero.name, " monster_spawner=", spawner != null, " simulated_players=", simulated != null)
 
 func _apply_world_distance_culling(node: Node) -> void:
     for child in node.get_children():

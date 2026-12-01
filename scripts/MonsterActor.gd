@@ -256,23 +256,37 @@ func _world_ready() -> bool:
 			return bool(scene.get("is_world_ready"))
 	return false
 
+func is_sleeping() -> bool:
+	return _sleeping
+
 func set_sleeping(sleeping: bool) -> void:
 	_sleeping = sleeping
 	visible = not sleeping
 	set_process(not sleeping and _world_ready())
 	set_physics_process(not sleeping and _world_ready())
 	_set_collision_shapes_enabled(self, not sleeping)
-	if _animation_player != null:
-		if sleeping:
-			_animation_player.pause()
-		elif not _dead and not embedded_idle_clip.is_empty():
-			_animation_player.play(embedded_idle_clip)
+	if sleeping:
+		_stop_active_animation_players(self)
+		if _death_tween != null and _death_tween.is_valid():
+			_death_tween.pause()
+	elif _death_tween != null and _death_tween.is_valid():
+		_death_tween.play()
+	elif _animation_player != null and not _dead and not embedded_idle_clip.is_empty():
+		_animation_player.play(embedded_idle_clip)
 	if _respawn_timer != null:
 		if sleeping:
 			_respawn_timer.stop()
 		elif _dead and _respawn_timer.is_stopped():
 			_respawn_timer.start(rest_secs)
 	print("MONSTER_ACTOR_SLEEP_STATE: id=", definition.get("id", ""), " sleeping=", sleeping)
+
+func _stop_active_animation_players(node: Node) -> void:
+	for child in node.get_children():
+		if child is AnimationPlayer:
+			var player := child as AnimationPlayer
+			if player.is_playing():
+				player.stop()
+		_stop_active_animation_players(child)
 
 func _set_collision_shapes_enabled(node: Node, enabled: bool) -> void:
 	for child in node.get_children():

@@ -166,6 +166,9 @@ func set_world_simulation_enabled(enabled: bool) -> void:
 	var ready_to_run := enabled and _world_ready() and _find_hero() != null
 	set_process(ready_to_run)
 	set_physics_process(ready_to_run)
+	if not ready_to_run:
+		for actor_id in _active_actors.keys().duplicate():
+			_release_actor(String(actor_id))
 	print("SIMULATED_PLAYERS_WORLD_SIMULATION: enabled=", ready_to_run, " hero=", _find_hero() != null, " world_ready=", _world_ready())
 
 func _world_ready() -> bool:

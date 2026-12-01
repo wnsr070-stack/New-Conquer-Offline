@@ -142,6 +142,7 @@ func _on_loot_collected(data: Dictionary) -> void:
  var amount := maxi(1,int(data.get("amount",1)))
  var active: Dictionary = s.player_data.get("active_quests",{})
  for id in active.keys():
+  if not _catalog.has(id): continue
   if String(_catalog[id].objective) == "collect": _advance(id,amount)
  _on_inventory_changed(item_id,s.get_item_count(item_id))
 func _on_inventory_changed(item_id: String, total: int) -> void:
@@ -149,6 +150,7 @@ func _on_inventory_changed(item_id: String, total: int) -> void:
  if s == null: return
  var active: Dictionary = s.player_data.get("active_quests",{})
  for id in active.keys():
+  if not _catalog.has(id): continue
   var obj := String(_catalog[id].objective)
   var count := 0
   match obj:
@@ -181,6 +183,7 @@ func _on_npc_interacted(npc_id: String,_role: String) -> void:
  if s==null: return
  var active: Dictionary=s.player_data.get("active_quests",{})
  for id in active.keys():
+  if not _catalog.has(id): continue
   var d: Dictionary=_catalog[id]
   if d.npc_id==npc_id and d.objective in ["visit","promotion","event","socket","talisman"]: _advance(id,1)
 func _on_monster_killed(monster: Node3D) -> void:
@@ -194,11 +197,12 @@ func _on_monster_killed(monster: Node3D) -> void:
  var elite:=bool(data.get("is_elite",false))
  var active: Dictionary=s.player_data.get("active_quests",{})
  for id in active.keys():
+  if not _catalog.has(id): continue
   var obj:=String(_catalog[id].objective)
   if obj in ["kill_any","kill_types"] or (obj=="kill_boss" and boss) or (obj=="kill_elite" and elite) or (obj=="kill_demon" and ("demon" in tags or "devil" in tags)) or (obj=="kill_mouse" and "mouse" in tags) or (obj=="kill_snake" and "snake" in tags) or (obj=="kill_bandit" and "bandit" in tags) or (obj=="kill_ape" and ("ape" in tags or "macaque" in tags)) or (obj=="kill_desert" and ("desert" in tags or "scorpion" in tags)) or (obj=="kill_bird" and "bird" in tags): _advance(id,1)
 func _advance(id: String,amount: int) -> void:
  var s:=_state()
- if s==null or not s.player_data.get("active_quests",{}).has(id): return
+ if s==null or not s.player_data.get("active_quests",{}).has(id) or not _catalog.has(id): return
  var active: Dictionary=s.player_data["active_quests"].duplicate(true)
  var record: Dictionary=active[id]
  if String(record.get("status","ACTIVE"))=="READY_TO_CLAIM": return
