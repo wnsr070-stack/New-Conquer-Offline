@@ -146,10 +146,7 @@ func _normalize_hero_scale() -> void:
  # scale before measuring; retain authored child transforms and the skin rig.
  hero_model.scale = Vector3.ONE
  hero_model.force_update_transform()
- var await_started_ms: int = Time.get_ticks_msec()
- print("HERO_TRACE_STEP: stage=normalize_wait_1_begin ticks_ms=", await_started_ms)
- await get_tree().process_frame
- print("HERO_TRACE_STEP: stage=normalize_wait_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
+ print("HERO_TRACE_STEP: stage=normalize_root_scale_synced ticks_ms=", Time.get_ticks_msec())
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var aabb_started_ms: int = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=local_aabb_begin ticks_ms=", aabb_started_ms)
@@ -162,10 +159,7 @@ func _normalize_hero_scale() -> void:
  var factor := target_world_height / local_bounds.size.y
  hero_model.scale = Vector3.ONE * factor
  hero_model.force_update_transform()
- await_started_ms = Time.get_ticks_msec()
- print("HERO_TRACE_STEP: stage=normalize_wait_2_begin ticks_ms=", await_started_ms)
- await get_tree().process_frame
- print("HERO_TRACE_STEP: stage=normalize_wait_2_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
+ print("HERO_TRACE_STEP: stage=normalize_factor_synced ticks_ms=", Time.get_ticks_msec(), " factor=", factor)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  aabb_started_ms = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=global_aabb_1_begin ticks_ms=", aabb_started_ms)
@@ -178,14 +172,11 @@ func _normalize_hero_scale() -> void:
  var correction := target_world_height / measured_world_height
  hero_model.scale *= correction
  hero_model.force_update_transform()
- await_started_ms = Time.get_ticks_msec()
- print("HERO_TRACE_STEP: stage=normalize_wait_3_begin ticks_ms=", await_started_ms)
- await get_tree().process_frame
- print("HERO_TRACE_STEP: stage=normalize_wait_3_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
+ print("HERO_TRACE_STEP: stage=normalize_correction_synced ticks_ms=", Time.get_ticks_msec(), " correction=", correction)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  aabb_started_ms = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=global_aabb_final_begin ticks_ms=", aabb_started_ms)
- measured_model_height = _measure_hero_global_aabb_height()
+ var measured_model_height := _measure_hero_global_aabb_height()
  print("HERO_TRACE_STEP: stage=global_aabb_final_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - aabb_started_ms, " height=", measured_model_height)
  print("HERO_TRACE_STEP: stage=normalize_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms)
  var global_scale := hero_model.global_transform.basis.get_scale()
