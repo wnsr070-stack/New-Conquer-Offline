@@ -154,7 +154,7 @@ func spawn_city_npcs(city_root: Node3D) -> void:
    continue
   character.name = "ImportedCharacterVisualController"
   npc.add_child(character)
-  character.call("build_character","archer",1,"male")
+  character.call("build_character","npc_ranger",1,"male")
   if not bool(character.get("assets_ready")):
    var resolved_source := String(character.call("_resolve_character_asset_path","Male_Ranger","male"))
    push_error("NPC_IMPORTED_CHARACTER_BUILD_FAILED: id="+npc_id+
