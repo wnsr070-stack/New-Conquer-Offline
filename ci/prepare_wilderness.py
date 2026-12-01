@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prepare approved CC0 Leafy Grass maps and wilderness GLBs for Checkpoint 2."""
-import hashlib, json, os, subprocess
+import hashlib, json, os, shutil, subprocess
 from pathlib import Path
 import requests
 from huggingface_hub import HfApi, hf_hub_download
@@ -9,6 +9,8 @@ REPO = "ZzwahwahzZ/clash-of-legends-terrain-assets"
 ROOT = Path(".cache/hf-assets")
 EXT = ROOT / "wilderness"
 EXT.mkdir(parents=True, exist_ok=True)
+PROJECT_TEXTURE_ROOT = Path("assets/runtime_hf_cache/wilderness")
+PROJECT_TEXTURE_ROOT.mkdir(parents=True, exist_ok=True)
 TOKEN = os.environ.get("HF_TOKEN")
 if not TOKEN:
     raise RuntimeError("HF_TOKEN is required for Checkpoint 2 asset upload")
@@ -48,6 +50,7 @@ maps = {
 textures=[]
 for name,url in maps.items():
     path=fetch(url, EXT/name)
+    shutil.copy2(path, PROJECT_TEXTURE_ROOT/name)
     api.upload_file(path_or_fileobj=str(path), path_in_repo=f"assets/wilderness/leafy_grass/{name}", repo_id=REPO, repo_type="dataset")
     textures.append({"file":name,"path":f"assets/wilderness/leafy_grass/{name}","bytes":path.stat().st_size,"sha256":sha(path),"license":"CC0","source":("https://polyhaven.com/a/leafy_grass" if name.startswith("leafy_grass_") else ("https://polyhaven.com/a/rock_boulder_dry" if name.startswith("rock_boulder_dry_") else ("https://polyhaven.com/a/sand_01" if name.startswith("sand_01_") else "https://polyhaven.com/a/snow_02")))})
     print("LEAFY_GRASS_MAP_UPLOADED:", name, path.stat().st_size)
@@ -87,14 +90,15 @@ for asset_id,repo_path in models.items():
     print("WILDERNESS_GLB_OK:",asset_id,"meshes=",len(gltf["meshes"]),"accessors_with_bounds=",bounded,"bytes=",len(data))
 
 for name in maps:
-    catalog[name.rsplit(".",1)[0]]={"path":str(EXT/name),"kind":"texture"}
+    catalog[name.rsplit(".",1)[0]]={"path":f"res://assets/runtime_hf_cache/wilderness/{name}","kind":"texture"}
 for prefix in ["rock_boulder_dry", "sand_01", "snow_02"]:
     for suffix in ["diffuse", "normal", "roughness"]:
         key=f"{prefix}_{suffix}"
         candidate=EXT/f"{key}.png"
         if not candidate.exists(): candidate=EXT/f"{key}.jpg"
         if not candidate.exists(): raise RuntimeError(f"Prepared texture map missing: {key}")
-        catalog[key]={"path":str(candidate),"kind":"texture"}
+        shutil.copy2(candidate, PROJECT_TEXTURE_ROOT/candidate.name)
+        catalog[key]={"path":f"res://assets/runtime_hf_cache/wilderness/{candidate.name}","kind":"texture"}
 catalog_path.write_text(json.dumps(catalog,indent=2))
 manifest={"source":"Poly Haven Leafy Grass CC0","textures":textures,"models":report,"cache_schema":"wilderness-checkpoint2-v2-no-cartoon-biome"}
 (ROOT/"wilderness_checkpoint2_manifest.json").write_text(json.dumps(manifest,indent=2))
