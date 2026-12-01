@@ -41,8 +41,8 @@ func _run() -> void:
             return
         _hero = get_first_node_in_group(HERO_GROUP) as Node3D
         if is_instance_valid(_hero) and (_scene.is_node_ready() or bool(_scene.get("is_world_ready"))):
+            print("PHASE5D_TWIN_CITY_READY_GATE_OK: frame=", frame)
             break
-    print("PHASE5D_TWIN_CITY_READY_GATE_OK: frame=", frame)
     if not is_instance_valid(_hero):
         _fail("actual player-group TwinCityPlayableHero did not spawn")
         return
