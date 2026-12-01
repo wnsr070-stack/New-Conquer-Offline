@@ -43,10 +43,8 @@ func _run() -> void:
         _hero = get_first_node_in_group(HERO_GROUP) as Node3D
         if frame % 10 == 0:
             print("PHASE5D_WAIT_FRAME=", frame, " hero=", is_instance_valid(_hero), " ready=", _scene.is_node_ready(), " world_ready=", _scene.get("is_world_ready"))
-            OS.flush_stdout()
         if is_instance_valid(_hero) and (_scene.is_node_ready() or bool(_scene.get("is_world_ready"))):
             print("PHASE5D_TWIN_CITY_READY_GATE_OK: frame=", frame)
-            OS.flush_stdout()
             readiness_gate_passed = true
             break
     if not readiness_gate_passed:
