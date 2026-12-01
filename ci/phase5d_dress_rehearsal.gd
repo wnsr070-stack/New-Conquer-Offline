@@ -5,6 +5,23 @@ const WING_ID := "wing_sky_feather_p12"
 const STEED_ID := "preview_steed_p0"
 const GOLD_RETRY_LIMIT := 16
 
+class Phase5DSentinel extends Node:
+    var sentinel_label: String = ""
+    var _process_logged: bool = false
+    var _physics_logged: bool = false
+
+    func _process(_delta: float) -> void:
+        if _process_logged:
+            return
+        _process_logged = true
+        print("PHASE5D_SENTINEL_" + sentinel_label + "_PROCESS: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
+
+    func _physics_process(_delta: float) -> void:
+        if _physics_logged:
+            return
+        _physics_logged = true
+        print("PHASE5D_SENTINEL_" + sentinel_label + "_PHYSICS: ticks_ms=", Time.get_ticks_msec(), " physics_frames=", Engine.get_physics_frames())
+
 var _scene: Node
 var _hero: Node3D
 var _gear: Node
@@ -32,8 +49,41 @@ func _run() -> void:
     _scene.set("phase5d_keep_alive", true)
     _scene.set_meta("phase5d_keep_alive", true)
     print("PHASE5D_TWIN_CITY_AUTOCAPTURE_DISABLED: keep_alive=true ci_capture=0 phase4a_capture=0 mount_showcase=0")
+
+    # Bracket the scene's frame callbacks with always-processing sentinels.
+    var first_sentinel := Phase5DSentinel.new()
+    first_sentinel.name = "Phase5DSentinelFirst"
+    first_sentinel.sentinel_label = "FIRST"
+    first_sentinel.process_mode = Node.PROCESS_MODE_ALWAYS
+    first_sentinel.process_priority = -2147483647
+    first_sentinel.set_process(true)
+    first_sentinel.set_physics_process(true)
+    root.add_child(first_sentinel)
+
     root.add_child(_scene)
+
+    var last_sentinel := Phase5DSentinel.new()
+    last_sentinel.name = "Phase5DSentinelLast"
+    last_sentinel.sentinel_label = "LAST"
+    last_sentinel.process_mode = Node.PROCESS_MODE_ALWAYS
+    last_sentinel.process_priority = 2147483647
+    last_sentinel.set_process(true)
+    last_sentinel.set_physics_process(true)
+    root.add_child(last_sentinel)
+
     current_scene = _scene
+
+    print("PHASE5D_TREE_PROCESS_DIAGNOSTICS_BEGIN: tree_paused=", get_tree().paused, " root_process_mode=", root.process_mode, " scene_process_mode=", _scene.process_mode, " root_paused=", get_tree().paused, " scene_paused=", get_tree().paused)
+    var diagnostic_nodes: Array[Node] = [root]
+    diagnostic_nodes.append_array(root.find_children("*", "Node", true, false))
+    for diagnostic_node in diagnostic_nodes:
+        if not diagnostic_node.is_processing() and not diagnostic_node.is_physics_processing():
+            continue
+        var diagnostic_script: Script = diagnostic_node.get_script() as Script
+        var diagnostic_script_path := diagnostic_script.resource_path if diagnostic_script != null else "<none>"
+        print("PHASE5D_TREE_PROCESS_NODE: path=", diagnostic_node.get_path(), " type=", diagnostic_node.get_class(), " script=", diagnostic_script_path, " processing=", diagnostic_node.is_processing(), " physics_processing=", diagnostic_node.is_physics_processing(), " process_mode=", diagnostic_node.process_mode)
+    print("PHASE5D_TREE_PROCESS_DIAGNOSTICS_END: node_count=", diagnostic_nodes.size())
+
     var readiness_gate_passed := false
     for frame in range(240):
         var wait_started_ms: int = Time.get_ticks_msec()
