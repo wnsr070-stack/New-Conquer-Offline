@@ -82,8 +82,8 @@ func _run_functional_tests() -> void:
     if test_monster_spawner != null:
         test_monster_spawner.set_process(false)
         test_monster_spawner.set_physics_process(false)
-        await get_tree().process_frame
-        await get_tree().process_frame
+        await process_frame
+        await process_frame
     var preserved_camp_count: int = test_monster_spawner.get("spawn_points").size() if test_monster_spawner != null else 0
     _check(test_monster_spawner != null and not test_monster_spawner.is_processing()
         and not test_monster_spawner.is_physics_processing() and preserved_camp_count > 0,
