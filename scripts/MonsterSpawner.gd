@@ -200,12 +200,21 @@ func _find_hero() -> Node3D:
 	return null
 
 func _process(_delta: float) -> void:
+	var trace_active := _phase5d_trace_before_world_ready()
+	if trace_active:
+		print("MS_PROC_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
 	if not is_instance_valid(hero):
+		if trace_active: print("MS_PROC_FIND_HERO_BEGIN: ticks_ms=", Time.get_ticks_msec())
 		var candidate := _find_hero()
 		if candidate is Node3D:
 			hero = candidate
+		if trace_active: print("MS_PROC_FIND_HERO_END: ticks_ms=", Time.get_ticks_msec(), " hero_valid=", is_instance_valid(hero))
 	if is_instance_valid(hero):
+		if trace_active: print("MS_PROC_DISTANCE_ACTIVATION_BEGIN: ticks_ms=", Time.get_ticks_msec())
 		_update_distance_activation()
+		if trace_active: print("MS_PROC_DISTANCE_ACTIVATION_END: ticks_ms=", Time.get_ticks_msec())
+	if trace_active:
+		print("MS_PROC_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
 
 func _update_distance_activation() -> void:
 	active_spawn_points = 0
@@ -361,3 +370,13 @@ func get_monster_camp_city(monster_id: String) -> String:
 		if String(boss.id) == monster_id:
 			return String(boss.city)
 	return ""
+
+
+func _phase5d_trace_before_world_ready() -> bool:
+	var ancestor: Node = self
+	while is_instance_valid(ancestor):
+		for property_info in ancestor.get_property_list():
+			if String(property_info.get("name", "")) == "is_world_ready":
+				return not bool(ancestor.get("is_world_ready"))
+		ancestor = ancestor.get_parent()
+	return false

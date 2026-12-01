@@ -7,20 +7,22 @@ const GOLD_RETRY_LIMIT := 16
 
 class Phase5DSentinel extends Node:
     var sentinel_label: String = ""
-    var _process_logged: bool = false
-    var _physics_logged: bool = false
+    var scene_ref: Node
+
+    func _is_world_ready() -> bool:
+        return not is_instance_valid(scene_ref) or bool(scene_ref.get("is_world_ready"))
 
     func _process(_delta: float) -> void:
-        if _process_logged:
+        if _is_world_ready():
+            set_process(false)
             return
-        _process_logged = true
-        print("PHASE5D_SENTINEL_" + sentinel_label + "_PROCESS: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
+        print("PHASE5D_SENTINEL_" + sentinel_label + "_PROCESS: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 
     func _physics_process(_delta: float) -> void:
-        if _physics_logged:
+        if _is_world_ready():
+            set_physics_process(false)
             return
-        _physics_logged = true
-        print("PHASE5D_SENTINEL_" + sentinel_label + "_PHYSICS: ticks_ms=", Time.get_ticks_msec(), " physics_frames=", Engine.get_physics_frames())
+        print("PHASE5D_SENTINEL_" + sentinel_label + "_PHYSICS: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 
 var _scene: Node
 var _hero: Node3D
@@ -54,6 +56,7 @@ func _run() -> void:
     var first_sentinel := Phase5DSentinel.new()
     first_sentinel.name = "Phase5DSentinelFirst"
     first_sentinel.sentinel_label = "FIRST"
+    first_sentinel.scene_ref = _scene
     first_sentinel.process_mode = Node.PROCESS_MODE_ALWAYS
     first_sentinel.process_priority = -2147483647
     first_sentinel.set_process(true)
@@ -65,6 +68,7 @@ func _run() -> void:
     var last_sentinel := Phase5DSentinel.new()
     last_sentinel.name = "Phase5DSentinelLast"
     last_sentinel.sentinel_label = "LAST"
+    last_sentinel.scene_ref = _scene
     last_sentinel.process_mode = Node.PROCESS_MODE_ALWAYS
     last_sentinel.process_priority = 2147483647
     last_sentinel.set_process(true)
@@ -96,7 +100,7 @@ func _run() -> void:
         _hero = get_first_node_in_group(HERO_GROUP) as Node3D
         if frame % 10 == 0:
             print("PHASE5D_WAIT_FRAME=", frame, " hero=", is_instance_valid(_hero), " ready=", _scene.is_node_ready(), " world_ready=", _scene.get("is_world_ready"))
-        if is_instance_valid(_hero) and (_scene.is_node_ready() or bool(_scene.get("is_world_ready"))):
+        if is_instance_valid(_hero) and bool(_scene.get("is_world_ready")):
             print("PHASE5D_TWIN_CITY_READY_GATE_OK: frame=", frame)
             readiness_gate_passed = true
             break
