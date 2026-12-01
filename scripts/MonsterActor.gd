@@ -44,7 +44,7 @@ var _death_tween: Tween
 var _model_height := 1.8
 var empty_mesh_nodes_removed := 0
 
-func configure(data: Dictionary, model_path: String, king: bool, boss: bool, center: Vector3) -> bool:
+func configure(data: Dictionary, model_path: String, king: bool, boss: bool, center: Vector3, cached_scene: PackedScene = null) -> bool:
 	definition = data.duplicate(true)
 	is_king = king
 	is_boss = boss
@@ -55,10 +55,12 @@ func configure(data: Dictionary, model_path: String, king: bool, boss: bool, cen
 	rest_secs = maxf(0.1, float(definition.get("rest_secs", 5.0)))
 	_rng.randomize()
 
-	if not ResourceLoader.exists(model_path):
-		push_error("MonsterActor: Phase 3B GLB missing: " + model_path)
-		return false
-	var packed := load(model_path) as PackedScene
+	var packed := cached_scene
+	if packed == null:
+		if not ResourceLoader.exists(model_path):
+			push_error("MonsterActor: Phase 3B GLB missing: " + model_path)
+			return false
+		packed = load(model_path) as PackedScene
 	if packed == null:
 		push_error("MonsterActor: GLB PackedScene failed: " + model_path)
 		return false

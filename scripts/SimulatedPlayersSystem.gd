@@ -9,6 +9,7 @@ const MAX_ACTIVE_PLAYERS := 30
 const TOTAL_PLAYERS := 85
 const HUNTER_COUNT := 15
 const VISIBLE_HUNTERS := 4
+const MAX_SPAWNS_PER_FRAME := 2
 const CITY_COUNTS := {
 	"TwinCity": 30,
 	"PhoenixCastle": 10,
@@ -58,6 +59,9 @@ var _chat_clock := 0.0
 var _chat_history: Array[Dictionary] = []
 var _hero_scene: PackedScene
 var _mount_scenes: Dictionary = {}
+var _pending_actor_spawns: Array[Dictionary] = []
+var _last_spawn_frame: int = -1
+var _spawns_this_frame: int = 0
 var _last_chat_channel_index := 0
 
 func _ready() -> void:
@@ -137,6 +141,7 @@ func _process(delta: float) -> void:
 		_chat_clock = 0.0
 		post_simulated_chat_message(["world", "trade", "team"][_rng.randi_range(0, 2)])
 	if _sync_clock < 0.35:
+		_spawn_pending_actors()
 		return
 	_sync_clock = 0.0
 	var hero := _find_hero()
@@ -152,6 +157,7 @@ func _process(delta: float) -> void:
 		_scene_root = current_scene
 		_last_city = city
 	_sync_active_actors(hero, city)
+	_spawn_pending_actors()
 	_update_active_actors(delta, hero)
 
 func _find_hero() -> Node3D:
@@ -201,17 +207,33 @@ func _sync_active_actors(hero: Node3D, city: String) -> void:
 	for actor_id in _active_actors.keys():
 		if not wanted.has(String(actor_id)):
 			_release_actor(String(actor_id))
+	var next_pending: Array[Dictionary] = []
 	for entry in candidates:
 		var actor_id := String(entry.id)
 		if not _active_actors.has(actor_id):
-			_spawn_actor(entry)
-		entry.active = true
-		var actor: Node3D = _active_actors.get(actor_id) as Node3D
-		if is_instance_valid(actor):
-			entry.actor = actor
-			if bool(entry.hunter) or String(entry.role) == "gate_road":
-				actor.global_position = entry.current_position
-	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " max=", MAX_ACTIVE_PLAYERS, " radius=55m")
+			next_pending.append(entry)
+		else:
+			entry.active = true
+			var actor: Node3D = _active_actors.get(actor_id) as Node3D
+			if is_instance_valid(actor):
+				entry.actor = actor
+				if bool(entry.hunter) or String(entry.role) == "gate_road":
+					actor.global_position = entry.current_position
+	_pending_actor_spawns = next_pending
+	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size(), " max=", MAX_ACTIVE_PLAYERS, " radius=55m")
+
+func _spawn_pending_actors() -> void:
+	var frame_index := Engine.get_process_frames()
+	if _last_spawn_frame != frame_index:
+		_last_spawn_frame = frame_index
+		_spawns_this_frame = 0
+	while _spawns_this_frame < MAX_SPAWNS_PER_FRAME and not _pending_actor_spawns.is_empty():
+		var entry := _pending_actor_spawns.pop_front()
+		var actor_id := String(entry.id)
+		if _active_actors.has(actor_id) or String(entry.city) != _last_city:
+			continue
+		_spawn_actor(entry)
+		_spawns_this_frame += 1
 
 func _spawn_actor(entry: Dictionary) -> void:
 	if _scene_root == null or not is_instance_valid(_scene_root):
@@ -265,7 +287,8 @@ func _attach_mount(actor: Node3D, mount_type: String) -> void:
 	var packed := _mount_scenes.get(path) as PackedScene
 	if packed == null:
 		packed = load(path) as PackedScene
-		_mount_scenes[path] = packed
+		if packed != null:
+			_mount_scenes[path] = packed
 	if packed == null:
 		return
 	var mount := packed.instantiate() as Node3D
@@ -338,6 +361,7 @@ func clear_cache() -> void:
 	_roster.clear()
 	_chat_history.clear()
 	_mount_scenes.clear()
+	_pending_actor_spawns.clear()
 	_hero_scene = null
 	_scene_root = null
 	print("PHASE5B_SIMULATED_PLAYERS_CLEANUP_OK: actors=0 roster=0 chat=0 mount_scenes=0 hero_scene=null scene_root=null")

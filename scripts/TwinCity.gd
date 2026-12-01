@@ -186,6 +186,7 @@ func _ready() -> void:
     print("TC_TRACE_10_SIMULATED_PLAYERS_BEFORE_FIRST_FRAME: exists=", trace_simulated_players != null, " processing=", trace_simulated_players.is_processing() if trace_simulated_players != null else false, " physics_processing=", trace_simulated_players.is_physics_processing() if trace_simulated_players != null else false)
     print("TC_TRACE_11_FIRST_FRAME_WAIT_BEGIN")
     await get_tree().process_frame
+    print("TC_TRACE_11B_FRAME_PROCESS_TICK")
     print("TC_TRACE_12_FIRST_FRAME_WAIT_END")
     print("TC_TRACE_13_MONSTER_SPAWNER_AFTER_FIRST_FRAME: exists=", trace_monster_spawner != null and is_instance_valid(trace_monster_spawner), " processing=", trace_monster_spawner.is_processing() if is_instance_valid(trace_monster_spawner) else false)
     print("TC_TRACE_14_SIMULATED_PLAYERS_AFTER_FIRST_FRAME: exists=", trace_simulated_players != null and is_instance_valid(trace_simulated_players), " processing=", trace_simulated_players.is_processing() if is_instance_valid(trace_simulated_players) else false)

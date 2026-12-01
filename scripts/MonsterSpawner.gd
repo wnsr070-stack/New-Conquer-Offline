@@ -48,6 +48,7 @@ var spawn_points: Array[Node3D] = []
 var active_spawn_points: int = 0
 var _definitions: Dictionary = {}
 var _model_cache: Dictionary = {}
+var _last_population_frame: int = -1
 
 func _ready() -> void:
 	add_to_group("monster_spawner")
@@ -210,6 +211,8 @@ func _update_distance_activation() -> void:
 	active_spawn_points = 0
 	if not is_instance_valid(hero):
 		return
+	var frame_index := Engine.get_process_frames()
+	var population_started_this_frame := false
 	for point in spawn_points:
 		if not is_instance_valid(point):
 			continue
@@ -220,7 +223,10 @@ func _update_distance_activation() -> void:
 		point.set_meta("distance_active", enabled)
 		if enabled:
 			active_spawn_points += 1
-			_ensure_point_population(point)
+			if not bool(point.get_meta("actors_spawned", false)) and not population_started_this_frame and _last_population_frame != frame_index:
+				_last_population_frame = frame_index
+				population_started_this_frame = true
+				_ensure_point_population(point)
 		else:
 			_release_point_population(point)
 
@@ -296,7 +302,8 @@ func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool,
 	actor.name = ("King_" if king else ("Boss_" if boss else "Mob_")) + monster_id.replace(" ", "")
 	point.add_child(actor)
 	var actor_data := definition.duplicate(true)
-	if not actor.configure(actor_data, path, king, boss, center):
+	var packed_scene := _model_cache.get(monster_id) as PackedScene
+	if not actor.configure(actor_data, path, king, boss, center, packed_scene):
 		actor.queue_free()
 		return false
 	actor.camp_half_extent = Vector2.ZERO if boss else TABLE.CAMP_SIZE_M * 0.5
