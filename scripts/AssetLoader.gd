@@ -30,13 +30,13 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
   push_warning("AssetLoader: missing '%s'; trying explicit fallback '%s'." % [asset_id,fallback_id])
   actual_id = fallback_id
  if not catalog.has(actual_id): return null
- if _prototypes.has(actual_id): return (_prototypes[actual_id] as Node3D).duplicate(true) as Node3D
+ if _prototypes.has(actual_id): return (_prototypes[actual_id] as Node3D).duplicate(0) as Node3D
  var path := String(catalog[actual_id].get("path",""))
  var instance := _load_gltf(path)
  if instance == null and not fallback_id.is_empty() and actual_id != fallback_id:
   return load_model(fallback_id,"")
  if instance == null: return null
- _prototypes[actual_id] = instance.duplicate(true)
+ _prototypes[actual_id] = instance.duplicate(0)
  return instance
 
 static func _load_gltf(path: String) -> Node3D:
