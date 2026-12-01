@@ -35,6 +35,11 @@ var _state: Node
 var _settings: Node
 var _hud: Node
 var _original_equipment: Dictionary = {}
+var _hero_model: Node3D
+var _simulated_actors: Dictionary = {}
+var _sim003: Node3D
+var _sim004: Node3D
+var _sim004_deer: Node3D
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -66,6 +71,79 @@ func _on_phase5d_process_frame_trace() -> void:
 func _on_phase5d_render_pre_draw_trace() -> void:
     _emit_phase5d_frame_trace("PHASE5D_RENDER_PRE_DRAW_FIRED")
 
+func _on_phase5d_node_added(node: Node) -> void:
+    if not node is Node3D:
+        return
+    var node_3d := node as Node3D
+    if node_3d.name == "OrientalAssassin":
+        _hero_model = node_3d
+        node_3d.visible = false
+        _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_HERO_HIDDEN_BEFORE_DRAW")
+        return
+    if bool(node_3d.get_meta("simulated_player", false)):
+        node_3d.visible = false
+        _simulated_actors[node_3d.name] = node_3d
+        if node_3d.name.ends_with("sim_003"):
+            _sim003 = node_3d
+        elif node_3d.name.ends_with("sim_004"):
+            _sim004 = node_3d
+        _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_SIM_ACTOR_HIDDEN: " + node_3d.name)
+        return
+    if node_3d.name == "SimulatedMount_deer" and node_3d.get_parent() != null and node_3d.get_parent().name == "SimulatedPlayer_sim_004":
+        _sim004_deer = node_3d
+        node_3d.visible = false
+        _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_DEER_HIDDEN_BEFORE_DRAW")
+
+func _emit_phase5d_isolation_trace(marker: String) -> void:
+    print(marker, ": ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
+
+func _run_render_isolation() -> bool:
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_1_CITY_ONLY_BEGIN")
+    # The first process_frame signal starts a frame; the following signal proves
+    # that the city-only frame has passed through rendering and the main loop.
+    await process_frame
+    await process_frame
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_1_CITY_ONLY_END")
+
+    var waited_frames := 0
+    while (not is_instance_valid(_hero_model) or not is_instance_valid(_sim003) or not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer)) and waited_frames < 180:
+        await process_frame
+        waited_frames += 1
+    if not is_instance_valid(_hero_model) or not is_instance_valid(_sim003) or not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer):
+        _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_ACTOR_DISCOVERY_TIMEOUT: waited_frames=" + str(waited_frames) + " hero=" + str(is_instance_valid(_hero_model)) + " sim003=" + str(is_instance_valid(_sim003)) + " sim004=" + str(is_instance_valid(_sim004)) + " deer=" + str(is_instance_valid(_sim004_deer)))
+        return false
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_ACTORS_READY: waited_frames=" + str(waited_frames))
+
+    _hero_model.visible = true
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_2_HERO_ONLY_BEGIN")
+    await process_frame
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_2_HERO_ONLY_END")
+
+    _sim003.visible = true
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_3_SIM003_BEGIN")
+    await process_frame
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_3_SIM003_END")
+
+    _sim004.visible = true
+    _sim004_deer.visible = false
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_4_SIM004_NO_MOUNT_BEGIN")
+    await process_frame
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_4_SIM004_NO_MOUNT_END")
+
+    _sim004_deer.visible = true
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_5_DEER_MOUNT_BEGIN")
+    await process_frame
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_5_DEER_MOUNT_END")
+
+    for actor_name in _simulated_actors.keys():
+        var actor_value: Variant = _simulated_actors.get(actor_name)
+        if is_instance_valid(actor_value) and actor_value is Node3D:
+            (actor_value as Node3D).visible = true
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_NORMAL_SCENE_RESTORED_BEGIN")
+    await process_frame
+    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_NORMAL_SCENE_RESTORED_END")
+    return true
+
 func _run() -> void:
     var packed := load("res://scenes/TwinCity.tscn") as PackedScene
     if packed == null:
@@ -91,6 +169,10 @@ func _run() -> void:
     first_sentinel.set_physics_process(true)
     root.add_child(first_sentinel)
 
+    var node_added_callback := Callable(self, "_on_phase5d_node_added")
+    if not node_added.is_connected(node_added_callback):
+        node_added.connect(node_added_callback)
+
     root.add_child(_scene)
 
     var last_sentinel := Phase5DSentinel.new()
@@ -115,6 +197,10 @@ func _run() -> void:
         var diagnostic_script_path := diagnostic_script.resource_path if diagnostic_script != null else "<none>"
         print("PHASE5D_TREE_PROCESS_NODE: path=", diagnostic_node.get_path(), " type=", diagnostic_node.get_class(), " script=", diagnostic_script_path, " processing=", diagnostic_node.is_processing(), " physics_processing=", diagnostic_node.is_physics_processing(), " process_mode=", diagnostic_node.process_mode)
     print("PHASE5D_TREE_PROCESS_DIAGNOSTICS_END: node_count=", diagnostic_nodes.size())
+
+    if not await _run_render_isolation():
+        _fail("Phase 5D progressive render isolation could not discover OrientalAssassin, sim_003, sim_004, and its Deer mount")
+        return
 
     var readiness_gate_passed := false
     for frame in range(240):
