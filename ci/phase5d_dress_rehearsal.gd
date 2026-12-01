@@ -39,6 +39,33 @@ var _original_equipment: Dictionary = {}
 func _initialize() -> void:
     call_deferred("_run")
 
+func _connect_phase5d_frame_traces() -> void:
+    var process_callback := Callable(self, "_on_phase5d_process_frame_trace")
+    var render_callback := Callable(self, "_on_phase5d_render_pre_draw_trace")
+    if not process_frame.is_connected(process_callback):
+        process_frame.connect(process_callback)
+    if not RenderingServer.frame_pre_draw.is_connected(render_callback):
+        RenderingServer.frame_pre_draw.connect(render_callback)
+
+func _emit_phase5d_frame_trace(marker: String) -> void:
+    if not is_instance_valid(_scene):
+        return
+    if bool(_scene.get("is_world_ready")):
+        var process_callback := Callable(self, "_on_phase5d_process_frame_trace")
+        var render_callback := Callable(self, "_on_phase5d_render_pre_draw_trace")
+        if process_frame.is_connected(process_callback):
+            process_frame.disconnect(process_callback)
+        if RenderingServer.frame_pre_draw.is_connected(render_callback):
+            RenderingServer.frame_pre_draw.disconnect(render_callback)
+        return
+    print(marker, ": ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
+
+func _on_phase5d_process_frame_trace() -> void:
+    _emit_phase5d_frame_trace("PHASE5D_SIGNAL_PROCESS_FRAME_FIRED")
+
+func _on_phase5d_render_pre_draw_trace() -> void:
+    _emit_phase5d_frame_trace("PHASE5D_RENDER_PRE_DRAW_FIRED")
+
 func _run() -> void:
     var packed := load("res://scenes/TwinCity.tscn") as PackedScene
     if packed == null:
@@ -48,6 +75,7 @@ func _run() -> void:
     OS.set_environment("PHASE4A_CAPTURE", "0")
     OS.set_environment("MOUNT_SHOWCASE", "0")
     _scene = packed.instantiate()
+    _connect_phase5d_frame_traces()
     _scene.set("phase5d_keep_alive", true)
     _scene.set_meta("phase5d_keep_alive", true)
     print("PHASE5D_TWIN_CITY_AUTOCAPTURE_DISABLED: keep_alive=true ci_capture=0 phase4a_capture=0 mount_showcase=0")
