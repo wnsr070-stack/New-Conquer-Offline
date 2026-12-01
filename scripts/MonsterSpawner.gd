@@ -51,6 +51,8 @@ var _model_cache: Dictionary = {}
 var _last_population_frame: int = -1
 
 func _ready() -> void:
+	set_process(false)
+	set_physics_process(false)
 	add_to_group("monster_spawner")
 	var manager := get_node_or_null("/root/WorldMapManager")
 	if manager != null:
@@ -178,7 +180,26 @@ func _city_centers() -> Dictionary:
 
 func set_hero(target: Node3D) -> void:
 	hero = target
-	_update_distance_activation()
+	if _world_ready() and is_processing():
+		_update_distance_activation()
+
+func set_world_simulation_enabled(enabled: bool) -> void:
+	var ready_to_run := enabled and _world_ready() and is_instance_valid(_find_hero())
+	set_process(ready_to_run)
+	set_physics_process(ready_to_run)
+	if ready_to_run:
+		hero = _find_hero()
+		_update_distance_activation()
+	print("MONSTER_SPAWNER_WORLD_SIMULATION: enabled=", ready_to_run, " hero=", is_instance_valid(hero), " world_ready=", _world_ready())
+
+func _world_ready() -> bool:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return false
+	for property_info in scene.get_property_list():
+		if String(property_info.get("name", "")) == "is_world_ready":
+			return bool(scene.get("is_world_ready"))
+	return false
 
 func clear_runtime_state() -> void:
 	set_process(false)
@@ -200,6 +221,12 @@ func _find_hero() -> Node3D:
 	return null
 
 func _process(_delta: float) -> void:
+	if not _world_ready():
+		return
+	if not is_instance_valid(hero):
+		hero = _find_hero()
+	if not is_instance_valid(hero):
+		return
 	var trace_active := _phase5d_trace_before_world_ready()
 	if trace_active:
 		print("MS_PROC_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
@@ -218,29 +245,37 @@ func _process(_delta: float) -> void:
 
 func _update_distance_activation() -> void:
 	active_spawn_points = 0
-	if not is_instance_valid(hero):
+	if not _world_ready() or not is_instance_valid(hero):
 		return
 	var frame_index := Engine.get_process_frames()
-	var population_started_this_frame := false
 	for point in spawn_points:
 		if not is_instance_valid(point):
 			continue
 		var enabled := hero.global_position.distance_to(point.global_position) <= ACTIVATION_DISTANCE_M
+		point.visible = enabled
 		point.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
-		point.set_process(enabled)
-		point.set_physics_process(enabled)
+		point.set_process(false)
+		point.set_physics_process(false)
 		point.set_meta("distance_active", enabled)
 		if enabled:
 			active_spawn_points += 1
-			if not bool(point.get_meta("actors_spawned", false)) and not population_started_this_frame and _last_population_frame != frame_index:
+			if bool(point.get_meta("actors_spawned", false)):
+				_wake_point_population(point)
+			elif frame_index - _last_population_frame >= 2:
 				_last_population_frame = frame_index
-				population_started_this_frame = true
 				_ensure_point_population(point)
 		else:
 			_release_point_population(point)
 
+func _wake_point_population(point: Node3D) -> void:
+	for child in point.get_children():
+		if child is MonsterActor:
+			(child as MonsterActor).set_sleeping(false)
+	point.set_meta("sleeping", false)
+
 func _ensure_point_population(point: Node3D) -> void:
 	if bool(point.get_meta("actors_spawned", false)):
+		_wake_point_population(point)
 		return
 	var monster_id := String(point.get_meta("monster_id", ""))
 	if not _definitions.has(monster_id):
@@ -282,13 +317,11 @@ func _count_active_monsters() -> int:
 
 func _release_point_population(point: Node3D) -> void:
 	if not bool(point.get_meta("actors_spawned", false)):
+		point.set_meta("sleeping", true)
 		return
 	for child in point.get_children():
 		if child is MonsterActor:
-			point.remove_child(child)
-			child.queue_free()
-	point.set_meta("actors_spawned", false)
-	point.set_meta("active_population", 0)
+			(child as MonsterActor).set_sleeping(true)
 	point.set_meta("sleeping", true)
 
 func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool, center: Vector3) -> bool:

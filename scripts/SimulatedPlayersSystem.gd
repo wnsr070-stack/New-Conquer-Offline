@@ -9,7 +9,7 @@ const MAX_ACTIVE_PLAYERS := 30
 const TOTAL_PLAYERS := 85
 const HUNTER_COUNT := 15
 const VISIBLE_HUNTERS := 4
-const MAX_SPAWNS_PER_FRAME := 2
+const MAX_SPAWNS_PER_FRAME := 1
 const CITY_COUNTS := {
 	"TwinCity": 30,
 	"PhoenixCastle": 10,
@@ -51,6 +51,7 @@ const CHAT_TEMPLATES := {
 var _rng := RandomNumberGenerator.new()
 var _roster: Array[Dictionary] = []
 var _active_actors: Dictionary = {}
+var _sleeping_actors: Dictionary = {}
 var _scene_root: Node3D
 var _last_city := ""
 var _sync_clock := 0.0
@@ -65,9 +66,10 @@ var _spawns_this_frame: int = 0
 var _last_chat_channel_index := 0
 
 func _ready() -> void:
+	set_process(false)
+	set_physics_process(false)
 	_rng.randomize()
 	build_roster()
-	set_process(true)
 	print("PHASE5B_SIMULATED_PLAYERS_READY: total=85 twin_city=30 subcities=40 wilderness=15 active_cap=30 radius=55m")
 
 func build_roster() -> void:
@@ -134,6 +136,9 @@ func _add_player(city: String, role: String, spawn: Vector3, index: int, mounted
 	})
 
 func _process(delta: float) -> void:
+	var hero := _find_hero()
+	if hero == null or not _world_ready():
+		return
 	_simulation_clock += delta
 	_sync_clock += delta
 	_chat_clock += delta
@@ -144,9 +149,6 @@ func _process(delta: float) -> void:
 		_spawn_pending_actors()
 		return
 	_sync_clock = 0.0
-	var hero := _find_hero()
-	if hero == null:
-		return
 	var current_scene := get_tree().current_scene as Node3D
 	var manager := get_node_or_null("/root/WorldMapManager")
 	var city := String(manager.get("current_city")) if manager != null else "TwinCity"
@@ -159,6 +161,21 @@ func _process(delta: float) -> void:
 	_sync_active_actors(hero, city)
 	_spawn_pending_actors()
 	_update_active_actors(delta, hero)
+
+func set_world_simulation_enabled(enabled: bool) -> void:
+	var ready_to_run := enabled and _world_ready() and _find_hero() != null
+	set_process(ready_to_run)
+	set_physics_process(ready_to_run)
+	print("SIMULATED_PLAYERS_WORLD_SIMULATION: enabled=", ready_to_run, " hero=", _find_hero() != null, " world_ready=", _world_ready())
+
+func _world_ready() -> bool:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return false
+	for property_info in scene.get_property_list():
+		if String(property_info.get("name", "")) == "is_world_ready":
+			return bool(scene.get("is_world_ready"))
+	return false
 
 func _find_hero() -> Node3D:
 	var grouped := get_tree().get_first_node_in_group("player")
@@ -204,43 +221,71 @@ func _sync_active_actors(hero: Node3D, city: String) -> void:
 	var wanted: Dictionary = {}
 	for entry in candidates:
 		wanted[String(entry.id)] = true
-	for actor_id in _active_actors.keys():
+	for actor_id in _active_actors.keys().duplicate():
 		if not wanted.has(String(actor_id)):
 			_release_actor(String(actor_id))
 	var next_pending: Array[Dictionary] = []
 	for entry in candidates:
 		var actor_id := String(entry.id)
-		if not _active_actors.has(actor_id):
-			next_pending.append(entry)
-		else:
+		if _active_actors.has(actor_id):
 			entry.active = true
 			var actor: Node3D = _active_actors.get(actor_id) as Node3D
 			if is_instance_valid(actor):
 				entry.actor = actor
 				if bool(entry.hunter) or String(entry.role) == "gate_road":
 					actor.global_position = entry.current_position
+		elif _sleeping_actors.has(actor_id):
+			var sleeping_actor := _sleeping_actors[actor_id] as Node3D
+			_sleeping_actors.erase(actor_id)
+			if is_instance_valid(sleeping_actor):
+				sleeping_actor.process_mode = Node.PROCESS_MODE_INHERIT
+				sleeping_actor.visible = true
+				sleeping_actor.set_process(true)
+				sleeping_actor.set_physics_process(true)
+				_active_actors[actor_id] = sleeping_actor
+				entry.actor = sleeping_actor
+				entry.active = true
+				if bool(entry.hunter) or String(entry.role) == "gate_road":
+					sleeping_actor.global_position = entry.current_position
+		else:
+			next_pending.append(entry)
 	_pending_actor_spawns = next_pending
 	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size(), " max=", MAX_ACTIVE_PLAYERS, " radius=55m")
 
 func _spawn_pending_actors() -> void:
-	var trace_started_ms: int = Time.get_ticks_msec()
-	print("SPS_TRACE_SPAWN_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " pending=", _pending_actor_spawns.size())
+	if not _world_ready() or _find_hero() == null or _pending_actor_spawns.is_empty():
+		return
 	var frame_index := Engine.get_process_frames()
-	if _last_spawn_frame != frame_index:
-		_last_spawn_frame = frame_index
-		_spawns_this_frame = 0
-	while _spawns_this_frame < MAX_SPAWNS_PER_FRAME and not _pending_actor_spawns.is_empty():
-		var entry: Dictionary = _pending_actor_spawns.pop_front() as Dictionary
-		var actor_id := String(entry.id)
-		if _active_actors.has(actor_id) or String(entry.city) != _last_city:
-			continue
-		_spawn_actor(entry)
-		_spawns_this_frame += 1
-	print("SPS_TRACE_SPAWN_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size())
+	if _last_spawn_frame == frame_index:
+		return
+	_last_spawn_frame = frame_index
+	var entry: Dictionary = _pending_actor_spawns.pop_front() as Dictionary
+	var actor_id := String(entry.id)
+	if _active_actors.has(actor_id) or String(entry.city) != _last_city:
+		return
+	var hero := _find_hero()
+	if hero == null or hero.global_position.distance_to(entry.current_position) > ACTIVATION_RADIUS_M:
+		return
+	_spawn_actor(entry)
+	print("SPS_TRACE_SPAWN_ONE_PER_FRAME: frame=", frame_index, " id=", actor_id, " active=", _active_actors.size())
 
 func _spawn_actor(entry: Dictionary) -> void:
-	if _scene_root == null or not is_instance_valid(_scene_root):
+	if not _world_ready() or _find_hero() == null or _scene_root == null or not is_instance_valid(_scene_root):
 		return
+	var actor_id := String(entry.id)
+	if _sleeping_actors.has(actor_id):
+		var pooled := _sleeping_actors[actor_id] as Node3D
+		_sleeping_actors.erase(actor_id)
+		if is_instance_valid(pooled):
+			pooled.process_mode = Node.PROCESS_MODE_INHERIT
+			pooled.visible = true
+			pooled.set_process(true)
+			pooled.set_physics_process(true)
+			pooled.global_position = entry.current_position
+			_active_actors[actor_id] = pooled
+			entry.actor = pooled
+			entry.active = true
+			return
 	if _hero_scene == null:
 		if not ResourceLoader.exists(HERO_MODEL):
 			push_error("PHASE5B_ASSASSIN_MODEL_MISSING: " + HERO_MODEL)
@@ -339,28 +384,35 @@ func _release_actor(actor_id: String) -> void:
 	var actor_value: Variant = _active_actors.get(actor_id)
 	if is_instance_valid(actor_value):
 		var actor := actor_value as Node3D
-		if actor.get_parent() != null:
-			actor.queue_free()
+		actor.visible = false
+		actor.set_process(false)
+		actor.set_physics_process(false)
+		actor.process_mode = Node.PROCESS_MODE_DISABLED
+		_sleeping_actors[actor_id] = actor
 	_active_actors.erase(actor_id)
 
 func _clear_runtime_actors() -> void:
 	for actor_id in _active_actors.keys().duplicate():
 		_release_actor(String(actor_id))
+	for actor_id in _sleeping_actors.keys():
+		var actor := _sleeping_actors[actor_id] as Node3D
+		if is_instance_valid(actor):
+			if actor.get_parent() != null:
+				actor.get_parent().remove_child(actor)
+			actor.queue_free()
+	_sleeping_actors.clear()
 	_active_actors.clear()
+	_pending_actor_spawns.clear()
+	for entry in _roster:
+		entry.active = false
+		entry.actor = null
 
 func clear_cache() -> void:
 	set_process(false)
 	set_physics_process(false)
-	for actor_id in _active_actors.keys().duplicate():
-		var actor_value: Variant = _active_actors.get(actor_id)
-		if not is_instance_valid(actor_value) or not actor_value is Node:
-			continue
-		var actor := actor_value as Node
-		var actor_parent: Node = actor.get_parent()
-		if is_instance_valid(actor_parent):
-			actor_parent.remove_child(actor)
-		actor.free()
+	_clear_runtime_actors()
 	_active_actors.clear()
+	_sleeping_actors.clear()
 	_roster.clear()
 	_chat_history.clear()
 	_mount_scenes.clear()
@@ -375,10 +427,13 @@ func _exit_tree() -> void:
 func _update_active_actors(delta: float, hero: Node3D) -> void:
 	var trace_started_ms: int = Time.get_ticks_msec()
 	print("SPS_TRACE_UPDATE_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " actors=", _active_actors.size())
-	for actor_id in _active_actors.keys():
+	for actor_id in _active_actors.keys().duplicate():
 		var actor := _active_actors[actor_id] as Node3D
 		if not is_instance_valid(actor):
 			_active_actors.erase(actor_id)
+			continue
+		if actor.global_position.distance_to(hero.global_position) > ACTIVATION_RADIUS_M:
+			_release_actor(String(actor_id))
 			continue
 		var entry: Dictionary = _find_entry(String(actor_id))
 		if entry.is_empty():

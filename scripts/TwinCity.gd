@@ -49,6 +49,7 @@ func _ready() -> void:
         print("PHASE5A_MOBILE_HUD_PREVIEW_FAST_PATH: city_build=false city_assets=false hero_spawn=false hud=true")
         _write_boot_trace("TWIN_CITY_READY")
         is_world_ready = true
+        _activate_world_runtime_systems()
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     var stage_started_ms: int = Time.get_ticks_msec()
@@ -66,6 +67,7 @@ func _ready() -> void:
         await _shutdown(1)
         return
     _log_stage_timing("city_build", stage_started_ms)
+    _apply_world_distance_culling(self)
     stage_started_ms = Time.get_ticks_msec()
     var removed_origin_giants := _remove_stray_origin_giant_visuals()
     print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
@@ -100,6 +102,7 @@ func _ready() -> void:
         print("TWIN_CITY_SETTINGS_TEST_FAST_PATH: city=true wilderness=false rivers=false flora=false npcs=false hero=true hud=true")
         _write_boot_trace("TWIN_CITY_READY")
         is_world_ready = true
+        _activate_world_runtime_systems()
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         _log_stage_timing("settings_test_ready_total", ready_started_ms)
         return
@@ -119,6 +122,7 @@ func _ready() -> void:
         _capture_phase4a_proofs.call_deferred()
         _write_boot_trace("TWIN_CITY_READY")
         is_world_ready = true
+        _activate_world_runtime_systems()
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
@@ -130,6 +134,7 @@ func _ready() -> void:
         print("PHASE5A_MOBILE_HUD_PREVIEW_SCENE_READY: TwinCity_only=true wilderness_skipped=true")
         _write_boot_trace("TWIN_CITY_READY")
         is_world_ready = true
+        _activate_world_runtime_systems()
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     if OS.get_environment("MOUNT_SHOWCASE") == "1" and not phase5d_keep_alive:
@@ -140,6 +145,7 @@ func _ready() -> void:
         print("MOUNT_SHOWCASE_SCENE_READY: TwinCity_only=true wilderness_skipped=true hero_spawned=true")
         _write_boot_trace("TWIN_CITY_READY")
         is_world_ready = true
+        _activate_world_runtime_systems()
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     _write_boot_trace("TC_STEP_5_WILDERNESS")
@@ -194,6 +200,7 @@ func _ready() -> void:
     _write_boot_trace("TWIN_CITY_READY")
     print("TC_TRACE_15_WORLD_READY_FLAG_SET_BEGIN")
     is_world_ready = true
+    _activate_world_runtime_systems()
     print("TC_TRACE_16_WORLD_READY_FLAG_SET_END")
     _set_boot_progress(100.0, "World ready. Welcome back!", true)
 
@@ -282,6 +289,39 @@ func _plane(name: String, size: Vector2, pos: Vector3, material: Material) -> Me
     node.material_override = material
     add_child(node)
     return node
+func _activate_world_runtime_systems() -> void:
+    var hero := get_tree().get_first_node_in_group("player") as Node3D
+    if hero == null:
+        hero = find_child("TwinCityPlayableHero", true, false) as Node3D
+    if hero == null or not is_world_ready:
+        print("TWIN_CITY_WORLD_RUNTIME_HELD: hero_ready=false world_ready=", is_world_ready)
+        return
+    var spawner := get_node_or_null("MonsterSpawner")
+    if spawner != null:
+        if spawner.has_method("set_hero"):
+            spawner.call("set_hero", hero)
+        if spawner.has_method("set_world_simulation_enabled"):
+            spawner.call("set_world_simulation_enabled", true)
+        else:
+            spawner.set_process(true)
+            spawner.set_physics_process(true)
+    var simulated := get_node_or_null("/root/SimulatedPlayersSystem")
+    if simulated != null:
+        if simulated.has_method("set_world_simulation_enabled"):
+            simulated.call("set_world_simulation_enabled", true)
+        else:
+            simulated.set_process(true)
+            simulated.set_physics_process(true)
+    print("TWIN_CITY_WORLD_RUNTIME_ACTIVATED: hero=", hero.name, " monster_spawner=", spawner != null, " simulated_players=", simulated != null)
+
+func _apply_world_distance_culling(node: Node) -> void:
+    for child in node.get_children():
+        if child is GeometryInstance3D:
+            var geometry := child as GeometryInstance3D
+            geometry.visibility_range_end = 120.0
+            geometry.visibility_range_end_margin = 10.0
+        _apply_world_distance_culling(child)
+
 func _lighting() -> void:
     var world := WorldEnvironment.new()
     world.name = "TwinCityWorldEnvironment"
@@ -295,6 +335,11 @@ func _lighting() -> void:
     sky_material.ground_horizon_color = Color(0.68, 0.84, 0.98)
     sky.sky_material = sky_material
     environment.sky = sky
+    environment.ssao_enabled = false
+    environment.ssr_enabled = false
+    environment.sdfgi_enabled = false
+    environment.glow_enabled = false
+    print("TWIN_CITY_MOBILE_RENDER_FEATURES_DISABLED: ssao=false ssr=false sdfgi=false glow=false")
     environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
     environment.ambient_light_energy = 0.12
     environment.tonemap_mode = Environment.TONE_MAPPER_ACES

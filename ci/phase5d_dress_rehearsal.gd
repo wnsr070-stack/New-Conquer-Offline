@@ -18,10 +18,10 @@ var _hud: Node
 var _original_equipment: Dictionary = {}
 
 func _initialize() -> void:
-    _set_monster_spawner_processing(false)
+    _set_world_runtime_processing(false)
     call_deferred("_run")
 
-func _set_monster_spawner_processing(enabled: bool) -> void:
+func _set_world_runtime_processing(enabled: bool) -> void:
     var spawners: Array[Node] = []
     var root_spawner := root.get_node_or_null("MonsterSpawner")
     if root_spawner == null:
@@ -37,9 +37,19 @@ func _set_monster_spawner_processing(enabled: bool) -> void:
     for spawner in spawners:
         if not is_instance_valid(spawner):
             continue
-        spawner.set_process(enabled)
-        spawner.set_physics_process(enabled)
-    print("PHASE5D_MONSTER_SPAWNER_PROCESSING: enabled=", enabled, " found=", spawners.size())
+        if spawner.has_method("set_world_simulation_enabled"):
+            spawner.call("set_world_simulation_enabled", enabled)
+        else:
+            spawner.set_process(enabled)
+            spawner.set_physics_process(enabled)
+    var simulated := root.get_node_or_null("SimulatedPlayersSystem")
+    if simulated != null:
+        if simulated.has_method("set_world_simulation_enabled"):
+            simulated.call("set_world_simulation_enabled", enabled)
+        else:
+            simulated.set_process(enabled)
+            simulated.set_physics_process(enabled)
+    print("PHASE5D_WORLD_RUNTIME_PROCESSING: enabled=", enabled, " monster_spawner_count=", spawners.size(), " simulated_exists=", simulated != null, " monster_processing=", spawners.size() > 0 and spawners[0].is_processing(), " simulated_processing=", simulated.is_processing() if simulated != null else false)
 
 func _connect_phase5d_frame_traces() -> void:
     var process_callback := Callable(self, "_on_phase5d_process_frame_trace")
@@ -69,7 +79,7 @@ func _on_phase5d_render_pre_draw_trace() -> void:
     _emit_phase5d_frame_trace("PHASE5D_RENDER_PRE_DRAW_FIRED")
 
 func _run() -> void:
-    _set_monster_spawner_processing(false)
+    _set_world_runtime_processing(false)
     var packed := load("res://scenes/TwinCity.tscn") as PackedScene
     if packed == null:
         _fail("TwinCity.tscn failed to load")
@@ -83,7 +93,7 @@ func _run() -> void:
         _fail("TwinCity scene change failed: " + str(scene_error))
         return
     _scene = current_scene
-    _set_monster_spawner_processing(false)
+    _set_world_runtime_processing(false)
     await process_frame
     await process_frame
     _scene = current_scene
@@ -95,6 +105,11 @@ func _run() -> void:
     var sun := _scene.get_node_or_null("TwinCitySun") as DirectionalLight3D
     if sun != null:
         sun.shadow_enabled = false
+    _set_world_runtime_processing(false)
+    var trace_spawner := _scene.get_node_or_null("MonsterSpawner")
+    var trace_simulated := root.get_node_or_null("SimulatedPlayersSystem")
+    print("TC_TRACE_09_MONSTER_SPAWNER_BEFORE_FIRST_FRAME: exists=", trace_spawner != null, " processing=", trace_spawner.is_processing() if trace_spawner != null else false, " physics_processing=", trace_spawner.is_physics_processing() if trace_spawner != null else false)
+    print("TC_TRACE_10_SIMULATED_PLAYERS_BEFORE_FIRST_FRAME: exists=", trace_simulated != null, " processing=", trace_simulated.is_processing() if trace_simulated != null else false, " physics_processing=", trace_simulated.is_physics_processing() if trace_simulated != null else false)
     print("PHASE5D_TWIN_CITY_SCENE_READY: scene_tree_change=true frames=2 keep_alive=true ci_capture=0 phase4a_capture=0 mount_showcase=0")
 
     var readiness_gate_passed := false
@@ -169,7 +184,7 @@ func _run() -> void:
 
     # Resume world spawning only after the hero and TwinCity readiness gate passed.
     # Keep it active for the monster, combat, loot, and lifecycle rehearsal.
-    _set_monster_spawner_processing(true)
+    _set_world_runtime_processing(true)
 
     # Reposition only the rehearsal hero; authored world camp coordinates remain unchanged.
     var positioning_spawner := _scene.get_node_or_null("MonsterSpawner") as MonsterSpawner

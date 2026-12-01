@@ -43,6 +43,7 @@ var _model_rest_scale := Vector3.ONE
 var _death_tween: Tween
 var _model_height := 1.8
 var empty_mesh_nodes_removed := 0
+var _sleeping := false
 
 func configure(data: Dictionary, model_path: String, king: bool, boss: bool, center: Vector3, cached_scene: PackedScene = null) -> bool:
 	definition = data.duplicate(true)
@@ -227,7 +228,7 @@ func _build_health_bar() -> void:
 
 
 func _process(delta: float) -> void:
-	if _dead or _model == null:
+	if _sleeping or not _world_ready() or _dead or _model == null:
 		return
 	_procedural_clock += delta
 	if _health_bar != null:
@@ -245,6 +246,41 @@ func _process(delta: float) -> void:
 			_target = _random_camp_point()
 	if animation_mode == "procedural":
 		_apply_procedural_motion()
+
+func _world_ready() -> bool:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return false
+	for property_info in scene.get_property_list():
+		if String(property_info.get("name", "")) == "is_world_ready":
+			return bool(scene.get("is_world_ready"))
+	return false
+
+func set_sleeping(sleeping: bool) -> void:
+	_sleeping = sleeping
+	visible = not sleeping
+	set_process(not sleeping and _world_ready())
+	set_physics_process(not sleeping and _world_ready())
+	_set_collision_shapes_enabled(self, not sleeping)
+	if _animation_player != null:
+		if sleeping:
+			_animation_player.pause()
+		elif not _dead and not embedded_idle_clip.is_empty():
+			_animation_player.play(embedded_idle_clip)
+	if _respawn_timer != null:
+		if sleeping:
+			_respawn_timer.stop()
+		elif _dead and _respawn_timer.is_stopped():
+			_respawn_timer.start(rest_secs)
+	print("MONSTER_ACTOR_SLEEP_STATE: id=", definition.get("id", ""), " sleeping=", sleeping)
+
+func _set_collision_shapes_enabled(node: Node, enabled: bool) -> void:
+	for child in node.get_children():
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).disabled = not enabled
+		elif child is CollisionPolygon3D:
+			(child as CollisionPolygon3D).disabled = not enabled
+		_set_collision_shapes_enabled(child, enabled)
 
 func _apply_procedural_motion() -> void:
 	if _model == null:
