@@ -34,15 +34,24 @@ func _run() -> void:
     print("PHASE5D_TWIN_CITY_AUTOCAPTURE_DISABLED: keep_alive=true ci_capture=0 phase4a_capture=0 mount_showcase=0")
     root.add_child(_scene)
     current_scene = _scene
+    var readiness_gate_passed := false
     for frame in range(240):
         await process_frame
         if not is_instance_valid(_scene):
             _fail("TwinCity scene freed unexpectedly")
             return
         _hero = get_first_node_in_group(HERO_GROUP) as Node3D
+        if frame % 10 == 0:
+            print("PHASE5D_WAIT_FRAME=", frame, " hero=", is_instance_valid(_hero), " ready=", _scene.is_node_ready(), " world_ready=", _scene.get("is_world_ready"))
+            OS.flush_stdout()
         if is_instance_valid(_hero) and (_scene.is_node_ready() or bool(_scene.get("is_world_ready"))):
             print("PHASE5D_TWIN_CITY_READY_GATE_OK: frame=", frame)
+            OS.flush_stdout()
+            readiness_gate_passed = true
             break
+    if not readiness_gate_passed:
+        _fail("TwinCity readiness gate timed out after 240 frames")
+        return
     if not is_instance_valid(_hero):
         _fail("actual player-group TwinCityPlayableHero did not spawn")
         return

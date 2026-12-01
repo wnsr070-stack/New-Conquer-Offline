@@ -143,35 +143,75 @@ func _ready() -> void:
         _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     _write_boot_trace("TC_STEP_5_WILDERNESS")
+    print("TC_TRACE_01_WILDERNESS_BEGIN")
+    OS.flush_stdout()
     if not Wilderness.build(self):
+        print("TC_TRACE_01_WILDERNESS_FAILED")
+        OS.flush_stdout()
         await _shutdown(1)
         return
     captures.append_array(Wilderness.captures())
+    print("TC_TRACE_02_WILDERNESS_END")
+    OS.flush_stdout()
     _set_boot_progress(50.0, "Wilderness complete. Building rivers and forests...")
     await get_tree().process_frame
     _write_boot_trace("TC_STEP_6_RIVERS_VEG")
+    print("TC_TRACE_03_RIVER_BUILD_BEGIN")
+    OS.flush_stdout()
     if not RiverBuilder.build(self):
+        print("TC_TRACE_03_RIVER_BUILD_FAILED")
+        OS.flush_stdout()
         await _shutdown(1)
         return
     captures.append_array(RiverBuilder.captures())
+    print("TC_TRACE_04_RIVER_BUILD_END")
+    OS.flush_stdout()
+    print("TC_TRACE_05_FLORA_BUILD_BEGIN")
+    OS.flush_stdout()
     if not Flora.build(self):
+        print("TC_TRACE_05_FLORA_BUILD_FAILED")
+        OS.flush_stdout()
         await _shutdown(1)
         return
     captures.append_array(Flora.captures())
+    print("TC_TRACE_06_FLORA_BUILD_END")
+    OS.flush_stdout()
     _set_boot_progress(78.0, "Rivers and forests complete. Preparing your hero...")
     await get_tree().process_frame
     _write_boot_trace("TC_STEP_7_CAMERA_HERO")
     _camera()
+    print("TC_TRACE_07_HERO_SPAWN_BEGIN")
+    OS.flush_stdout()
     _spawn_playable_hero()
+    print("TC_TRACE_08_HERO_SPAWN_END")
+    OS.flush_stdout()
     _write_boot_trace("TC_STEP_8_HUD")
     if OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _install_mobile_hud.call_deferred()
     if OS.get_environment("CI_CAPTURE") == "1" and not phase5d_keep_alive and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
     _set_boot_progress(94.0, "Character and mobile interface ready...")
+    var trace_monster_spawner := get_node_or_null("MonsterSpawner")
+    var trace_simulated_players := get_node_or_null("/root/SimulatedPlayersSystem")
+    print("TC_TRACE_09_MONSTER_SPAWNER_BEFORE_FIRST_FRAME: exists=", trace_monster_spawner != null, " processing=", trace_monster_spawner.is_processing() if trace_monster_spawner != null else false, " physics_processing=", trace_monster_spawner.is_physics_processing() if trace_monster_spawner != null else false)
+    OS.flush_stdout()
+    print("TC_TRACE_10_SIMULATED_PLAYERS_BEFORE_FIRST_FRAME: exists=", trace_simulated_players != null, " processing=", trace_simulated_players.is_processing() if trace_simulated_players != null else false, " physics_processing=", trace_simulated_players.is_physics_processing() if trace_simulated_players != null else false)
+    OS.flush_stdout()
+    print("TC_TRACE_11_FIRST_FRAME_WAIT_BEGIN")
+    OS.flush_stdout()
     await get_tree().process_frame
+    print("TC_TRACE_12_FIRST_FRAME_WAIT_END")
+    OS.flush_stdout()
+    print("TC_TRACE_13_MONSTER_SPAWNER_AFTER_FIRST_FRAME: exists=", trace_monster_spawner != null and is_instance_valid(trace_monster_spawner), " processing=", trace_monster_spawner.is_processing() if is_instance_valid(trace_monster_spawner) else false)
+    OS.flush_stdout()
+    print("TC_TRACE_14_SIMULATED_PLAYERS_AFTER_FIRST_FRAME: exists=", trace_simulated_players != null and is_instance_valid(trace_simulated_players), " processing=", trace_simulated_players.is_processing() if is_instance_valid(trace_simulated_players) else false)
+    OS.flush_stdout()
     _write_boot_trace("TWIN_CITY_READY")
+    print("TC_TRACE_15_WORLD_READY_FLAG_SET_BEGIN")
+    OS.flush_stdout()
     is_world_ready = true
+    print("TC_TRACE_16_WORLD_READY_FLAG_SET_END")
+    OS.flush_stdout()
     _set_boot_progress(100.0, "World ready. Welcome back!", true)
 
 func _set_boot_progress(value: float, message: String, complete: bool = false) -> void:
