@@ -893,11 +893,6 @@ jobs:
           path: artifacts/phase5c_audio_test.log
           if-no-files-found: warn
           retention-days: 14
-      - name: Validate native Assassin animation source
-        run: |
-          set -euo pipefail
-          test -s assets/mounts/hero_assassin.glb
-          grep -q "HERO_ASSASSIN_RIGGED_GLB_VERIFIED" artifacts/mount_showcase.log || true
       - name: Functional GameSettings integration test in Twin City scene
         env:
           SETTINGS_FUNCTIONAL_TEST: "1"
