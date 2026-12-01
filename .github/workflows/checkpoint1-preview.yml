@@ -254,15 +254,6 @@ jobs:
         with:
           path: .cache/hf-assets
           key: wilderness-hf-assets-v8-phase3b-monsters-loot-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py', 'ci/fetch_items_consumables.py') }}
-      - name: Materialize wilderness textures for Godot ResourceLoader
-        run: |
-          set -euo pipefail
-          mkdir -p assets/runtime_hf_cache/wilderness
-          find .cache/hf-assets/wilderness -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' \) -exec cp -f {} assets/runtime_hf_cache/wilderness/ \;
-          for file in leafy_grass_diffuse.jpg leafy_grass_normal.png leafy_grass_roughness.jpg; do
-            test -s "assets/runtime_hf_cache/wilderness/$file" || { echo "::error::Missing imported wilderness texture: $file"; exit 1; }
-          done
-          echo "WILDERNESS_RES_TEXTURES_MATERIALIZED: $(find assets/runtime_hf_cache/wilderness -maxdepth 1 -type f | wc -l)"
       - name: Materialize and verify Phase 3B monster GLBs from prepared cache
         run: |
           set -euo pipefail
