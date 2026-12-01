@@ -98,42 +98,51 @@ func _emit_phase5d_isolation_trace(marker: String) -> void:
     print(marker, ": ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 
 func _run_render_isolation() -> bool:
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_1_CITY_ONLY_BEGIN")
-    # The first process_frame signal starts a frame; the following signal proves
-    # that the city-only frame has passed through rendering and the main loop.
+    _emit_phase5d_isolation_trace("ISOLATION_A_CITY_ONLY_BEGIN")
     await process_frame
     await process_frame
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_1_CITY_ONLY_END")
+    _emit_phase5d_isolation_trace("ISOLATION_A_CITY_ONLY_END")
 
     var waited_frames := 0
-    while (not is_instance_valid(_hero_model) or not is_instance_valid(_sim003) or not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer)) and waited_frames < 180:
+    while not is_instance_valid(_hero_model) and waited_frames < 180:
         await process_frame
         waited_frames += 1
-    if not is_instance_valid(_hero_model) or not is_instance_valid(_sim003) or not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer):
-        _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_ACTOR_DISCOVERY_TIMEOUT: waited_frames=" + str(waited_frames) + " hero=" + str(is_instance_valid(_hero_model)) + " sim003=" + str(is_instance_valid(_sim003)) + " sim004=" + str(is_instance_valid(_sim004)) + " deer=" + str(is_instance_valid(_sim004_deer)))
+    if not is_instance_valid(_hero_model):
+        _emit_phase5d_isolation_trace("ISOLATION_B_HERO_DISCOVERY_TIMEOUT")
         return false
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_ACTORS_READY: waited_frames=" + str(waited_frames))
-
     _hero_model.visible = true
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_2_HERO_ONLY_BEGIN")
-    await process_frame
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_2_HERO_ONLY_END")
+    _emit_phase5d_isolation_trace("ISOLATION_B_HERO_ONLY_BEGIN")
+    for progress_frame in range(3):
+        await process_frame
+        print("ISOLATION_B_HERO_ONLY_PROGRESS: frame=", progress_frame + 1, "/3 ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
+    _emit_phase5d_isolation_trace("ISOLATION_B_HERO_ONLY_END")
 
+    waited_frames = 0
+    while not is_instance_valid(_sim003) and waited_frames < 180:
+        await process_frame
+        waited_frames += 1
+    if not is_instance_valid(_sim003):
+        _emit_phase5d_isolation_trace("ISOLATION_C_SIM003_DISCOVERY_TIMEOUT")
+        return false
     _sim003.visible = true
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_3_SIM003_BEGIN")
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM003_BEGIN")
     await process_frame
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_3_SIM003_END")
+    await process_frame
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM003_END")
 
+    waited_frames = 0
+    while (not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer)) and waited_frames < 180:
+        await process_frame
+        waited_frames += 1
+    if not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer):
+        _emit_phase5d_isolation_trace("ISOLATION_C_SIM004_DEER_DISCOVERY_TIMEOUT")
+        return false
     _sim004.visible = true
-    _sim004_deer.visible = false
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_4_SIM004_NO_MOUNT_BEGIN")
-    await process_frame
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_4_SIM004_NO_MOUNT_END")
-
     _sim004_deer.visible = true
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_5_DEER_MOUNT_BEGIN")
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM004_WITH_DEER_BEGIN")
     await process_frame
-    _emit_phase5d_isolation_trace("PHASE5D_ISOLATION_STEP_5_DEER_MOUNT_END")
+    await process_frame
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM004_WITH_DEER_END")
 
     for actor_name in _simulated_actors.keys():
         var actor_value: Variant = _simulated_actors.get(actor_name)
