@@ -48,6 +48,7 @@ var weapon_nodes: Array[Node] = []
 var measured_model_height := 0.0
 var _camera_drag_active := false
 var _player_nameplate: Label3D
+var _phase5d_physics_threshold_logged := false
 # Retargeted combat tracks are relative to the assassin model root and can be shared
 # safely by replacement heroes using the same rig.
 static var _retargeted_conquer_libraries: Dictionary = {}
@@ -206,15 +207,19 @@ func _load_assassin_hero() -> void:
  var await_started_ms: int = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=load_wait_1_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
+ _phase5d_trace_mark("HERO_TRACE_STEP: stage=load_wait_1_resumed")
  print("HERO_TRACE_STEP: stage=load_wait_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var normalize_started_ms: int = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=normalize_call_begin ticks_ms=", normalize_started_ms)
+ _phase5d_trace_mark("HERO_SCALE_NORM_BEGIN")
  await _normalize_hero_scale()
+ _phase5d_trace_mark("HERO_SCALE_NORM_END")
  print("HERO_TRACE_STEP: stage=normalize_call_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - normalize_started_ms)
  print("HERO_STAGE_TIMING: stage=assassin_scale_normalization elapsed_ms=", Time.get_ticks_msec() - normalize_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  if not is_instance_valid(hero_model): return
+ _phase5d_trace_mark("HERO_SKELETON_ANIM_BEGIN")
  var found := hero_model.find_children("*","Skeleton3D",true,false)
  if found.is_empty():
   push_error("HERO_ASSASSIN_SKELETON_MISSING")
@@ -248,6 +253,7 @@ func _load_assassin_hero() -> void:
  _attach_retargeted_conquer_animations()
  print("HERO_STAGE_TIMING: stage=attach_retargeted_animations elapsed_ms=", Time.get_ticks_msec() - retarget_stage_started_ms)
  animation_player.play(walk_clip)
+ _phase5d_trace_mark("HERO_SKELETON_ANIM_END")
  await_started_ms = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=load_wait_2_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
@@ -472,7 +478,9 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
  var trace_active := _phase5d_trace_before_world_ready()
  if trace_active:
-  print("HERO_PHYS_BEGIN: ticks_ms=", Time.get_ticks_msec(), " physics_frames=", Engine.get_physics_frames())
+  if Engine.get_physics_frames() >= 24 and not _phase5d_physics_threshold_logged:
+   _phase5d_physics_threshold_logged = true
+  print("HERO_PHYS_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
  if trace_active: print("HERO_PHYS_INPUT_BEGIN: ticks_ms=", Time.get_ticks_msec())
  var input_dir := Input.get_vector("move_left","move_right","move_forward","move_back")
  var direction := Vector3(input_dir.x,0,input_dir.y)
@@ -514,7 +522,7 @@ func _physics_process(delta: float) -> void:
   move_and_slide()
   if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_END: ticks_ms=", Time.get_ticks_msec())
  if trace_active:
-  print("HERO_PHYS_END: ticks_ms=", Time.get_ticks_msec(), " physics_frames=", Engine.get_physics_frames())
+  print("HERO_PHYS_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 
 func _unhandled_input(event: InputEvent) -> void:
  if event is InputEventKey and event.pressed and not event.echo:
@@ -982,6 +990,9 @@ func _ensure_input_actions() -> void:
     key.physical_keycode = keycode
     InputMap.action_add_event(action,key)
 
+
+func _phase5d_trace_mark(marker: String) -> void:
+ print(marker, ": ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 
 func _phase5d_trace_before_world_ready() -> bool:
  var ancestor: Node = self
