@@ -76,13 +76,16 @@ jobs:
             assets/phase3b/weapons/bow_beginner.glb
           key: phase5a-native-assassin-bow-v2
 
-      - name: Fetch and verify approved native Assassin and bow before Godot import
+      - name: Fetch native Assassin hero, NPC-only Ranger and bow before Godot import
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p assets/phase3b/characters assets/phase3b/weapons
           if [ "${{ steps.assassin_assets.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p assets/mounts
+            curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 "https://grab3d.com/dl/ninja-rigged/ninja-rigged.glb" -o assets/mounts/hero_assassin.glb
+            test -s assets/mounts/hero_assassin.glb
             test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN secret is required to restore approved Phase 3B hero assets"; exit 1; }
             python3 -m pip install --disable-pip-version-check --no-cache-dir "huggingface_hub>=0.26,<1.0"
             python3 - <<'PY'
