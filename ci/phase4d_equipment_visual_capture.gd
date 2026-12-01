@@ -116,7 +116,7 @@ func _run_capture() -> void:
  animation_player.seek(0.0,true)
  for frame in range(6):
   await process_frame
- await RenderingServer.frame_post_draw
+ await RenderingServer.frame_pre_draw
  var image: Image = root.get_texture().get_image()
  if image == null or image.is_empty():
   _fail("equipment_proof_viewport_empty")
