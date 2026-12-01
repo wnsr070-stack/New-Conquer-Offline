@@ -73,7 +73,7 @@ func _run() -> void:
 
     current_scene = _scene
 
-    print("PHASE5D_TREE_PROCESS_DIAGNOSTICS_BEGIN: tree_paused=", get_tree().paused, " root_process_mode=", root.process_mode, " scene_process_mode=", _scene.process_mode, " root_paused=", get_tree().paused, " scene_paused=", get_tree().paused)
+    print("PHASE5D_TREE_PROCESS_DIAGNOSTICS_BEGIN: tree_paused=", paused, " root_process_mode=", root.process_mode, " scene_process_mode=", _scene.process_mode, " root_paused=", paused, " scene_paused=", paused)
     var diagnostic_nodes: Array[Node] = [root]
     diagnostic_nodes.append_array(root.find_children("*", "Node", true, false))
     for diagnostic_node in diagnostic_nodes:
