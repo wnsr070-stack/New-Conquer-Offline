@@ -34,6 +34,12 @@ jobs:
           unzip -o .cache/godot/godot.zip -d .cache/godot
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --version
+      - name: Fetch approved native Assassin rig with embedded animations
+        run: |
+          set -euo pipefail
+          mkdir -p assets/mounts
+          curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 "https://grab3d.com/dl/ninja-rigged/ninja-rigged.glb" -o assets/mounts/hero_assassin.glb
+          test -s assets/mounts/hero_assassin.glb
       - name: Verify native Assassin GLB and embedded animations
         run: |
           set -euo pipefail

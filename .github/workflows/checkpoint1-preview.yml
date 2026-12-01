@@ -893,12 +893,6 @@ jobs:
           path: artifacts/phase5c_audio_test.log
           if-no-files-found: warn
           retention-days: 14
-      - name: Build locked shared animation resource
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroAnimationBuilder.gd 2>&1 | tee artifacts/hero_animation_build.log
-          test -s assets/phase4/animations/conquer_hero_anims.res
-          grep -q "PHASE4A_ANIMATION_LIBRARY_OK" artifacts/hero_animation_build.log
       - name: Functional GameSettings integration test in Twin City scene
         env:
           SETTINGS_FUNCTIONAL_TEST: "1"
@@ -1286,8 +1280,8 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a -s "-screen 0 1280x720x24" timeout 900s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 res://scenes/TwinCity.tscn 2>&1 | tee artifacts/mount_showcase.log
           grep -q "MOUNT_AND_EQUIP_TEST_PASS=true" artifacts/mount_showcase.log
-          grep -q "HERO_ASSASSIN_PRIMARY_MODEL_READY: npc_model_preserved=Male_Ranger.glb" artifacts/mount_showcase.log
-          grep -q "HERO_ASSASSIN_COMBAT_ANIMATION_RETARGET_OK:" artifacts/mount_showcase.log
+          grep -q "HERO_ASSASSIN_PRIMARY_MODEL_READY: classes=archer,oriental_assassin,ninja shared_rig=true" artifacts/mount_showcase.log
+          grep -q "HERO_ASSASSIN_ANIMATION_RUNTIME_READY: source=hero_assassin.glb native_player=true" artifacts/mount_showcase.log
           grep -q "HERO_ASSASSIN_SKELETON_BONES:" artifacts/mount_showcase.log
           grep -q "MOUNT_RIDER_BONE_POSE_APPLIED: thigh_knee_bones=" artifacts/mount_showcase.log
           grep -q "MOUNT_SADDLE_HIP_ALIGNMENT:" artifacts/mount_showcase.log

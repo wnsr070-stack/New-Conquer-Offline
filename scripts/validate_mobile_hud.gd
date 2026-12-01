@@ -378,13 +378,13 @@ func _run_functional_tests() -> void:
     _check(replacement_ready, "post-transition new Oriental Assassin PlayableHero appears in player group")
 
     # The replacement enters the player group before async _ready() finishes loading
-    # and normalizing the assassin GLB or attaching its retargeted combat library.
+    # and normalizing the assassin GLB and validating its embedded native clips.
     const REPLACEMENT_ANIMATION_WAIT_LIMIT_MS: int = 60000
     var replacement_animation_wait_started_ms: int = Time.get_ticks_msec()
     var replacement_model: Node3D = null
     var replacement_assassin_model_ready := false
     var replacement_animation_player: AnimationPlayer = null
-    var replacement_combat_library_ready := false
+    var replacement_native_animation_ready := false
     while replacement_ready and Time.get_ticks_msec() - replacement_animation_wait_started_ms < REPLACEMENT_ANIMATION_WAIT_LIMIT_MS:
         replacement_model = replacement_hero.get("hero_model") as Node3D
         replacement_assassin_model_ready = bool(
@@ -393,18 +393,25 @@ func _run_functional_tests() -> void:
             and bool(replacement_model.get_meta("hero_assassin_rig", false))
         )
         replacement_animation_player = replacement_hero.get("animation_player") as AnimationPlayer
-        if replacement_assassin_model_ready and is_instance_valid(replacement_animation_player) and replacement_animation_player.has_animation_library("conquer"):
-            var replacement_library := replacement_animation_player.get_animation_library("conquer")
-            replacement_combat_library_ready = bool(
-                is_instance_valid(replacement_library)
-                and replacement_library.has_animation("Attack_Assassin")
-                and String(replacement_library.get_meta("source_animation_resource", "")) == "res://assets/phase4/animations/conquer_hero_anims.res"
+        if replacement_assassin_model_ready and is_instance_valid(replacement_animation_player):
+            var native_clips := replacement_animation_player.get_animation_list()
+            var native_walk_ready := false
+            var native_run_ready := false
+            for clip_value in native_clips:
+                var normalized_clip := String(clip_value).to_lower().replace("_", "").replace("-", "").replace(" ", "")
+                native_walk_ready = native_walk_ready or normalized_clip.contains("walk") or normalized_clip.contains("locomotion")
+                native_run_ready = native_run_ready or normalized_clip.contains("run") or normalized_clip.contains("sprint")
+            replacement_native_animation_ready = bool(
+                not native_clips.is_empty()
+                and native_walk_ready
+                and native_run_ready
+                and not replacement_animation_player.has_animation_library("conquer")
             )
-            if replacement_combat_library_ready:
+            if replacement_native_animation_ready:
                 break
         await _await_process_frame("replacement_assassin_animation_ready")
     _check(replacement_assassin_model_ready, "replacement gameplay hero uses the Oriental Assassin rig, not a Ranger player model")
-    _check(replacement_combat_library_ready, "replacement assassin hero loads the cached retargeted Conquer combat animation from conquer_hero_anims.res")
+    _check(replacement_native_animation_ready, "replacement assassin hero uses embedded native Walk/Run clips without the legacy Ranger retarget library")
     print("SETTINGS_REPLACEMENT_HERO_CHECK: elapsed_ms=", Time.get_ticks_msec() - replacement_wait_started_ms,
         " wait_limit_ms=", replacement_wait_limit_ms,
         " animation_wait_ms=", Time.get_ticks_msec() - replacement_animation_wait_started_ms,
@@ -415,8 +422,8 @@ func _run_functional_tests() -> void:
         " hero_name=", String(replacement_hero.name) if is_instance_valid(replacement_hero) else "none",
         " assassin_model_ready=", replacement_assassin_model_ready,
         " animation_player_ready=", is_instance_valid(replacement_animation_player),
-        " combat_library_ready=", replacement_combat_library_ready,
-        " success=", replacement_ready and replacement_assassin_model_ready and replacement_combat_library_ready)
+        " native_animation_ready=", replacement_native_animation_ready,
+        " success=", replacement_ready and replacement_assassin_model_ready and replacement_native_animation_ready)
     settings.set_setting("camera_sensitivity", float(original_settings.get("camera_sensitivity", 1.0)))
     camera_hero = null
     camera_pivot = null
