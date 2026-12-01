@@ -566,6 +566,7 @@ func _open_artisan() -> void:
 
 func _open_window(window_name: String) -> void:
  _active_window = window_name
+ _cleanup_character_preview()
  for child in _window_layer.get_children(): child.queue_free()
  var window_size := Vector2(940,600) if window_name == "Character" else Vector2(860,720) if window_name == "System" else Vector2(650,560)
  var panel := _panel(_window_layer, Vector2.ZERO, window_size, false)
@@ -588,7 +589,7 @@ func _open_window(window_name: String) -> void:
  heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  heading.add_theme_font_size_override("font_size",22)
  header.add_child(heading)
- var close_button := _button("✕",func(): _active_window=""; panel.queue_free())
+ var close_button := _button("✕",func(): _cleanup_character_preview(); _active_window=""; panel.queue_free())
  close_button.add_theme_stylebox_override("normal",_flat_style(Color(0.25,0.035,0.045,0.98),Color(0.86,0.66,0.26),2))
  close_button.add_theme_stylebox_override("hover",_flat_style(Color(0.42,0.045,0.055,1.0),Color(1.0,0.78,0.34),2))
  close_button.add_theme_stylebox_override("pressed",_flat_style(Color(0.16,0.02,0.03,1.0),Color(0.72,0.48,0.22),2))
@@ -1054,7 +1055,7 @@ func _build_character(layout: VBoxContainer) -> void:
  viewport.name = "CharacterSubViewport"
  viewport.size = Vector2i(480,270)
  viewport.own_world_3d = true
- viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+ viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
  _character_preview_viewport = viewport
  viewport.transparent_bg = false
  preview.add_child(viewport)
@@ -1243,6 +1244,7 @@ func _on_character_preview_input(event: InputEvent) -> void:
  if event is InputEventScreenDrag:
   if is_instance_valid(_character_preview_model):
    _character_preview_model.rotation.y += (event as InputEventScreenDrag).relative.x * 0.012
+   _request_character_preview_update()
  elif event is InputEventScreenTouch:
   _character_preview_dragging = (event as InputEventScreenTouch).pressed
  elif event is InputEventMouseButton:
@@ -1252,6 +1254,11 @@ func _on_character_preview_input(event: InputEvent) -> void:
  elif event is InputEventMouseMotion and _character_preview_dragging:
   if is_instance_valid(_character_preview_model):
    _character_preview_model.rotation.y += (event as InputEventMouseMotion).relative.x * 0.012
+   _request_character_preview_update()
+
+func _request_character_preview_update() -> void:
+ if is_instance_valid(_character_preview_viewport) and is_instance_valid(_character_preview_container) and _character_preview_container.is_visible_in_tree():
+  _character_preview_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _build_quest_book(layout: VBoxContainer) -> void:
  var quests := _root_autoload("QuestSystem")

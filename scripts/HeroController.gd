@@ -202,9 +202,9 @@ func _load_assassin_hero() -> void:
  add_child(hero_model)
  var await_started_ms: int = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=load_wait_1_begin ticks_ms=", await_started_ms)
- await get_tree().process_frame
- _phase5d_trace_mark("HERO_TRACE_STEP: stage=load_wait_1_resumed")
- print("HERO_TRACE_STEP: stage=load_wait_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
+ # Avoid suspending initialization on process_frame in headless rendering.
+ call_deferred("_phase5d_trace_mark", "HERO_TRACE_STEP: stage=load_wait_1_resumed")
+ print("HERO_TRACE_STEP: stage=load_wait_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms, " continuation=deferred_non_blocking")
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var normalize_started_ms: int = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=normalize_call_begin ticks_ms=", normalize_started_ms)

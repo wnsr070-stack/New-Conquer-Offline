@@ -172,6 +172,8 @@ func set_world_simulation_enabled(enabled: bool) -> void:
 	print("SIMULATED_PLAYERS_WORLD_SIMULATION: enabled=", ready_to_run, " hero=", _find_hero() != null, " world_ready=", _world_ready())
 
 func _world_ready() -> bool:
+	if not is_inside_tree():
+		return false
 	var scene := get_tree().current_scene
 	if scene == null:
 		return false
@@ -181,6 +183,8 @@ func _world_ready() -> bool:
 	return false
 
 func _find_hero() -> Node3D:
+	if not is_inside_tree():
+		return null
 	var grouped := get_tree().get_first_node_in_group("player")
 	if grouped is Node3D:
 		return grouped as Node3D
