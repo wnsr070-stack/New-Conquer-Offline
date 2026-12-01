@@ -137,15 +137,24 @@ func _measure_hero_global_aabb_height() -> float:
  return max_y - min_y
 
 func _normalize_hero_scale() -> void:
+ var trace_started_ms: int = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=normalize_begin ticks_ms=", trace_started_ms)
  if not is_instance_valid(hero_model):
+  print("HERO_TRACE_STEP: stage=normalize_skip_invalid_model ticks_ms=", Time.get_ticks_msec())
   return
  # GLB's scene root can carry a 100x unit-conversion scale. Remove that outer
  # scale before measuring; retain authored child transforms and the skin rig.
  hero_model.scale = Vector3.ONE
  hero_model.force_update_transform()
+ var await_started_ms: int = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=normalize_wait_1_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
+ print("HERO_TRACE_STEP: stage=normalize_wait_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ var aabb_started_ms: int = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=local_aabb_begin ticks_ms=", aabb_started_ms)
  var local_bounds := _measure_hero_local_aabb()
+ print("HERO_TRACE_STEP: stage=local_aabb_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - aabb_started_ms, " bounds=", local_bounds)
  if local_bounds.size.y <= 0.000001:
   push_error("HERO_AABB_HEIGHT_MEASUREMENT_FAILED: bounds=" + str(local_bounds))
   return
@@ -153,9 +162,15 @@ func _normalize_hero_scale() -> void:
  var factor := target_world_height / local_bounds.size.y
  hero_model.scale = Vector3.ONE * factor
  hero_model.force_update_transform()
+ await_started_ms = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=normalize_wait_2_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
+ print("HERO_TRACE_STEP: stage=normalize_wait_2_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ aabb_started_ms = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=global_aabb_1_begin ticks_ms=", aabb_started_ms)
  var measured_world_height := _measure_hero_global_aabb_height()
+ print("HERO_TRACE_STEP: stage=global_aabb_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - aabb_started_ms, " height=", measured_world_height)
  if measured_world_height <= 0.000001:
   push_error("HERO_GLOBAL_AABB_HEIGHT_MEASUREMENT_FAILED")
   return
@@ -163,9 +178,16 @@ func _normalize_hero_scale() -> void:
  var correction := target_world_height / measured_world_height
  hero_model.scale *= correction
  hero_model.force_update_transform()
+ await_started_ms = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=normalize_wait_3_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
+ print("HERO_TRACE_STEP: stage=normalize_wait_3_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
+ aabb_started_ms = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=global_aabb_final_begin ticks_ms=", aabb_started_ms)
  measured_model_height = _measure_hero_global_aabb_height()
+ print("HERO_TRACE_STEP: stage=global_aabb_final_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - aabb_started_ms, " height=", measured_model_height)
+ print("HERO_TRACE_STEP: stage=normalize_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms)
  var global_scale := hero_model.global_transform.basis.get_scale()
  print("HERO_AABB_SCALE_APPLIED: target_world_height=1.75 global_aabb_height=", measured_model_height, " root_scale=", hero_model.scale, " global_scale=", global_scale, " correction=", correction)
  if absf(measured_model_height - target_world_height) > 0.015:
@@ -190,10 +212,15 @@ func _load_assassin_hero() -> void:
  hero_model.rotation.y = PI
  hero_model.set_meta("hero_assassin_rig",true)
  add_child(hero_model)
+ var await_started_ms: int = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=load_wait_1_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
+ print("HERO_TRACE_STEP: stage=load_wait_1_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var normalize_started_ms: int = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=normalize_call_begin ticks_ms=", normalize_started_ms)
  await _normalize_hero_scale()
+ print("HERO_TRACE_STEP: stage=normalize_call_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - normalize_started_ms)
  print("HERO_STAGE_TIMING: stage=assassin_scale_normalization elapsed_ms=", Time.get_ticks_msec() - normalize_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  if not is_instance_valid(hero_model): return
@@ -230,7 +257,10 @@ func _load_assassin_hero() -> void:
  _attach_retargeted_conquer_animations()
  print("HERO_STAGE_TIMING: stage=attach_retargeted_animations elapsed_ms=", Time.get_ticks_msec() - retarget_stage_started_ms)
  animation_player.play(walk_clip)
+ await_started_ms = Time.get_ticks_msec()
+ print("HERO_TRACE_STEP: stage=load_wait_2_begin ticks_ms=", await_started_ms)
  await get_tree().process_frame
+ print("HERO_TRACE_STEP: stage=load_wait_2_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var combat_library_ready: bool = animation_player.has_animation_library("conquer") and animation_player.get_animation_library("conquer").has_animation("Attack_Assassin")
  print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: walk_run=true combat_library=", "conquer_hero_anims.res" if combat_library_ready else "unavailable")

@@ -36,7 +36,10 @@ func _run() -> void:
     current_scene = _scene
     var readiness_gate_passed := false
     for frame in range(240):
+        var wait_started_ms: int = Time.get_ticks_msec()
+        print("PHASE5D_WAIT_TRACE_BEGIN: frame=", frame, " ticks_ms=", wait_started_ms, " current_scene_nonnull=", current_scene != null, " node_ready=", _scene.is_node_ready() if is_instance_valid(_scene) else false, " world_ready=", _scene.get("is_world_ready") if is_instance_valid(_scene) else false, " process_frames=", Engine.get_process_frames())
         await process_frame
+        print("PHASE5D_WAIT_TRACE_END: frame=", frame, " ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - wait_started_ms, " current_scene_nonnull=", current_scene != null, " node_ready=", _scene.is_node_ready() if is_instance_valid(_scene) else false, " world_ready=", _scene.get("is_world_ready") if is_instance_valid(_scene) else false, " process_frames=", Engine.get_process_frames())
         if not is_instance_valid(_scene):
             _fail("TwinCity scene freed unexpectedly")
             return

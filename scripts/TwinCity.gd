@@ -184,9 +184,10 @@ func _ready() -> void:
     var trace_simulated_players := get_node_or_null("/root/SimulatedPlayersSystem")
     print("TC_TRACE_09_MONSTER_SPAWNER_BEFORE_FIRST_FRAME: exists=", trace_monster_spawner != null, " processing=", trace_monster_spawner.is_processing() if trace_monster_spawner != null else false, " physics_processing=", trace_monster_spawner.is_physics_processing() if trace_monster_spawner != null else false)
     print("TC_TRACE_10_SIMULATED_PLAYERS_BEFORE_FIRST_FRAME: exists=", trace_simulated_players != null, " processing=", trace_simulated_players.is_processing() if trace_simulated_players != null else false, " physics_processing=", trace_simulated_players.is_physics_processing() if trace_simulated_players != null else false)
-    print("TC_TRACE_11_FIRST_FRAME_WAIT_BEGIN")
+    var first_frame_started_ms: int = Time.get_ticks_msec()
+    print("TC_TRACE_11_FIRST_FRAME_WAIT_BEGIN: ticks_ms=", first_frame_started_ms, " process_frames=", Engine.get_process_frames())
     await get_tree().process_frame
-    print("TC_TRACE_11B_FRAME_PROCESS_TICK")
+    print("TC_TRACE_11B_FRAME_PROCESS_TICK: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - first_frame_started_ms, " process_frames=", Engine.get_process_frames())
     print("TC_TRACE_12_FIRST_FRAME_WAIT_END")
     print("TC_TRACE_13_MONSTER_SPAWNER_AFTER_FIRST_FRAME: exists=", trace_monster_spawner != null and is_instance_valid(trace_monster_spawner), " processing=", trace_monster_spawner.is_processing() if is_instance_valid(trace_monster_spawner) else false)
     print("TC_TRACE_14_SIMULATED_PLAYERS_AFTER_FIRST_FRAME: exists=", trace_simulated_players != null and is_instance_valid(trace_simulated_players), " processing=", trace_simulated_players.is_processing() if is_instance_valid(trace_simulated_players) else false)
@@ -314,7 +315,7 @@ func _lighting() -> void:
     sun.light_energy = 0.52
     print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
     sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1"
-    print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: ", OS.get_environment("CI_CAPTURE") == "1")
+    print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
     add_child(sun)
 func _texture(key: String) -> Texture2D:
     var catalog := Assets._read_catalog()

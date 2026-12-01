@@ -223,6 +223,8 @@ func _sync_active_actors(hero: Node3D, city: String) -> void:
 	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size(), " max=", MAX_ACTIVE_PLAYERS, " radius=55m")
 
 func _spawn_pending_actors() -> void:
+	var trace_started_ms: int = Time.get_ticks_msec()
+	print("SPS_TRACE_SPAWN_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " pending=", _pending_actor_spawns.size())
 	var frame_index := Engine.get_process_frames()
 	if _last_spawn_frame != frame_index:
 		_last_spawn_frame = frame_index
@@ -234,6 +236,7 @@ func _spawn_pending_actors() -> void:
 			continue
 		_spawn_actor(entry)
 		_spawns_this_frame += 1
+	print("SPS_TRACE_SPAWN_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size())
 
 func _spawn_actor(entry: Dictionary) -> void:
 	if _scene_root == null or not is_instance_valid(_scene_root):
@@ -370,6 +373,8 @@ func _exit_tree() -> void:
 	clear_cache()
 
 func _update_active_actors(delta: float, hero: Node3D) -> void:
+	var trace_started_ms: int = Time.get_ticks_msec()
+	print("SPS_TRACE_UPDATE_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " actors=", _active_actors.size())
 	for actor_id in _active_actors.keys():
 		var actor := _active_actors[actor_id] as Node3D
 		if not is_instance_valid(actor):
@@ -378,10 +383,16 @@ func _update_active_actors(delta: float, hero: Node3D) -> void:
 		var entry: Dictionary = _find_entry(String(actor_id))
 		if entry.is_empty():
 			continue
+		print("SPS_TRACE_ACTOR_STEP: id=", actor_id, " hunter=", bool(entry.hunter), " ticks_ms=", Time.get_ticks_msec())
 		if bool(entry.hunter):
+			print("SPS_TRACE_HUNTER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
 			_update_hunter(entry, actor, delta, hero)
+			print("SPS_TRACE_HUNTER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
 		else:
+			print("SPS_TRACE_CITY_PLAYER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
 			_update_city_player(entry, actor, delta)
+			print("SPS_TRACE_CITY_PLAYER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
+	print("SPS_TRACE_UPDATE_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " actors=", _active_actors.size())
 
 func _find_entry(actor_id: String) -> Dictionary:
 	for entry in _roster:
