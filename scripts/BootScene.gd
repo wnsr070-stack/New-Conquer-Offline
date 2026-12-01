@@ -20,7 +20,6 @@ func _ready() -> void:
 		status_label.text = diagnostics
 		progress_bar.visible = false
 		retry_button.get_parent().visible = true
-		retry_button.get_parent().visible = true
 		retry_button.visible = true
 		retry_button.disabled = false
 		set_process(false)
@@ -58,6 +57,7 @@ func _load_twin_city_main_thread() -> void:
 	var packed_scene := load(TWIN_CITY_SCENE_PATH) as PackedScene
 	if packed_scene == null:
 		status_label.text = "Loading failed: TwinCity.tscn is not a valid PackedScene.\nTrace: LOADING_TWIN_CITY_PACKED"
+		retry_button.get_parent().visible = true
 		retry_button.visible = true
 		retry_button.disabled = false
 		set_process(false)
@@ -71,6 +71,7 @@ func _load_twin_city_main_thread() -> void:
 	var change_error := get_tree().change_scene_to_packed(packed_scene)
 	if change_error != OK:
 		status_label.text = "Scene change failed: " + error_string(change_error)
+		retry_button.get_parent().visible = true
 		retry_button.visible = true
 		retry_button.disabled = false
 		progress_bar.visible = false
