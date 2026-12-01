@@ -122,27 +122,27 @@ func _run_render_isolation() -> bool:
         await process_frame
         waited_frames += 1
     if not is_instance_valid(_sim003):
-        _emit_phase5d_isolation_trace("ISOLATION_C_SIM003_DISCOVERY_TIMEOUT")
+        _emit_phase5d_isolation_trace("ISOLATION_C_SIM_PLAYERS_SIM003_DISCOVERY_TIMEOUT")
         return false
     _sim003.visible = true
-    _emit_phase5d_isolation_trace("ISOLATION_C_SIM003_BEGIN")
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM_PLAYERS_SIM003_BEGIN")
     await process_frame
     await process_frame
-    _emit_phase5d_isolation_trace("ISOLATION_C_SIM003_END")
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM_PLAYERS_SIM003_END")
 
     waited_frames = 0
     while (not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer)) and waited_frames < 180:
         await process_frame
         waited_frames += 1
     if not is_instance_valid(_sim004) or not is_instance_valid(_sim004_deer):
-        _emit_phase5d_isolation_trace("ISOLATION_C_SIM004_DEER_DISCOVERY_TIMEOUT")
+        _emit_phase5d_isolation_trace("ISOLATION_C_SIM_PLAYERS_SIM004_DEER_DISCOVERY_TIMEOUT")
         return false
     _sim004.visible = true
     _sim004_deer.visible = true
-    _emit_phase5d_isolation_trace("ISOLATION_C_SIM004_WITH_DEER_BEGIN")
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM_PLAYERS_SIM004_WITH_DEER_BEGIN")
     await process_frame
     await process_frame
-    _emit_phase5d_isolation_trace("ISOLATION_C_SIM004_WITH_DEER_END")
+    _emit_phase5d_isolation_trace("ISOLATION_C_SIM_PLAYERS_SIM004_WITH_DEER_END")
 
     for actor_name in _simulated_actors.keys():
         var actor_value: Variant = _simulated_actors.get(actor_name)
