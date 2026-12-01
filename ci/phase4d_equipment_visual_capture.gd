@@ -110,9 +110,6 @@ func _run_capture() -> void:
  if not bool(hero.call("_play_hero_animation", "Idle")):
   _fail("assassin_native_idle_animation_missing")
   return
- animation_player.stop()
- var idle_animation := String(animation_player.current_animation)
- animation_player.play(idle_animation)
  animation_player.seek(0.0,true)
  for frame in range(6):
   await process_frame
