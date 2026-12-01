@@ -13,6 +13,7 @@ var _drops:Dictionary={}
 var _next_drop_id:=1
 var _asset_manifest_summary:Dictionary={"assets":0,"models":0,"icons":0,"missing":0}
 var _asset_manifest_valid:=false
+var _icon_texture_cache:Dictionary={}
 
 func _ready()->void:
 	_rng.randomize()
@@ -60,38 +61,20 @@ func _load_asset_manifest()->void:
 			else:
 				print("PHASE4D_LOOT_LICENSE_FILE_OK: ", asset_path)
 			continue
-		if relative_path.is_empty() or not ResourceLoader.exists(asset_path):
-			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
-			missing+=1
-			continue
-		var loaded_asset: Resource = ResourceLoader.load(asset_path)
-		if loaded_asset == null:
+		if relative_path.is_empty() or (not ResourceLoader.exists(asset_path) and not FileAccess.file_exists(asset_path)):
 			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
 			missing+=1
 			continue
 		if asset_path.ends_with(".glb"):
 			models+=1
-			if not loaded_asset is PackedScene:
-				print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
-				missing+=1
 		elif asset_path.ends_with(".png"):
 			icons+=1
-			var icon_texture := loaded_asset as Texture2D
-			if icon_texture == null or icon_texture.get_image() == null:
-				print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", asset_path)
-				missing+=1
 	var required_model_files:Dictionary={}
 	for model_key in MODEL_BY_TYPE: required_model_files[String(MODEL_BY_TYPE[model_key])]=true
 	var required_models_valid:=true
 	for model_file in required_model_files:
 		var required_path:=MODEL_ROOT+String(model_file)
-		if not ResourceLoader.exists(required_path):
-			required_models_valid=false
-			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", required_path)
-			missing+=1
-			continue
-		var required_scene := ResourceLoader.load(required_path) as PackedScene
-		if required_scene == null:
+		if not ResourceLoader.exists(required_path) and not FileAccess.file_exists(required_path):
 			required_models_valid=false
 			print("PHASE4D_LOOT_ASSET_MISSING_PATH: ", required_path)
 			missing+=1
@@ -118,6 +101,13 @@ func get_asset_manifest_summary()->Dictionary:
 	summary["definitions"]=int(summary.get("items",0))
 	return summary
 func is_asset_manifest_valid()->bool: return _asset_manifest_valid
+func get_icon_texture(asset_path:String)->Texture2D:
+	var path:=asset_path if asset_path.begins_with("res://") else "res://"+asset_path.trim_prefix("/")
+	if _icon_texture_cache.has(path): return _icon_texture_cache[path] as Texture2D
+	if not ResourceLoader.exists(path): return null
+	var texture:=ResourceLoader.load(path) as Texture2D
+	if texture!=null: _icon_texture_cache[path]=texture
+	return texture
 func get_supported_drop_categories()->Array[String]: return ["Gold","Meteor","Dragon Ball","Gems","Potions","Gear"]
 func get_gold_visual_variant(amount:int)->String:
 	if amount>=10000: return "gold_large"

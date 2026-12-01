@@ -43,8 +43,11 @@ func _ready() -> void:
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _write_boot_trace("TC_STEP_8_HUD")
         _install_mobile_hud.call_deferred()
+        _set_boot_progress(94.0, "Preparing mobile interface...")
+        await get_tree().process_frame
         print("PHASE5A_MOBILE_HUD_PREVIEW_FAST_PATH: city_build=false city_assets=false hero_spawn=false hud=true")
         _write_boot_trace("TWIN_CITY_READY")
+        _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     var stage_started_ms: int = Time.get_ticks_msec()
     _write_boot_trace("TC_STEP_1_PROFILE")
@@ -65,6 +68,8 @@ func _ready() -> void:
     var removed_origin_giants := _remove_stray_origin_giant_visuals()
     print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
     _log_stage_timing("origin_giant_audit", stage_started_ms)
+    _set_boot_progress(24.0, "Twin City is ready. Preparing the wilderness...")
+    await get_tree().process_frame
     if OS.get_environment("SETTINGS_FUNCTIONAL_TEST") == "1":
         # The spawner builds lightweight camp markers in _ready(), but its first
         # _process after hero creation can synchronously instantiate up to 80 monsters.
@@ -88,8 +93,11 @@ func _ready() -> void:
         _log_stage_timing("settings_test_hero_node_spawn", stage_started_ms)
         _write_boot_trace("TC_STEP_8_HUD")
         _install_mobile_hud.call_deferred()
+        _set_boot_progress(94.0, "Preparing character and mobile interface...")
+        await get_tree().process_frame
         print("TWIN_CITY_SETTINGS_TEST_FAST_PATH: city=true wilderness=false rivers=false flora=false npcs=false hero=true hud=true")
         _write_boot_trace("TWIN_CITY_READY")
+        _set_boot_progress(100.0, "World ready. Welcome back!", true)
         _log_stage_timing("settings_test_ready_total", ready_started_ms)
         return
     # Let the newly-created plaza collider enter the physics space before NPC raycasts.
@@ -107,6 +115,7 @@ func _ready() -> void:
         _spawn_playable_hero()
         _capture_phase4a_proofs.call_deferred()
         _write_boot_trace("TWIN_CITY_READY")
+        _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _write_boot_trace("TC_STEP_7_CAMERA_HERO")
@@ -116,6 +125,7 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
         print("PHASE5A_MOBILE_HUD_PREVIEW_SCENE_READY: TwinCity_only=true wilderness_skipped=true")
         _write_boot_trace("TWIN_CITY_READY")
+        _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     if OS.get_environment("MOUNT_SHOWCASE") == "1" and not phase5d_keep_alive:
         _write_boot_trace("TC_STEP_7_CAMERA_HERO")
@@ -124,12 +134,15 @@ func _ready() -> void:
         _capture_mount_showcase.call_deferred()
         print("MOUNT_SHOWCASE_SCENE_READY: TwinCity_only=true wilderness_skipped=true hero_spawned=true")
         _write_boot_trace("TWIN_CITY_READY")
+        _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     _write_boot_trace("TC_STEP_5_WILDERNESS")
     if not Wilderness.build(self):
         await _shutdown(1)
         return
     captures.append_array(Wilderness.captures())
+    _set_boot_progress(50.0, "Wilderness complete. Building rivers and forests...")
+    await get_tree().process_frame
     _write_boot_trace("TC_STEP_6_RIVERS_VEG")
     if not RiverBuilder.build(self):
         await _shutdown(1)
@@ -139,6 +152,8 @@ func _ready() -> void:
         await _shutdown(1)
         return
     captures.append_array(Flora.captures())
+    _set_boot_progress(78.0, "Rivers and forests complete. Preparing your hero...")
+    await get_tree().process_frame
     _write_boot_trace("TC_STEP_7_CAMERA_HERO")
     _camera()
     _spawn_playable_hero()
@@ -147,7 +162,23 @@ func _ready() -> void:
         _install_mobile_hud.call_deferred()
     if OS.get_environment("CI_CAPTURE") == "1" and not phase5d_keep_alive and not OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _capture_hero_preview.call_deferred()
+    _set_boot_progress(94.0, "Character and mobile interface ready...")
+    await get_tree().process_frame
     _write_boot_trace("TWIN_CITY_READY")
+    _set_boot_progress(100.0, "World ready. Welcome back!", true)
+
+func _set_boot_progress(value: float, message: String, complete: bool = false) -> void:
+    var layer := get_tree().root.get_node_or_null("BootProgressLayer") as Control
+    if layer == null:
+        return
+    var status := layer.get_node_or_null("CenterContainer/VBoxContainer/StatusLabel") as Label
+    var bar := layer.get_node_or_null("CenterContainer/VBoxContainer/ProgressFrame/ProgressBar") as ProgressBar
+    if status != null:
+        status.text = message
+    if bar != null:
+        bar.value = clampf(value, 0.0, 100.0)
+    if complete:
+        layer.queue_free()
 
 func _log_stage_timing(stage: String, started_ms: int) -> void:
     print("TWIN_CITY_STAGE_TIMING: stage=", stage, " elapsed_ms=", Time.get_ticks_msec() - started_ms)

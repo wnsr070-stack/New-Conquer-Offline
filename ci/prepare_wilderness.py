@@ -87,14 +87,14 @@ for asset_id,repo_path in models.items():
     print("WILDERNESS_GLB_OK:",asset_id,"meshes=",len(gltf["meshes"]),"accessors_with_bounds=",bounded,"bytes=",len(data))
 
 for name in maps:
-    catalog[name.rsplit(".",1)[0]]={"path":str(EXT/name),"kind":"texture"}
+    catalog[name.rsplit(".",1)[0]]={"path":f"res://assets/runtime_hf_cache/wilderness/{name}","kind":"texture"}
 for prefix in ["rock_boulder_dry", "sand_01", "snow_02"]:
     for suffix in ["diffuse", "normal", "roughness"]:
         key=f"{prefix}_{suffix}"
         candidate=EXT/f"{key}.png"
         if not candidate.exists(): candidate=EXT/f"{key}.jpg"
         if not candidate.exists(): raise RuntimeError(f"Prepared texture map missing: {key}")
-        catalog[key]={"path":str(candidate),"kind":"texture"}
+        catalog[key]={"path":f"res://assets/runtime_hf_cache/wilderness/{candidate.name}","kind":"texture"}
 catalog_path.write_text(json.dumps(catalog,indent=2))
 manifest={"source":"Poly Haven Leafy Grass CC0","textures":textures,"models":report,"cache_schema":"wilderness-checkpoint2-v2-no-cartoon-biome"}
 (ROOT/"wilderness_checkpoint2_manifest.json").write_text(json.dumps(manifest,indent=2))

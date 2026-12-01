@@ -9,7 +9,19 @@ static func _texture(key: String) -> Texture2D:
         push_error("CHECKPOINT2_TEXTURE_CATALOG_MISSING: " + key)
         return null
     var path := String(catalog[key].get("path", ""))
-    if path.is_empty() or not FileAccess.file_exists(path):
+    if path.is_empty():
+        push_error("CHECKPOINT2_TEXTURE_FILE_MISSING: " + key)
+        return null
+    if path.begins_with("res://"):
+        if not ResourceLoader.exists(path):
+            push_error("CHECKPOINT2_TEXTURE_FILE_MISSING: " + key)
+            return null
+        var loaded_texture := ResourceLoader.load(path) as Texture2D
+        if loaded_texture == null:
+            push_error("CHECKPOINT2_TEXTURE_DECODE_FAILED: " + key)
+            return null
+        return loaded_texture
+    if not FileAccess.file_exists(path):
         push_error("CHECKPOINT2_TEXTURE_FILE_MISSING: " + key)
         return null
     var image := Image.load_from_file(path)
