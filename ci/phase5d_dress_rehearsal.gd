@@ -18,7 +18,28 @@ var _hud: Node
 var _original_equipment: Dictionary = {}
 
 func _initialize() -> void:
+    _set_monster_spawner_processing(false)
     call_deferred("_run")
+
+func _set_monster_spawner_processing(enabled: bool) -> void:
+    var spawners: Array[Node] = []
+    var root_spawner := root.get_node_or_null("MonsterSpawner")
+    if root_spawner == null:
+        root_spawner = root.find_child("MonsterSpawner", true, false)
+    if root_spawner != null:
+        spawners.append(root_spawner)
+    if is_instance_valid(_scene):
+        var scene_spawner := _scene.get_node_or_null("MonsterSpawner")
+        if scene_spawner == null:
+            scene_spawner = _scene.find_child("MonsterSpawner", true, false)
+        if scene_spawner != null and not spawners.has(scene_spawner):
+            spawners.append(scene_spawner)
+    for spawner in spawners:
+        if not is_instance_valid(spawner):
+            continue
+        spawner.set_process(enabled)
+        spawner.set_physics_process(enabled)
+    print("PHASE5D_MONSTER_SPAWNER_PROCESSING: enabled=", enabled, " found=", spawners.size())
 
 func _connect_phase5d_frame_traces() -> void:
     var process_callback := Callable(self, "_on_phase5d_process_frame_trace")
@@ -48,6 +69,7 @@ func _on_phase5d_render_pre_draw_trace() -> void:
     _emit_phase5d_frame_trace("PHASE5D_RENDER_PRE_DRAW_FIRED")
 
 func _run() -> void:
+    _set_monster_spawner_processing(false)
     var packed := load("res://scenes/TwinCity.tscn") as PackedScene
     if packed == null:
         _fail("TwinCity.tscn failed to load")
@@ -60,6 +82,8 @@ func _run() -> void:
     if scene_error != OK:
         _fail("TwinCity scene change failed: " + str(scene_error))
         return
+    _scene = current_scene
+    _set_monster_spawner_processing(false)
     await process_frame
     await process_frame
     _scene = current_scene
@@ -142,6 +166,10 @@ func _run() -> void:
         _fail("mounted state or real mount visual missing", original_equipment)
         return
     print("PHASE5D_MOUNT_PLUS12_OK: fixture=" + STEED_ID + " upgrade=12 mounted=true visual=true")
+
+    # Resume world spawning only after the hero and TwinCity readiness gate passed.
+    # Keep it active for the monster, combat, loot, and lifecycle rehearsal.
+    _set_monster_spawner_processing(true)
 
     # Reposition only the rehearsal hero; authored world camp coordinates remain unchanged.
     var positioning_spawner := _scene.get_node_or_null("MonsterSpawner") as MonsterSpawner
