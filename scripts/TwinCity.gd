@@ -43,8 +43,11 @@ func _ready() -> void:
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _write_boot_trace("TC_STEP_8_HUD")
         _install_mobile_hud.call_deferred()
+        _set_boot_progress(94.0, "Preparing mobile interface...")
+        await get_tree().process_frame
         print("PHASE5A_MOBILE_HUD_PREVIEW_FAST_PATH: city_build=false city_assets=false hero_spawn=false hud=true")
         _write_boot_trace("TWIN_CITY_READY")
+        _set_boot_progress(100.0, "World ready. Welcome back!", true)
         return
     var stage_started_ms: int = Time.get_ticks_msec()
     _write_boot_trace("TC_STEP_1_PROFILE")
