@@ -2,6 +2,7 @@ extends Node3D
 const ROOT := "res://assets/phase3b/"
 const CHARACTER_FILE_IDS := {
     "archer":"assassin",
+    "npc_ranger":"Male_Ranger",
     "oriental_assassin":"assassin",
     "trojan":"trojan",
     "warrior":"warrior",
@@ -11,6 +12,7 @@ const CHARACTER_FILE_IDS := {
 }
 const WEAPONS := {
     "archer":"bow",
+    "npc_ranger":"bow",
     "oriental_assassin":"dual_knives",
     "trojan":"dual_blades",
     "warrior":"spear_halberd",
