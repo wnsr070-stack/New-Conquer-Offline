@@ -19,6 +19,8 @@ func _ready() -> void:
 	if not diagnostics.is_empty():
 		status_label.text = diagnostics
 		progress_bar.visible = false
+		retry_button.get_parent().visible = true
+		retry_button.get_parent().visible = true
 		retry_button.visible = true
 		retry_button.disabled = false
 		set_process(false)
@@ -41,6 +43,7 @@ func _begin_twin_city_load() -> void:
 	_trace_initialized = false
 	_load_pending = true
 	_frames_before_load = 2
+	retry_button.get_parent().visible = false
 	retry_button.visible = false
 	retry_button.disabled = true
 	progress_bar.visible = true
