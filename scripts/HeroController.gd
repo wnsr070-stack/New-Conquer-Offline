@@ -448,17 +448,32 @@ func _rotate_camera(relative: Vector2) -> void:
  camera_pivot.rotation_degrees.x = clampf(camera_pivot.rotation_degrees.x - relative.y * 0.12 * sensitivity, -72.0, -25.0)
 
 func _process(delta: float) -> void:
+ var trace_active := _phase5d_trace_before_world_ready()
+ if trace_active:
+  print("HERO_PROC_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
+ if trace_active: print("HERO_PROC_CAMERA_BEGIN: ticks_ms=", Time.get_ticks_msec())
  if is_instance_valid(camera_pivot):
   camera_pivot.global_position = camera_pivot.global_position.lerp(global_position + Vector3(0,1.0,0), clampf(delta*8.0,0.0,1.0))
  if is_instance_valid(camera) and camera.global_position.y < 4.0:
   var safe_camera_position := camera.global_position
   safe_camera_position.y = 4.0
   camera.global_position = safe_camera_position
+ if trace_active: print("HERO_PROC_CAMERA_END: ticks_ms=", Time.get_ticks_msec())
+ if trace_active: print("HERO_PROC_STAMINA_BEGIN: ticks_ms=", Time.get_ticks_msec())
  if not is_jumping:
   stamina = minf(100.0,stamina + stamina_regen*delta)
+ if trace_active: print("HERO_PROC_STAMINA_END: ticks_ms=", Time.get_ticks_msec())
+ if trace_active: print("HERO_PROC_ANIMATION_BEGIN: ticks_ms=", Time.get_ticks_msec())
  _update_animation()
+ if trace_active: print("HERO_PROC_ANIMATION_END: ticks_ms=", Time.get_ticks_msec())
+ if trace_active:
+  print("HERO_PROC_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
 
 func _physics_process(delta: float) -> void:
+ var trace_active := _phase5d_trace_before_world_ready()
+ if trace_active:
+  print("HERO_PHYS_BEGIN: ticks_ms=", Time.get_ticks_msec(), " physics_frames=", Engine.get_physics_frames())
+ if trace_active: print("HERO_PHYS_INPUT_BEGIN: ticks_ms=", Time.get_ticks_msec())
  var input_dir := Input.get_vector("move_left","move_right","move_forward","move_back")
  var direction := Vector3(input_dir.x,0,input_dir.y)
  if direction.length_squared() > 0.001:
@@ -481,7 +496,9 @@ func _physics_process(delta: float) -> void:
  else:
   velocity.x = move_toward(velocity.x,0,move_speed*delta*4)
   velocity.z = move_toward(velocity.z,0,move_speed*delta*4)
+ if trace_active: print("HERO_PHYS_INPUT_END: ticks_ms=", Time.get_ticks_msec())
  if is_jumping:
+  if trace_active: print("HERO_PHYS_JUMP_BEGIN: ticks_ms=", Time.get_ticks_msec())
   jump_elapsed += delta
   var t := clampf(jump_elapsed/jump_duration,0.0,1.0)
   global_position.x = lerpf(jump_origin.x,jump_destination.x,t)
@@ -491,8 +508,13 @@ func _physics_process(delta: float) -> void:
    global_position.y = 0.0
    is_jumping = false
    print("HERO_JUMP_LANDED")
+  if trace_active: print("HERO_PHYS_JUMP_END: ticks_ms=", Time.get_ticks_msec())
  else:
+  if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_BEGIN: ticks_ms=", Time.get_ticks_msec())
   move_and_slide()
+  if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_END: ticks_ms=", Time.get_ticks_msec())
+ if trace_active:
+  print("HERO_PHYS_END: ticks_ms=", Time.get_ticks_msec(), " physics_frames=", Engine.get_physics_frames())
 
 func _unhandled_input(event: InputEvent) -> void:
  if event is InputEventKey and event.pressed and not event.echo:
@@ -959,3 +981,13 @@ func _ensure_input_actions() -> void:
     var key := InputEventKey.new()
     key.physical_keycode = keycode
     InputMap.action_add_event(action,key)
+
+
+func _phase5d_trace_before_world_ready() -> bool:
+ var ancestor: Node = self
+ while is_instance_valid(ancestor):
+  for property_info in ancestor.get_property_list():
+   if String(property_info.get("name", "")) == "is_world_ready":
+    return not bool(ancestor.get("is_world_ready"))
+  ancestor = ancestor.get_parent()
+ return false
