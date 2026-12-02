@@ -468,7 +468,7 @@ func _refresh_status() -> void:
     if overhead != null and (overhead.name.to_lower().contains("name") or overhead.text == name):
      overhead.modulate = _hero_rank_color(level,anima)
  for orb in get_tree().get_nodes_in_group("hud_orbs"):
-  if orb is SplitOrb:
+  if orb is CrystalOrb:
    orb.hp_ratio=float(hp)/float(max_hp)
    orb.mp_ratio=float(mp)/float(max_mp)
   orb.queue_redraw()
@@ -1786,7 +1786,9 @@ func _texture_style(path: String,fallback_path: String=GOLD_FRAME_TEXTURE) -> St
   texture=_load_ui_texture(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
  if texture==null:
   push_error("PHASE5A_STYLE_TEXTURE_REQUIRED: "+path)
-  return StyleBoxEmpty.new()
+  var fallback_image := Image.create(2,2,false,Image.FORMAT_RGBA8)
+  fallback_image.fill(Color(0.24,0.16,0.07,1.0))
+  texture=ImageTexture.create_from_image(fallback_image)
  var style:=StyleBoxTexture.new()
  style.texture=texture
  style.texture_margin_left=16.0
