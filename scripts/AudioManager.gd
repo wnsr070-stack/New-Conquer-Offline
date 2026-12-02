@@ -155,10 +155,10 @@ func play_bgm(zone_name: String) -> void:
 	print("PHASE5C_BGM_CHANGED: zone=", key, " crossfade=1.5s")
 
 func play_world_music(city_name: String) -> void:
- play_bgm(city_name)
+	play_bgm(city_name)
 
 func play_world_music(city_name: String) -> void:
- play_bgm(city_name)
+	play_bgm(city_name)
 
 func play_sfx(sfx_name: String, pitch_variance: float = 0.08) -> bool:
 	if _shutdown:

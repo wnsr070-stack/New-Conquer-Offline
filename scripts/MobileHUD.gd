@@ -1196,7 +1196,8 @@ func _center_character_preview_camera() -> void:
  for mesh_node in _character_preview_model.find_children("*","MeshInstance3D",true,false):
   var mesh := mesh_node as MeshInstance3D
   if mesh.mesh == null: continue
-  var local_bounds := mesh.get_aabb().transformed(_character_preview_model.global_transform.affine_inverse()*mesh.global_transform)
+  var mesh_transform: Transform3D = _character_preview_model.global_transform.affine_inverse() * mesh.global_transform
+  var local_bounds: AABB = mesh_transform * mesh.get_aabb()
   bounds = local_bounds if not has_bounds else bounds.merge(local_bounds)
   has_bounds = true
  var center := bounds.get_center() if has_bounds else Vector3.ZERO

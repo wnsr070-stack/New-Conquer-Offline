@@ -383,8 +383,8 @@ func perform_rebirth(npc_id: String = "RebirthMaster") -> Dictionary:
  s.player_data["unlocked_skills"] = skills
  s.player_data["rebirth_count"] = int(s.player_data.get("rebirth_count",0))+1
  s.player_data["reborn"] = true
- var gem_added := s.add_item("SuperDragonGem",1)
- var weapon_added := gem_added and s.add_item(weapon_id,1,{"quality":"Super","plus":1})
+ var gem_added: bool = bool(s.add_item("SuperDragonGem",1))
+ var weapon_added: bool = bool(gem_added and s.add_item(weapon_id,1,{"quality":"Super","plus":1}))
  if not gem_added or not weapon_added:
   s.player_data = player_snapshot
   s.inventory_slots = slots_snapshot
