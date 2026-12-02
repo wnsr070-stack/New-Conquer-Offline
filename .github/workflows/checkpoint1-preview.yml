@@ -1364,6 +1364,7 @@ jobs:
             artifacts/mobile_hud_preview.log
             artifacts/phase5d_dress_rehearsal.log
             artifacts/phase5d_size_gate.log
+            artifacts/godot.log
       - name: Verify all six captures and checkpoint markers
         run: |
           set -euo pipefail
@@ -1412,7 +1413,7 @@ jobs:
           grep -q "CHECKPOINT4_COLORFUL_GROUNDCOVER_OK:" artifacts/godot.log
           grep -q "CHECKPOINT4_RURAL_COTTAGES_OK:" artifacts/godot.log
           grep -q "CHECKPOINT4_FLORA_BUILD_COMPLETE:" artifacts/godot.log
-          ! grep -E "BoxMesh|SphereMesh|CylinderMesh" scripts/WildernessFloraBuilder.gd
+          ! grep -vE '^[[:space:]]*#' scripts/WildernessFloraBuilder.gd | grep -E "BoxMesh|SphereMesh|CylinderMesh"
           for image in wilderness_flora_overview.png wilderness_flora_giant_trees.png wilderness_flora_sakura_forest.png wilderness_flora_autumn_forest.png wilderness_flora_rural_cottages.png wilderness_flora_bridge_forest_cottages.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
           for image in wilderness_river_overview.png wilderness_river_north_waterfall.png wilderness_river_east_bridge.png wilderness_river_south_bridge.png wilderness_river_west_bend.png wilderness_river_south_bank.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
           grep -q "GODOT_RESOURCE_CLEANUP_COMPLETE:" artifacts/godot.log
