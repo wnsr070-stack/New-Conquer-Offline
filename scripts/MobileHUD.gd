@@ -22,6 +22,7 @@ var _minimap_label: Label
 var _joystick_center := Vector2.ZERO
 var _joystick_vector := Vector2.ZERO
 var _dragging_joystick := false
+var joystick_touch_id: int = -1
 var _current_npc := ""
 var _current_role := ""
 var _last_quest_id := ""
@@ -307,8 +308,8 @@ func _build_hud() -> void:
  joy.anchor_bottom=0.5
  joy.offset_left=68.0
  joy.offset_right=200.0
- joy.offset_top=-66.0
- joy.offset_bottom=66.0
+ joy.offset_top=54.0
+ joy.offset_bottom=186.0
  joy.size=Vector2(132,132)
  joy.custom_minimum_size=Vector2(132,132)
  joy.z_index=50
@@ -1847,16 +1848,17 @@ func _on_joystick_input(event: InputEvent) -> void:
  var radius := maxf(1.0,minf(rect.size.x,rect.size.y)*0.41)
  if event is InputEventScreenTouch:
   var touch := event as InputEventScreenTouch
-  if touch.pressed:
-   _dragging_joystick = touch.position.distance_to(center) <= radius
-   if _dragging_joystick:
-    _hero = _find_hero()
-  else:
+  if touch.pressed and joystick_touch_id == -1 and touch.position.distance_to(center) <= radius:
+   joystick_touch_id = touch.index
+   _dragging_joystick = true
+   _hero = _find_hero()
+  elif not touch.pressed and touch.index == joystick_touch_id:
+   joystick_touch_id = -1
    _dragging_joystick = false
    _joystick_vector = Vector2.ZERO
    if is_instance_valid(_hero) and _hero.has_method("set_virtual_joystick_input"):
     _hero.call("set_virtual_joystick_input",Vector2.ZERO)
- elif event is InputEventScreenDrag and _dragging_joystick:
+ elif event is InputEventScreenDrag and _dragging_joystick and (event as InputEventScreenDrag).index == joystick_touch_id:
   var local: Vector2 = ((event as InputEventScreenDrag).position-center)/radius
   _joystick_vector = local.limit_length(1.0)
   if not is_instance_valid(_hero):

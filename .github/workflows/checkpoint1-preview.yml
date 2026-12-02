@@ -1153,7 +1153,7 @@ jobs:
           grep -Fq 'package/name="New Conquer Offline"' export_presets.cfg
           grep -Fq 'gradle_build/use_gradle_build=false' export_presets.cfg
           grep -Fq 'architectures/arm64-v8a=true' export_presets.cfg
-          grep -Fq 'architectures/armeabi-v7a=true' export_presets.cfg
+          grep -Fq 'architectures/armeabi-v7a=false' export_presets.cfg
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json || { echo "::error::Runtime HF asset catalog missing immediately before Android export"; exit 1; }
           python3 - <<'PY'
           import json

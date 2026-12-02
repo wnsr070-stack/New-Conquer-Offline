@@ -298,10 +298,10 @@ func _apply_mobile_performance_profile() -> void:
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
     var viewport := get_viewport()
     if viewport != null:
-        viewport.scaling_3d_scale = 0.85
+        viewport.scaling_3d_scale = 0.55 if OS.has_feature("android") else 0.85
         viewport.msaa_3d = Viewport.MSAA_DISABLED
     ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/size", 2048)
-    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=0.85 msaa=disabled shadow_size=2048")
+    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=", viewport.scaling_3d_scale, " msaa=disabled shadow_size=2048")
 
 func _notification(what: int) -> void:
     if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:

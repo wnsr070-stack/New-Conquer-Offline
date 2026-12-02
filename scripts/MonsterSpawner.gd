@@ -54,6 +54,9 @@ var _last_distance_scan_msec: int = -DISTANCE_SCAN_INTERVAL_MSEC
 var _pending_spawn_jobs: Array[Dictionary] = []
 
 func _ready() -> void:
+	if OS.has_feature("android"):
+		_activation_distance_m = 25.0
+		_active_monster_cap = 6
 	set_process(false)
 	set_physics_process(false)
 	add_to_group("monster_spawner")

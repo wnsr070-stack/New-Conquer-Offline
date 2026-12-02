@@ -7,6 +7,7 @@ const HERO_MODEL := "res://assets/mounts/hero_assassin.glb"
 const ACTIVATION_RADIUS_M := 55.0
 const MAX_ACTIVE_PLAYERS := 30
 var active_player_limit := MAX_ACTIVE_PLAYERS
+var _activation_radius_m := ACTIVATION_RADIUS_M
 const TOTAL_PLAYERS := 85
 const HUNTER_COUNT := 15
 const VISIBLE_HUNTERS := 4
@@ -71,9 +72,13 @@ func _ready() -> void:
 	set_process(false)
 	set_physics_process(false)
 	_rng.randomize()
-	active_player_limit = 12 if OS.has_feature("mobile") or OS.has_feature("android") else MAX_ACTIVE_PLAYERS
+	if OS.has_feature("android"):
+		active_player_limit = 5
+		_activation_radius_m = 30.0
+	elif OS.has_feature("mobile"):
+		active_player_limit = 12
 	build_roster()
-	print("PHASE5B_SIMULATED_PLAYERS_READY: total=85 twin_city=30 subcities=40 wilderness=15 active_cap=", active_player_limit, " radius=55m")
+	print("PHASE5B_SIMULATED_PLAYERS_READY: total=85 twin_city=30 subcities=40 wilderness=15 active_cap=", active_player_limit, " radius=", _activation_radius_m, "m")
 
 func build_roster() -> void:
 	_roster.clear()
@@ -207,7 +212,7 @@ func select_active_entries(city: String, hero_position: Vector3) -> Array[Dictio
 			if is_instance_valid(_scene_root):
 				city_position = _scene_root.to_global(city_position)
 			entry.current_position = city_position
-			if hero_position.distance_to(city_position) <= ACTIVATION_RADIUS_M:
+			if hero_position.distance_to(city_position) <= _activation_radius_m:
 				city_candidates.append(entry)
 	for i in range(HUNTER_COUNT):
 		var hunter: Dictionary = _roster[_roster.size() - HUNTER_COUNT + i]
@@ -261,7 +266,7 @@ func _sync_active_actors(hero: Node3D, city: String) -> void:
 		else:
 			next_pending.append(entry)
 	_pending_actor_spawns = next_pending
-	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size(), " max=", MAX_ACTIVE_PLAYERS, " radius=55m")
+	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size(), " max=", active_player_limit, " radius=", _activation_radius_m, "m")
 
 func _spawn_pending_actors() -> void:
 	if not _world_ready() or _find_hero() == null or _pending_actor_spawns.is_empty():
@@ -280,7 +285,7 @@ func _spawn_pending_actors() -> void:
 		var hero := _find_hero()
 		if hero == null:
 			return
-		if hero.global_position.distance_to(entry.current_position) > ACTIVATION_RADIUS_M:
+		if hero.global_position.distance_to(entry.current_position) > _activation_radius_m:
 			continue
 		_spawn_actor(entry)
 		spawned_this_frame += 1
@@ -592,7 +597,7 @@ func get_population_summary() -> Dictionary:
 	for entry in _roster:
 		var city := String(entry.city)
 		counts[city] = int(counts.get(city, 0)) + 1
-	return {"total": _roster.size(), "counts": counts, "active": _active_actors.size(), "active_cap": MAX_ACTIVE_PLAYERS, "radius_m": ACTIVATION_RADIUS_M}
+	return {"total": _roster.size(), "counts": counts, "active": _active_actors.size(), "active_cap": active_player_limit, "radius_m": _activation_radius_m}
 
 func make_wander_target(origin: Vector3, radius: float = 5.0) -> Vector3:
 	return origin + Vector3(_rng.randf_range(-radius, radius), 0.0, _rng.randf_range(-radius, radius))

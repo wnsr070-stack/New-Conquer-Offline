@@ -224,7 +224,7 @@ func _apply_mobile_performance_profile() -> void:
     Engine.max_fps = 60
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
     var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
-    var target_3d_scale := 0.70 if is_mobile else 0.85
+    var target_3d_scale := 0.55 if OS.has_feature("android") else (0.70 if is_mobile else 0.85)
     var viewport := get_viewport()
     if viewport != null:
         viewport.scaling_3d_scale = target_3d_scale

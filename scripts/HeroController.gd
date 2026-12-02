@@ -46,6 +46,7 @@ var is_jumping := false
 var weapon_nodes: Array[Node] = []
 var measured_model_height := 0.0
 var _camera_drag_active := false
+var camera_touch_id: int = -1
 var _player_nameplate: Label3D
 var _phase5d_physics_threshold_logged := false
 var _virtual_joystick_input := Vector2.ZERO
@@ -357,12 +358,12 @@ func _setup_camera() -> void:
  camera_pivot = Node3D.new()
  camera_pivot.name = "ConquerIsoCameraPivot"
  add_child(camera_pivot)
- camera_pivot.rotation_degrees = Vector3(-45.0,45.0,0.0)
+ camera_pivot.rotation_degrees = Vector3(-18.0,0.0,0.0)
  camera = Camera3D.new()
- camera.name = "Conquer45DegreeCamera"
- camera.position = Vector3(0,0,14.0)
+ camera.name = "ConquerFreeOrbitCamera"
+ camera.position = Vector3(0,0,4.5)
  camera.fov = 42.0
- print("HERO_CAMERA_CONFIG: distance=14m height≈10m pitch=-45 yaw=45")
+ print("HERO_CAMERA_CONFIG: distance=4.5m pitch=-18 yaw=0 free_360=true")
  camera_pivot.add_child(camera)
  camera_pivot.position = Vector3.ZERO
  _activate_gameplay_camera()
@@ -418,7 +419,7 @@ func _rotate_camera(relative: Vector2) -> void:
  var settings := get_node_or_null("/root/GameSettings")
  var sensitivity := float(settings.get_setting("camera_sensitivity", 1.0)) if settings != null else 1.0
  camera_pivot.rotation_degrees.y -= relative.x * 0.16 * sensitivity
- camera_pivot.rotation_degrees.x = clampf(camera_pivot.rotation_degrees.x - relative.y * 0.12 * sensitivity, -72.0, -25.0)
+ camera_pivot.rotation_degrees.x = clampf(camera_pivot.rotation_degrees.x - relative.y * 0.12 * sensitivity, -72.0, -8.0)
 
 func _process(delta: float) -> void:
  var trace_active := _phase5d_trace_before_world_ready()
@@ -427,9 +428,9 @@ func _process(delta: float) -> void:
  if trace_active: print("HERO_PROC_CAMERA_BEGIN: ticks_ms=", Time.get_ticks_msec())
  if is_instance_valid(camera_pivot):
   camera_pivot.global_position = camera_pivot.global_position.lerp(global_position + Vector3(0,1.0,0), clampf(delta*8.0,0.0,1.0))
- if is_instance_valid(camera) and camera.global_position.y < 4.0:
+ if is_instance_valid(camera) and camera.global_position.y < 1.2:
   var safe_camera_position := camera.global_position
-  safe_camera_position.y = 4.0
+  safe_camera_position.y = 1.2
   camera.global_position = safe_camera_position
  if trace_active: print("HERO_PROC_CAMERA_END: ticks_ms=", Time.get_ticks_msec())
  if trace_active: print("HERO_PROC_STAMINA_BEGIN: ticks_ms=", Time.get_ticks_msec())
@@ -501,8 +502,13 @@ func _physics_process(delta: float) -> void:
  var input_dir := (Input.get_vector("move_left","move_right","move_forward","move_back")+_virtual_joystick_input).limit_length(1.0)
  var direction := Vector3(input_dir.x,0,input_dir.y)
  if direction.length_squared() > 0.001:
-  var camera_yaw := camera_pivot.rotation.y if is_instance_valid(camera_pivot) else deg_to_rad(45.0)
-  direction = (Basis(Vector3.UP,camera_yaw) * direction).normalized()
+  var cam_forward := -camera_pivot.global_basis.z if is_instance_valid(camera_pivot) else Vector3.FORWARD
+  var cam_right := camera_pivot.global_basis.x if is_instance_valid(camera_pivot) else Vector3.RIGHT
+  cam_forward.y = 0.0
+  cam_right.y = 0.0
+  cam_forward = cam_forward.normalized()
+  cam_right = cam_right.normalized()
+  direction = (cam_right * input_dir.x + cam_forward * -input_dir.y).normalized()
   velocity.x = direction.x * move_speed
   velocity.z = direction.z * move_speed
   move_target = global_position
@@ -522,7 +528,7 @@ func _physics_process(delta: float) -> void:
   velocity.x = move_toward(velocity.x,0,move_speed*delta*4)
   velocity.z = move_toward(velocity.z,0,move_speed*delta*4)
  if is_instance_valid(hero_model) and Vector2(velocity.x,velocity.z).length_squared() > 0.04:
-  var facing_yaw := atan2(-velocity.x,-velocity.z)
+  var facing_yaw := atan2(velocity.x,velocity.z)
   hero_model.rotation.y = lerp_angle(hero_model.rotation.y,facing_yaw,minf(1.0,delta*12.0))
  if trace_active: print("HERO_PHYS_INPUT_END: ticks_ms=", Time.get_ticks_msec())
  if is_jumping:
@@ -562,20 +568,24 @@ func _unhandled_input(event: InputEvent) -> void:
  if event is InputEventScreenTouch:
   var touch := event as InputEventScreenTouch
   if touch.pressed:
-   var viewport_size := get_viewport().get_visible_rect().size
-   _camera_drag_active = touch.position.x >= viewport_size.x * 0.42 and touch.position.y < viewport_size.y - 230.0
-  else:
+   if camera_touch_id == -1 and not _is_joystick_screen_position(touch.position):
+    camera_touch_id = touch.index
+    _camera_drag_active = true
+  elif touch.index == camera_touch_id:
+   camera_touch_id = -1
    _camera_drag_active = false
- elif event is InputEventScreenDrag and _camera_drag_active:
+ elif event is InputEventScreenDrag and _camera_drag_active and (event as InputEventScreenDrag).index == camera_touch_id:
   _rotate_camera((event as InputEventScreenDrag).relative)
  elif event is InputEventMouseButton:
   var mouse_button := event as InputEventMouseButton
   if mouse_button.button_index == MOUSE_BUTTON_RIGHT:
    _camera_drag_active = mouse_button.pressed
-  elif mouse_button.pressed and mouse_button.button_index == MOUSE_BUTTON_LEFT:
-   _set_click_target(mouse_button.position)
  elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
   _rotate_camera((event as InputEventMouseMotion).relative)
+
+func _is_joystick_screen_position(position: Vector2) -> bool:
+ var joystick := get_tree().root.find_child("VirtualJoystick",true,false) as Control
+ return joystick != null and joystick.get_global_rect().has_point(position)
 
 func _set_click_target(screen_position: Vector2) -> void:
  if camera == null: return
