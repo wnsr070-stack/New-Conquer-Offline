@@ -1,6 +1,7 @@
 extends Node
 # Phase 4D: 40-slot inventory with legacy dictionary mirroring and 100-item stacks.
 signal state_loaded
+signal stats_changed(stats: Dictionary)
 signal xp_changed(value: float, ready: bool)
 signal level_up(new_level: int)
 signal inventory_changed(item_id: String, total_count: int)
@@ -23,7 +24,18 @@ var inventory: Dictionary = {}
 var anima_phase: int = 0
 var weapon_proficiency: Dictionary = {}
 var skill_proficiency: Dictionary = {}
-func _ready() -> void: _initialize()
+var _save_dirty := false
+var _save_elapsed := 0.0
+const SAVE_DEBOUNCE_SECONDS := 5.0
+func _ready() -> void:
+ set_process(true)
+ _initialize()
+func _process(delta: float) -> void:
+ if not _save_dirty: return
+ _save_elapsed += delta
+ if _save_elapsed >= SAVE_DEBOUNCE_SECONDS: _write_save_now()
+func _exit_tree() -> void:
+ if _save_dirty: _write_save_now()
 func _initialize() -> void:
  _load_save()
  var economy := get_node_or_null("/root/GlobalEconomy")
@@ -81,6 +93,12 @@ func _load_save() -> void:
  weapon_proficiency = player_data.get("weapon_proficiency",{}).duplicate(true)
  skill_proficiency = player_data.get("skill_proficiency",{}).duplicate(true)
 func save_game() -> bool:
+ _save_dirty = true
+ _save_elapsed = 0.0
+ return true
+func _write_save_now() -> bool:
+ _save_dirty = false
+ _save_elapsed = 0.0
  _reconcile_legacy_inventory()
  player_data["exp"] = exp
  player_data["xp"] = xp
@@ -389,3 +407,57 @@ func get_proficiency_gem_multiplier(kind: String) -> float:
 # Loot pickup is atomic when all inventory slots are occupied.
 
 # NPC hand-in routing stays anchored to the authored city.
+
+func modify_hp(amount: int) -> int:
+ var maximum := maxi(1,int(player_data.get("max_hp",100)))
+ var current := clampi(int(player_data.get("hp",maximum)),0,maximum)
+ var updated := clampi(current+amount,0,maximum)
+ player_data["hp"] = updated
+ stats_changed.emit(player_data.duplicate(true))
+ save_game()
+ return updated-current
+func modify_mp(amount: int) -> int:
+ var maximum := maxi(1,int(player_data.get("max_mp",player_data.get("max_mana",100))))
+ var current := clampi(int(player_data.get("mana",maximum)),0,maximum)
+ var updated := clampi(current+amount,0,maximum)
+ player_data["mana"] = updated
+ stats_changed.emit(player_data.duplicate(true))
+ save_game()
+ return updated-current
+func recalculate_all_stats() -> void:
+ var strength := maxi(0,int(player_data.get("strength",0)))
+ var agility := maxi(0,int(player_data.get("agility",0)))
+ var vitality := maxi(0,int(player_data.get("vitality",0)))
+ var spirit := maxi(0,int(player_data.get("spirit",0)))
+ var bonuses: Dictionary = player_data.get("equipment_bonuses",{})
+ var base_hp := maxi(1,int(player_data.get("base_max_hp",100)))
+ var base_mp := maxi(1,int(player_data.get("base_max_mana",100)))
+ var old_hp_max := maxi(1,int(player_data.get("max_hp",base_hp)))
+ var old_mp_max := maxi(1,int(player_data.get("max_mana",base_mp)))
+ var hp_ratio := float(clampi(int(player_data.get("hp",old_hp_max)),0,old_hp_max))/float(old_hp_max)
+ var mp_ratio := float(clampi(int(player_data.get("mana",old_mp_max)),0,old_mp_max))/float(old_mp_max)
+ var max_hp := maxi(1,base_hp+vitality*24+int(bonuses.get("max_hp",0)))
+ var max_mp := maxi(1,base_mp+spirit*15)
+ var attack := maxi(1,int(player_data.get("base_attack",100))+strength*2+agility+int(bonuses.get("attack",0)))
+ var defense := maxi(0,int(player_data.get("base_defense",0))+int(agility/3)+int(bonuses.get("defense",0)))
+ player_data["max_hp"] = max_hp
+ player_data["max_mana"] = max_mp
+ player_data["max_mp"] = max_mp
+ player_data["hp"] = clampi(int(round(hp_ratio*max_hp)),0,max_hp)
+ player_data["mana"] = clampi(int(round(mp_ratio*max_mp)),0,max_mp)
+ player_data["attack"] = attack
+ player_data["defense"] = defense
+ player_data["effective_attack"] = attack
+ player_data["effective_defense"] = defense
+ player_data["battle_power"] = attack+defense+int(round(float(max_hp)/10.0))+int(round(float(max_mp)/20.0))
+ stats_changed.emit(player_data.duplicate(true))
+ save_game()
+func allocate_stat(stat_name: String, points: int = 1) -> bool:
+ var key := stat_name.to_lower()
+ if points <= 0 or not ["strength","agility","vitality","spirit"].has(key): return false
+ var available := maxi(0,int(player_data.get("available_stat_points",0)))
+ if available < points: return false
+ player_data[key] = maxi(0,int(player_data.get(key,0)))+points
+ player_data["available_stat_points"] = available-points
+ recalculate_all_stats()
+ return true

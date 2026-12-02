@@ -15,7 +15,8 @@ const GEM_BONUSES := {
  "FuryGem":{"hit_accuracy_pct":0.05},
  "VioletGem":{"weapon_exp_bonus":0.30},
  "MoonGem":{"magic_exp_bonus":0.15},
- "KylinGem":{"durability_bonus":0.50}
+ "KylinGem":{"durability_bonus":0.50},
+ "TortoiseGem":{"damage_reduction":0.05}
 }
 signal artisan_opened
 var last_error := ""
@@ -143,13 +144,12 @@ func open_socket(slot: String = "weapon") -> Dictionary:
  var sockets: Array = item.get("sockets",[])
  if sockets.size() >= 2: return _fail("sockets_full")
  var drill_cost := 1 if sockets.is_empty() else 5
- if sockets.size() == 1 and int(state.inventory.get("ToughDrill",0)) > 0:
-  if not _consume_inventory(state,"ToughDrill",1): return _fail("tough_drill_missing")
- elif not _consume_inventory(state,"DragonBall",drill_cost):
-  return _fail("dragon_ball_missing")
+ var consumed_item := "ToughDrill" if sockets.size() == 1 and int(state.inventory.get("ToughDrill",0)) > 0 else "DragonBall"
+ var consumed_amount := 1 if consumed_item == "ToughDrill" else drill_cost
+ if not _consume_inventory(state,consumed_item,consumed_amount): return _fail("socket_material_missing")
  var cost := _gold_cost(item,sockets.size()+1,"socket")
  if not _spend_gold(state,cost):
-  state.add_inventory_item("DragonBall",1)
+  state.add_inventory_item(consumed_item,consumed_amount)
   return _fail("insufficient_gold")
  sockets.append("")
  item["sockets"] = sockets
@@ -272,8 +272,9 @@ func remove_socket_gem(socket_index: int, slot: String = "weapon") -> Dictionary
  gear.update_equipped_item(slot,item)
  _commit(state)
  socket_updated.emit(slot,socket_index,"")
- forging_succeeded.emit("gem_removed_destroyed",item)
- return {"ok":true,"item":item,"destroyed_gem":removed_gem}
+ if not state.add_inventory_item(removed_gem,1): return _fail("inventory_full_gem_not_returned")
+ forging_succeeded.emit("gem_removed",item)
+ return {"ok":true,"item":item,"returned_gem":removed_gem}
 
 func upgrade_anima(material_id: String = "AnimaStone", anima_points: int = 0) -> Dictionary:
  var state := get_node_or_null("/root/GameState")

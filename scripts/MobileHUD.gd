@@ -62,6 +62,30 @@ func _ready() -> void:
 func _exit_tree() -> void:
  _cleanup_character_preview()
 
+func _unhandled_input(event: InputEvent) -> void:
+ var screen_position := Vector2.ZERO
+ if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+  screen_position = (event as InputEventScreenTouch).position
+ elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+  screen_position = (event as InputEventMouseButton).position
+ else:
+  return
+ var camera := get_viewport().get_camera_3d()
+ if camera == null: return
+ var ray_origin := camera.project_ray_origin(screen_position)
+ var ray_direction := camera.project_ray_normal(screen_position)
+ var query := PhysicsRayQueryParameters3D.create(ray_origin,ray_origin+ray_direction*250.0)
+ query.collide_with_areas = true
+ var hit := get_viewport().world_3d.direct_space_state.intersect_ray(query)
+ if hit.is_empty(): return
+ var candidate: Node = hit.get("collider") as Node
+ while candidate != null:
+  if candidate.name == "MonsterActor" or candidate.has_method("is_dead"):
+   var combat := _root_autoload("CombatSystem")
+   if combat != null: combat.current_target = candidate
+   return
+  candidate = candidate.get_parent()
+
 func _process(delta: float) -> void:
  _refresh_mount_button()
  _refresh_status()
@@ -923,15 +947,10 @@ func _use_inventory_item(index: int) -> void:
  var item_id := String(state.inventory_slots[index].get("item_id",""))
  var data := _get_item_data(item_id)
  var item_type := String(data.get("type","")).to_lower()
- if item_type.contains("potion") or item_id.to_lower().contains("potion"):
-  _use_potion(item_id)
- else:
-  var item_use := _root_autoload("ItemUseSystem")
-  var used := false
-  if item_use != null:
-   if item_use.has_method("use_item"): used = bool(item_use.use_item(item_id,index))
-   elif item_use.has_method("activate_item"): used = bool(item_use.activate_item(item_id,index))
-  if not used: push_warning("MOBILE_ITEM_USE_UNSUPPORTED: " + item_id)
+ var item_use := _root_autoload("ItemUseSystem")
+ var used := false
+ if item_use != null and item_use.has_method("use_item"): used = bool(item_use.use_item(item_id,index))
+ if not used: push_warning("MOBILE_ITEM_USE_UNSUPPORTED: " + item_id)
  _open_window("Inventory")
 
 func _sell_inventory_item(index: int) -> void:
@@ -1659,11 +1678,8 @@ func _make_item_icon(data: Dictionary,plus: int = 0,icon_size: Vector2 = Vector2
  return icon
 
 func _use_potion(item_id: String) -> void:
- var state := _root_autoload("GameState")
- if state != null and state.remove_item(item_id,1):
-  if item_id == "HPPotion": state.player_data["hp"] = int(state.player_data.get("hp",100)) + 250
-  else: state.player_data["mana"] = int(state.player_data.get("mana",100)) + 250
-  state.save_game()
+ var item_use := _root_autoload("ItemUseSystem")
+ if item_use != null and item_use.has_method("use_item"): item_use.use_item(item_id,_selected_inventory_slot)
  _refresh_status()
 
 func _attack() -> void:

@@ -1,6 +1,7 @@
 ; Engine configuration
 config_version=5
 [application]
+run/max_fps=30
 config/name="New Conquer Offline"
 config/icon="res://icon.svg"
 boot_splash/show_image=true
@@ -8,25 +9,26 @@ boot_splash/bg_color=Color(0.08, 0.06, 0.04, 1)
 run/main_scene="res://scenes/BootScene.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 [autoload]
-WorldNavigationSystem="*res://autoloads/WorldNavigationSystem.gd"
-NPCMerchantSystem="*res://autoloads/NPCMerchantSystem.gd"
-QuestSystem="*res://autoloads/QuestSystem.gd"
-WorldMapManager="*res://scripts/WorldMapManager.gd"
-ClassSystem="*res://autoloads/ClassSystem.gd"
-GearDatabase="*res://autoloads/GearDatabase.gd"
+GameSettings="*res://scripts/GameSettings.gd"
 GlobalEconomy="*res://autoloads/GlobalEconomy.gd"
 GameState="*res://autoloads/GameState.gd"
+GearDatabase="*res://autoloads/GearDatabase.gd"
+ClassSystem="*res://autoloads/ClassSystem.gd"
 GearSystem="*res://autoloads/GearSystem.gd"
 EquipmentVisualManager="*res://autoloads/EquipmentVisualManager.gd"
-MountSystem="*res://scripts/MountSystem.gd"
 CombatSystem="*res://scripts/CombatSystem.gd"
 SkillSystem="*res://autoloads/SkillSystem.gd"
 ForgingSystem="*res://autoloads/ForgingSystem.gd"
-AuraAndVFXManager="*res://autoloads/AuraAndVFXManager.gd"
+MountSystem="*res://scripts/MountSystem.gd"
+QuestSystem="*res://autoloads/QuestSystem.gd"
+NPCMerchantSystem="*res://autoloads/NPCMerchantSystem.gd"
 LootDropManager="*res://autoloads/LootDropManager.gd"
-GameSettings="*res://scripts/GameSettings.gd"
+WorldNavigationSystem="*res://autoloads/WorldNavigationSystem.gd"
+WorldMapManager="*res://scripts/WorldMapManager.gd"
+AuraAndVFXManager="*res://autoloads/AuraAndVFXManager.gd"
 AudioManager="*res://scripts/AudioManager.gd"
 SimulatedPlayersSystem="*res://scripts/SimulatedPlayersSystem.gd"
+ItemUseSystem="*res://autoloads/ItemUseSystem.gd"
 [display]
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
@@ -34,6 +36,8 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/size/window_width_override=1600
 window/size/window_height_override=900
+[physics]
+common/physics_ticks_per_second=30
 [rendering]
 textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"

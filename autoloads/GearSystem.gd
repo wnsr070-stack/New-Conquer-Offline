@@ -123,6 +123,7 @@ func _persist_equipment() -> void:
   state.player_data["effective_attack"] = int(state.player_data.get("attack",100)) + int(state.player_data["equipment_bonuses"].get("attack",0))
   state.player_data["effective_defense"] = int(state.player_data.get("base_defense",0)) + int(state.player_data["equipment_bonuses"].get("defense",0))
   state.player_data["battle_power"] = int(state.player_data["effective_attack"]) + int(state.player_data["effective_defense"]) + int(round(float(new_max_hp)/10.0))
+  if state.has_method("recalculate_all_stats"): state.recalculate_all_stats()
   state.save_game()
 func _apply_runtime_aura() -> void:
  var hero := get_tree().root.find_child("PlayableHero",true,false)
@@ -164,3 +165,32 @@ func remove_item(item_id: String, amount: int = 1) -> bool:
 func get_item_count(item_id: String) -> int:
  var state := get_node_or_null("/root/GameState")
  return state.get_item_count(item_id) if state != null else 0
+
+func damage_equipped_item(slot: String, amount: int = 1) -> bool:
+ if amount <= 0 or not equipped.has(slot): return false
+ var item: Dictionary = equipped[slot]
+ var maximum := maxi(1,int(item.get("max_durability",100)))
+ var current := clampi(int(item.get("durability",maximum)),0,maximum)
+ item["max_durability"] = maximum
+ item["durability"] = maxi(0,current-amount)
+ equipped[slot] = item
+ _persist_equipment()
+ equipment_changed.emit(slot,item.duplicate(true))
+ return true
+func repair_equipped_item(slot: String) -> bool:
+ var state := get_node_or_null("/root/GameState")
+ if state == null or not equipped.has(slot): return false
+ var item: Dictionary = equipped[slot]
+ var maximum := maxi(1,int(item.get("max_durability",100)))
+ var current := clampi(int(item.get("durability",maximum)),0,maximum)
+ var missing := maximum-current
+ if missing <= 0: return false
+ var cost := missing*10
+ if int(state.gold) < cost: return false
+ state.set_gold(int(state.gold)-cost)
+ item["max_durability"] = maximum
+ item["durability"] = maximum
+ equipped[slot] = item
+ _persist_equipment()
+ equipment_changed.emit(slot,item.duplicate(true))
+ return true

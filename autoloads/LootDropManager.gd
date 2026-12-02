@@ -2,7 +2,7 @@ extends Node
 signal loot_dropped(drop_node: Node3D,item_data: Dictionary)
 signal loot_collected(item_data: Dictionary)
 const AUTO_LOOT_DISTANCE:=2.2
-const NORMAL_DESPAWN_SECONDS:=60.0
+const NORMAL_DESPAWN_SECONDS:=120.0
 const RARE_DESPAWN_SECONDS:=120.0
 const ASSET_MANIFEST_PATH:="res://assets/items_and_consumables/asset_manifest.json"
 const MODEL_ROOT:="res://assets/items_and_consumables/models/"
@@ -19,7 +19,7 @@ func _ready()->void:
 	_rng.randomize()
 	_load_asset_manifest()
 	set_process(true)
-	print("PHASE4D_LOOT_DROP_MANAGER_READY: auto_loot=2.2m scatter=1.5-3.5m normal_ttl=60s rare_ttl=120s")
+	print("PHASE4D_LOOT_DROP_MANAGER_READY: auto_loot=2.2m scatter=1.5-3.5m normal_ttl=120s rare_ttl=120s")
 
 func _process(delta:float)->void:
 	_tick_despawn(delta)
