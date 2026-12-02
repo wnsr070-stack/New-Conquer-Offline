@@ -15,6 +15,7 @@ const CITY_DIRECTORIES := {
  "BirdIsland":{"Pharmacist":{"position":Vector3(25.25,4.6,2),"type":"npc"},"Blacksmith":{"position":Vector3(29.75,4.6,2),"type":"npc"},"Warehouseman":{"position":Vector3(34.25,4.6,2),"type":"npc"},"Conductress":{"position":Vector3(38.75,4.6,2),"type":"npc"},"CityCenter":{"position":Vector3(0,4.6,0),"type":"landmark"}},
  "Market":{"CloudSaint":{"position":Vector3(-9,0,14),"type":"npc"},"TaoistMoon":{"position":Vector3(-4.5,0,14),"type":"npc"},"BlessedGreatMaster":{"position":Vector3(0,0,14),"type":"npc"},"Warehouseman":{"position":Vector3(4.5,0,14),"type":"npc"},"Conductress":{"position":Vector3(9,0,14),"type":"npc"},"MarketSquare":{"position":Vector3.ZERO,"type":"landmark"}}
 }
+const CONDUCTRESS_DESTINATIONS := ["TwinCity","PhoenixCastle","ApeMountain","DesertCity","BirdIsland","Market"]
 var last_target_id := ""
 var navigation_in_progress := false
 
@@ -94,3 +95,12 @@ func navigate_to_position(city_id: String, destination: Vector3) -> bool:
  _place_player(destination)
  navigation_in_progress = false
  return true
+
+
+func get_conductress_destinations() -> Array[String]:
+ var result: Array[String] = []
+ for city in CONDUCTRESS_DESTINATIONS: result.append(city)
+ return result
+func travel_via_conductress(destination_city_id: String) -> bool:
+ if destination_city_id not in CONDUCTRESS_DESTINATIONS: return false
+ return await instant_teleport(destination_city_id,Vector3.ZERO)

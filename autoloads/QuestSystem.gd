@@ -365,28 +365,34 @@ func perform_rebirth(npc_id: String = "RebirthMaster") -> Dictionary:
  if database == null: return {"ok":false,"reason":"gear_database_missing"}
  var old_class := String(s.player_data.get("class","archer"))
  var family_by_class := {"archer":"bow","oriental_assassin":"dual_daggers","trojan":"dual_blades","warrior":"spear","taoist":"magic_staff","ninja":"katana","monk":"staff"}
- var family := String(family_by_class.get(old_class,"bow"))
- var weapon: Dictionary = database.get_tier_item(family,130,"Super",1)
+ var weapon: Dictionary = database.get_tier_item(String(family_by_class.get(old_class,"bow")),130,"Super",1)
  if weapon.is_empty(): return {"ok":false,"reason":"rebirth_weapon_unavailable"}
  var weapon_id := String(weapon.get("id",""))
  var needs_weapon_slot: bool = s.get_item_count(weapon_id) == 0
  var needs_gem_slot: bool = s.get_item_count("SuperDragonGem") >= GameState.MAX_STACK
- var free_slots: int = GameState.MAX_INVENTORY_SLOTS - s.inventory_slots.size()
- if free_slots < int(needs_weapon_slot) + int(needs_gem_slot): return {"ok":false,"reason":"inventory_full"}
+ if GameState.MAX_INVENTORY_SLOTS-s.inventory_slots.size() < int(needs_weapon_slot)+int(needs_gem_slot): return {"ok":false,"reason":"inventory_full"}
  var skills: Dictionary = s.player_data.get("unlocked_skills",{}).duplicate(true)
+ var player_snapshot: Dictionary = s.player_data.duplicate(true)
+ var slots_snapshot: Array = s.inventory_slots.duplicate(true)
+ var inventory_snapshot: Dictionary = s.inventory.duplicate(true)
  if not s.remove_item("CelestialStone",1): return {"ok":false,"reason":"celestial_stone_missing"}
  s.player_data["level"] = 15
- s.player_data["free_attribute_points"] = int(s.player_data.get("free_attribute_points",0)) + 30
+ var attribute_pool := maxi(0,maxi(int(s.player_data.get("free_attribute_points",0)),int(s.player_data.get("available_stat_points",0))))+30
+ s.player_data["free_attribute_points"] = attribute_pool
+ s.player_data["available_stat_points"] = attribute_pool
  s.player_data["unlocked_skills"] = skills
- s.player_data["rebirth_count"] = int(s.player_data.get("rebirth_count",0)) + 1
+ s.player_data["rebirth_count"] = int(s.player_data.get("rebirth_count",0))+1
  s.player_data["reborn"] = true
- if not s.add_item("SuperDragonGem",1) or not s.add_item(weapon_id,1,{"quality":"Super","plus":1}):
-  s.player_data["level"] = 120
-  s.player_data["free_attribute_points"] = int(s.player_data.get("free_attribute_points",0)) - 30
-  s.player_data["rebirth_count"] = maxi(0,int(s.player_data.get("rebirth_count",1))-1)
-  s.player_data["reborn"] = int(s.player_data["rebirth_count"]) > 0
-  s.add_item("CelestialStone",1)
-  return {"ok":false,"reason":"rebirth_reward_inventory_failed"}
+ var gem_added := s.add_item("SuperDragonGem",1)
+ var weapon_added := gem_added and s.add_item(weapon_id,1,{"quality":"Super","plus":1})
+ if not gem_added or not weapon_added:
+  s.player_data = player_snapshot
+  s.inventory_slots = slots_snapshot
+  s.inventory = inventory_snapshot
+  s._sync_legacy_inventory()
+  s.save_game()
+  return {"ok":false,"reason":"rebirth_transaction_rolled_back"}
  if classes != null and classes.has_method("apply_rebirth"): classes.apply_rebirth(old_class,15,skills)
+ s.recalculate_all_stats()
  s.save_game()
  return {"ok":true,"level":15,"bonus_points":30,"class":old_class,"weapon_id":weapon_id,"gem":"SuperDragonGem"}

@@ -11,8 +11,8 @@ const MENU_ICON_FILES := {"bag":"bag.png","character":"equipment.png","equipment
 const CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)
 const CHARACTER_PREVIEW_CAMERA_TARGET := Vector3(0,1.05,0)
 const CHARACTER_PREVIEW_CAMERA_FOV := 42.0
-const WINDOW_NAMES := ["Inventory","Character","Quests","Daily Login","Map","Chat","Merchant","Warehouse","ArtisanMaster"]
-const FORGE_TABS := ["Plus +1…+12","Quality","Level","Sockets","Anima"]
+const WINDOW_NAMES := ["Inventory","Character","Quests","Daily Login","Map","Chat","Merchant","Warehouse","ArtisanMaster","Progression"]
+const FORGE_TABS := ["Plus +1…+12","Quality","Level","Sockets","Refinery","Anima"]
 var _hero: Node3D
 var _window_layer: Control
 var _active_window := ""
@@ -41,6 +41,9 @@ var _settings_feedback: Label
 var _auto_hunt_button: Button
 var _mount_button: Button
 var _chat_log_label: Label
+var _chat_channel := "world"
+var _selected_socket_index := 0
+var _selected_socket_gem := "DragonGem"
 var _simulated_chat_lines: Array[String] = []
 
 func _ready() -> void:
@@ -627,6 +630,7 @@ func _open_window(window_name: String) -> void:
   "Skill": _build_skill_window(layout)
   "System": _build_system_window(layout)
   "Guild": _build_guild_window(layout)
+  "Progression": _build_progression_window(layout)
   "Character": _build_character(layout)
   "Quests": _build_quest_book(layout)
   "Daily Login": _build_daily_rewards(layout)
@@ -644,7 +648,7 @@ func _send_chat_message(entry: LineEdit,log: Label) -> void:
  if not entry.text.strip_edges().is_empty():
   var simulated_players := _root_autoload("SimulatedPlayersSystem")
   if simulated_players != null and simulated_players.has_method("send_player_chat"):
-   simulated_players.send_player_chat(entry.text, "world")
+   simulated_players.send_player_chat(entry.text, _chat_channel)
   else:
    log.text+="\n[You] "+entry.text
   entry.clear()
@@ -1057,7 +1061,7 @@ func _build_character(layout: VBoxContainer) -> void:
  right_column.custom_minimum_size = Vector2(170,0)
  right_column.add_theme_constant_override("separation",4)
  right_margin.add_child(right_column)
- var left_slots: Array = [["fan","فانة"],["tower","تاور"],["wing","جناح"],["mount_whip","سوط ركوب"],["steed","خيل"],["mount_skin","سكن مطية"],["garment","زيّ الجسم"]]
+ var left_slots: Array = [["fan","Heaven Fan"],["tower","Star Tower"],["wing","جناح"],["crop","Crop / سوط الركوب"],["steed","خيل"],["mount_skin","سكن مطية"],["garment","زيّ الجسم"]]
  var right_slots: Array = [["helmet","خوذة"],["necklace","قلادة"],["armor","درع"],["weapon","سلاح يمين"],["weapon_accessory","زيّ السلاح"],["ring","خاتم"],["boots","حذاء"]]
  for entry in left_slots:
   _add_character_equipment_slot(left_column,String(entry[0]),String(entry[1]),false,equipped)
@@ -1129,6 +1133,7 @@ func _build_character(layout: VBoxContainer) -> void:
   push_error("PHASE5A_CHARACTER_PREVIEW_MODEL_MISSING: Ranger Hood real 3D model")
  else:
   _character_preview_model.rotation.y = deg_to_rad(22.0)
+  _center_character_preview_camera()
   var idle_started := _play_character_idle_animation(_character_preview_model)
   print("PHASE5A_CHARACTER_PREVIEW_MODEL_READY: source=Male_Ranger.glb viewport=480x270 touch_drag=true mouse_drag=true idle=",idle_started)
  var selected: Dictionary = equipped.get(_selected_equipment_slot,{})
@@ -1172,6 +1177,62 @@ func _build_character(layout: VBoxContainer) -> void:
   var stat_label := _label(stat_line)
   stat_label.add_theme_font_size_override("font_size",13)
   stats_grid.add_child(stat_label)
+ var allocation_row := HBoxContainer.new()
+ allocation_row.add_theme_constant_override("separation",4)
+ center_column.add_child(allocation_row)
+ for stat in ["strength","agility","vitality","spirit"]:
+  allocation_row.add_child(_button("+ "+stat.capitalize(),_allocate_character_stat.bind(stat)))
+ var utility_row := HBoxContainer.new()
+ utility_row.add_theme_constant_override("separation",4)
+ center_column.add_child(utility_row)
+ utility_row.add_child(_button("Repair",_repair_all_equipment))
+ utility_row.add_child(_button("JiangHu / Chi / SubClass",func(): _open_window("Progression")))
+ utility_row.add_child(_button("Promotion",_promote_character))
+
+func _center_character_preview_camera() -> void:
+ if _character_preview_model == null or _character_preview_camera == null: return
+ var bounds := AABB()
+ var has_bounds := false
+ for mesh_node in _character_preview_model.find_children("*","MeshInstance3D",true,false):
+  var mesh := mesh_node as MeshInstance3D
+  if mesh.mesh == null: continue
+  var local_bounds := mesh.get_aabb().transformed(_character_preview_model.global_transform.affine_inverse()*mesh.global_transform)
+  bounds = local_bounds if not has_bounds else bounds.merge(local_bounds)
+  has_bounds = true
+ var center := bounds.get_center() if has_bounds else Vector3.ZERO
+ _character_preview_camera.position = center+Vector3(0,0.35,5.7)
+ _character_preview_camera.look_at(center,Vector3.UP)
+func _allocate_character_stat(stat_name: String) -> void:
+ var state := _root_autoload("GameState")
+ if state != null: state.allocate_stat(stat_name,1)
+ _open_window("Character")
+func _repair_all_equipment() -> void:
+ var gear := _root_autoload("GearSystem")
+ if gear == null: return
+ for slot in gear.equipped.keys(): gear.repair_equipped_item(String(slot))
+ _open_window("Character")
+func _promote_character() -> void:
+ var classes := _root_autoload("ClassSystem")
+ if classes != null:
+  var result: Dictionary = classes.promote()
+  if not bool(result.get("ok",false)): push_warning("PROMOTION_NOT_APPLIED: "+String(result.get("reason","unknown")))
+ _open_window("Character")
+func _build_progression_window(layout: VBoxContainer) -> void:
+ var state := _root_autoload("GameState")
+ var classes := _root_autoload("ClassSystem")
+ if state == null: return
+ layout.add_child(_label("Jiang Hu: %d / 81 stars" % int(state.player_data.get("jianghu_stars",0))))
+ layout.add_child(_label("Jiang Hu EXP: %d" % int(state.player_data.get("jianghu_exp",0))))
+ layout.add_child(_button("Upgrade Jiang Hu Star",func(): state.upgrade_jianghu_star(); _open_window("Progression")))
+ var gates: Dictionary = state.player_data.get("chi_gates",{})
+ for gate in ["dragon","phoenix","tiger","turtle"]:
+  layout.add_child(_button("Chi %s: %d / 100" % [gate.capitalize(),int(gates.get(gate,0))],func(): state.upgrade_chi_gate(gate); _open_window("Progression")))
+ layout.add_child(_label("Sub-Class: "+String(state.player_data.get("sub_class","none"))))
+ for sub_class in ["warrior","archer","taoist","trojan","ninja","monk"]:
+  layout.add_child(_button("Sub-Class: "+sub_class.capitalize(),func(): state.set_sub_class(sub_class); _open_window("Progression")))
+ if classes != null:
+  var next_promotion: Dictionary = classes.get_next_promotion(int(state.player_data.get("level",1)))
+  if not next_promotion.is_empty(): layout.add_child(_button("Promote at Lv.%d" % int(next_promotion.level),_promote_character))
 
 func _add_character_equipment_slot(column: VBoxContainer,slot: String,caption: String,label_first: bool,equipped: Dictionary) -> void:
  var row := HBoxContainer.new()
@@ -1378,8 +1439,21 @@ func _build_artisan(layout: VBoxContainer) -> void:
  layout.add_child(tabs)
  for tab in FORGE_TABS: tabs.add_child(_button(tab,_select_forge_tab.bind(tab)))
  layout.add_child(_label("ArtisanMaster — choose an equipped slot, then select an operation."))
- for slot in ["weapon","armor","helmet","ring","necklace","boots","fan","tower","wing","steed"]:
+ for slot in ["weapon","armor","helmet","ring","necklace","boots","fan","tower","wing","crop","steed"]:
   layout.add_child(_button("Upgrade " + slot,_forge_operation.bind(slot)))
+ layout.add_child(_label("Socket selection"))
+ var socket_row := HBoxContainer.new()
+ layout.add_child(socket_row)
+ socket_row.add_child(_button("Socket 1",func(): _selected_socket_index=0))
+ socket_row.add_child(_button("Socket 2",func(): _selected_socket_index=1))
+ var gem_state := _root_autoload("GameState")
+ if gem_state != null:
+  for gem_id in ["DragonGem","PhoenixGem","RainbowGem","VioletGem","FuryGem","MoonGem","KylinGem"]:
+   if gem_state.get_item_count(gem_id) > 0:
+    layout.add_child(_button("Gem: "+gem_id,func(): _selected_socket_gem=gem_id))
+ layout.add_child(_label("Refinery and Soul Stones"))
+ layout.add_child(_button("Refine selected slot",_refine_selected_slot))
+ layout.add_child(_button("Apply Soul Stone",_apply_selected_soul_stone))
  layout.add_child(_button("ترقية الخيل عند المروّض",_upgrade_steed_at_artisan))
 
 func _upgrade_steed_at_artisan() -> void:
@@ -1413,11 +1487,35 @@ func _forge_operation(slot: String) -> void:
  match _current_role:
   "Quality": forge.upgrade_quality(slot)
   "Level": forge.upgrade_level(slot)
-  "Sockets": forge.socket_gem("DragonGem",0,slot)
+  "Sockets":
+   var gear := _root_autoload("GearSystem")
+   var item: Dictionary = gear.get_equipped(slot) if gear != null else {}
+   var sockets: Array = item.get("sockets",[])
+   while sockets.size() <= _selected_socket_index:
+    var opened: Dictionary = forge.open_socket(slot)
+    if not bool(opened.get("ok",false)): break
+    item = gear.get_equipped(slot)
+    sockets = item.get("sockets",[])
+   if sockets.size() > _selected_socket_index: forge.socket_gem(_selected_socket_gem,_selected_socket_index,slot)
+  "Refinery": forge.refine_equipment(slot)
   "Anima": forge.upgrade_anima()
   _: forge.compose_plus(slot,"Plus1Stone")
  _open_window("ArtisanMaster")
 
+func _refine_selected_slot() -> void:
+ var forge := _root_autoload("ForgingSystem")
+ if forge != null: forge.refine_equipment(_selected_equipment_slot)
+ _open_window("ArtisanMaster")
+func _apply_selected_soul_stone() -> void:
+ var forge := _root_autoload("ForgingSystem")
+ var state := _root_autoload("GameState")
+ if forge == null or state == null: return
+ for slot in state.inventory_slots:
+  var item_id := String(slot.get("item_id",""))
+  if item_id.to_lower().begins_with("soulstone"):
+   forge.apply_soul_stone(_selected_equipment_slot,item_id)
+   break
+ _open_window("ArtisanMaster")
 func _build_warehouse(layout: VBoxContainer) -> void:
  var state := _root_autoload("GameState")
  if state == null: return
@@ -1633,12 +1731,24 @@ func _build_map_window(layout: VBoxContainer) -> void:
  if nav != null:
   for target in ["CentralPlaza","ArcherGod","ArtisanMaster","Warehouseman","ImperialPalace"]:
    layout.add_child(_button(target,func(): nav.navigate_to_target(target)))
+  layout.add_child(_label("Conductress — city gates"))
+  for city in nav.get_conductress_destinations():
+   layout.add_child(_button("Travel: "+city,func(): nav.travel_via_conductress(city)))
 
 func _build_chat(layout: VBoxContainer) -> void:
+ var channels := HBoxContainer.new()
+ layout.add_child(channels)
+ for channel in ["world","trade","team","guild","whisper"]:
+  channels.add_child(_button(channel.capitalize(),func(): _chat_channel=channel))
  var input := LineEdit.new()
  input.placeholder_text = "اكتب رسالتك..."
  layout.add_child(input)
- layout.add_child(_button("Send",func(): input.clear()))
+ var log := Label.new()
+ log.custom_minimum_size = Vector2(0,240)
+ log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+ layout.add_child(log)
+ _chat_log_label = log
+ layout.add_child(_button("Send",func(): _send_chat_message(input,log)))
 
 func _build_npc_info(layout: VBoxContainer, name: String) -> void:
  layout.add_child(_label("Interaction: " + name))

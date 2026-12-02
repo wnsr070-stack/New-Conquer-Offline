@@ -38,10 +38,11 @@ func equip_weapon(item_id: String,class_id: String) -> bool:
  _apply_runtime_aura()
  return true
 func equip_item(slot: String,item: Dictionary) -> bool:
- var normalized_slot := "helmet" if slot == "headgear" else slot
+ var normalized_slot := _normalize_slot(slot)
  if normalized_slot.is_empty() or item.is_empty(): return false
  var item_slot := String(item.get("slot",item.get("equipment_slot",""))).to_lower()
  if item_slot == "headgear": item_slot = "helmet"
+ if item_slot == "mount_whip": item_slot = "crop"
  if not item_slot.is_empty() and item_slot != normalized_slot: return false
  equipped[normalized_slot] = item.duplicate(true)
  _persist_equipment()
@@ -50,7 +51,7 @@ func equip_item(slot: String,item: Dictionary) -> bool:
  return true
 
 func unequip_item(slot: String) -> bool:
- var normalized_slot := "helmet" if slot == "headgear" else slot
+ var normalized_slot := _normalize_slot(slot)
  if not equipped.has(normalized_slot): return false
  equipped.erase(normalized_slot)
  _persist_equipment()
@@ -58,20 +59,20 @@ func unequip_item(slot: String) -> bool:
  _apply_runtime_aura()
  return true
 func update_equipped_item(slot: String,item: Dictionary) -> void:
- var normalized_slot := "helmet" if slot == "headgear" else slot
+ var normalized_slot := _normalize_slot(slot)
  if not equipped.has(normalized_slot): return
  equipped[normalized_slot] = item.duplicate(true)
  _persist_equipment()
  equipment_changed.emit(normalized_slot,equipped[normalized_slot])
  _apply_runtime_aura()
 func get_equipped(slot: String = "weapon") -> Dictionary:
- var normalized_slot := "helmet" if slot == "headgear" else slot
- return equipped.get(normalized_slot,{}).duplicate(true)
+ var normalized_slot := _normalize_slot(slot)
+ return equipped.get(normalized_slot,equipped.get("mount_whip",{}) if normalized_slot == "crop" else {}).duplicate(true).duplicate(true)
 func can_equip(item_id: String,class_id: String,level: int) -> bool:
  if database == null: return false
  var item: Dictionary = database.get_item(item_id)
  var item_slot := String(item.get("slot",item.get("equipment_slot","weapon"))).to_lower()
- return not item.is_empty() and class_id in item.get("classes",[]) and level >= int(item.get("level",item.get("level_min",1))) and item_slot in ["weapon","wing","armor","helmet","boots","necklace","ring","fan","tower","steed","mount_skin","mount_whip","garment","weapon_accessory"]
+ return not item.is_empty() and class_id in item.get("classes",[]) and level >= int(item.get("level",item.get("level_min",1))) and item_slot in ["weapon","wing","armor","helmet","boots","necklace","ring","fan","tower","steed","mount_skin","mount_whip","crop","garment","weapon_accessory"]
 func get_combat_bonuses() -> Dictionary:
  var attack := 0
  var defense := 0
@@ -90,7 +91,7 @@ func get_combat_bonuses() -> Dictionary:
  for item in equipped.values():
   attack += int(item.get("attack_bonus",0))
   defense += int(item.get("defense_bonus",0))
-  max_hp += int(item.get("max_hp_bonus",0))
+  max_hp += int(item.get("max_hp_bonus",0))+int(item.get("hp_bonus",0))
   critical += float(item.get("critical",0.0))
   movement_speed += float(item.get("movement_speed_bonus",0.0))
   var gems: Dictionary = item.get("gem_bonuses",{})
@@ -194,3 +195,9 @@ func repair_equipped_item(slot: String) -> bool:
  _persist_equipment()
  equipment_changed.emit(slot,item.duplicate(true))
  return true
+
+
+func _normalize_slot(slot: String) -> String:
+ if slot == "headgear": return "helmet"
+ if slot == "mount_whip": return "crop"
+ return slot

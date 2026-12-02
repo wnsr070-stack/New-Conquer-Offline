@@ -20,6 +20,8 @@ var initialized := false
 var active_class := "archer"
 var player_level := 1
 var rebirth_count := 0
+const PROMOTION_STEPS := [15,40,70,100,110]
+const PROMOTION_REQUIREMENTS := {15:{},40:{"EuxeniteOre":5},70:{"Emerald":1},100:{"Meteor":1},110:{"MoonBox":1}}
 func _ready() -> void:
  _initialize()
 func _initialize() -> void:
@@ -56,4 +58,33 @@ func apply_rebirth(class_id: String, new_level: int, preserved_skills: Dictionar
   state.player_data["class"] = active_class
   state.player_data["level"] = new_level
   state.player_data["unlocked_skills"] = preserved_skills.duplicate(true)
+  state.player_data["level"] = new_level
+  state.recalculate_all_stats()
+  state.save_game()
  class_changed.emit(active_class)
+
+
+func get_next_promotion(level: int = player_level) -> Dictionary:
+ var state := get_node_or_null("/root/GameState")
+ var completed: Array = state.player_data.get("promotion_ranks",[]) if state != null else []
+ for milestone in PROMOTION_STEPS:
+  if milestone <= level and milestone not in completed:
+   return {"level":milestone,"requirements":PROMOTION_REQUIREMENTS.get(milestone,{}).duplicate(true)}
+ return {}
+func promote() -> Dictionary:
+ var state := get_node_or_null("/root/GameState")
+ if state == null: return {"ok":false,"reason":"gamestate_missing"}
+ var next := get_next_promotion(int(state.player_data.get("level",1)))
+ if next.is_empty(): return {"ok":false,"reason":"no_promotion_available"}
+ var requirements: Dictionary = next.get("requirements",{})
+ for item_id in requirements:
+  if state.get_item_count(String(item_id)) < int(requirements[item_id]): return {"ok":false,"reason":"missing_"+String(item_id)}
+ for item_id in requirements:
+  if not state.remove_item(String(item_id),int(requirements[item_id])): return {"ok":false,"reason":"promotion_material_race"}
+ var completed: Array = state.player_data.get("promotion_ranks",[]).duplicate()
+ completed.append(int(next.level))
+ state.player_data["promotion_ranks"] = completed
+ state.player_data["promotion_rank"] = int(next.level)
+ state.save_game()
+ class_changed.emit(active_class)
+ return {"ok":true,"rank":int(next.level)}

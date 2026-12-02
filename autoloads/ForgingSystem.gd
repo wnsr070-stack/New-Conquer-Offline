@@ -326,6 +326,7 @@ func _gold_cost(item: Dictionary,step: int,kind: String) -> int:
   "quality": return level*(step+1)*250
   "level": return level*100
   "socket": return level*step*1000
+  "refinery": return level*step*1500
  return 0
 
 func _consume_inventory(state: Node,item_id: String,amount: int) -> bool:
@@ -350,3 +351,59 @@ func _fail(reason: String) -> Dictionary:
  forging_failed.emit(reason)
  forge_failed.emit(reason)
  return {"ok":false,"reason":reason}
+
+
+func refine_equipment(slot: String = "weapon") -> Dictionary:
+ var gear := get_node_or_null("/root/GearSystem")
+ var state := get_node_or_null("/root/GameState")
+ if gear == null or state == null: return _fail("forge_dependencies_missing")
+ var item: Dictionary = gear.get_equipped(slot)
+ if item.is_empty(): return _fail("no_equipped_item")
+ var current := clampi(int(item.get("refinery_level",0)),0,9)
+ if current >= 9: return _fail("refinery_maximum_reached")
+ if not _consume_inventory(state,"RefineryStone",1): return _fail("refinery_stone_missing")
+ var cost := _gold_cost(item,current+1,"refinery")
+ if not _spend_gold(state,cost):
+  state.add_item("RefineryStone",1)
+  return _fail("insufficient_gold")
+ item["refinery_level"] = current+1
+ item["attack_bonus"] = int(item.get("attack_bonus",0))+5
+ item["defense_bonus"] = int(item.get("defense_bonus",0))+3
+ gear.update_equipped_item(slot,item)
+ _commit(state)
+ forging_succeeded.emit("refinery",item)
+ return {"ok":true,"item":item,"refinery_level":current+1,"gold_spent":cost}
+func apply_soul_stone(slot: String, soul_stone_id: String) -> Dictionary:
+ var gear := get_node_or_null("/root/GearSystem")
+ var state := get_node_or_null("/root/GameState")
+ if gear == null or state == null: return _fail("forge_dependencies_missing")
+ if not soul_stone_id.to_lower().begins_with("soulstone"): return _fail("invalid_soul_stone")
+ var item: Dictionary = gear.get_equipped(slot)
+ if item.is_empty(): return _fail("no_equipped_item")
+ var stones: Array = item.get("soul_stones",[]).duplicate()
+ if stones.size() >= 3: return _fail("soul_stone_slots_full")
+ if not _consume_inventory(state,soul_stone_id,1): return _fail("soul_stone_missing")
+ stones.append(soul_stone_id)
+ item["soul_stones"] = stones
+ item["max_hp_bonus"] = int(item.get("max_hp_bonus",0))+100
+ item["attack_bonus"] = int(item.get("attack_bonus",0))+10
+ gear.update_equipped_item(slot,item)
+ _commit(state)
+ forging_succeeded.emit("soul_stone",item)
+ return {"ok":true,"item":item,"soul_stones":stones.size()}
+func remove_soul_stone(slot: String, stone_index: int) -> Dictionary:
+ var gear := get_node_or_null("/root/GearSystem")
+ var state := get_node_or_null("/root/GameState")
+ if gear == null or state == null: return _fail("forge_dependencies_missing")
+ var item: Dictionary = gear.get_equipped(slot)
+ var stones: Array = item.get("soul_stones",[]).duplicate()
+ if stone_index < 0 or stone_index >= stones.size(): return _fail("soul_stone_slot_empty")
+ var stone_id := String(stones[stone_index])
+ if not state.add_item(stone_id,1): return _fail("inventory_full")
+ stones.remove_at(stone_index)
+ item["soul_stones"] = stones
+ item["max_hp_bonus"] = maxi(0,int(item.get("max_hp_bonus",0))-100)
+ item["attack_bonus"] = maxi(0,int(item.get("attack_bonus",0))-10)
+ gear.update_equipped_item(slot,item)
+ _commit(state)
+ return {"ok":true,"returned":stone_id}

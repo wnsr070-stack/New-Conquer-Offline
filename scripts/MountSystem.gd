@@ -92,6 +92,11 @@ func upgrade_steed(plus_level: int) -> bool:
  var steed: Dictionary = gear.get_equipped("steed")
  if steed.is_empty(): return false
  var next_plus := clampi(plus_level,0,12)
+ if next_plus <= int(steed.get("plus",0)): return false
+ var state := get_node_or_null("/root/GameState")
+ if state == null: return false
+ var material_id := "MountUpgradeStone" if state.get_item_count("MountUpgradeStone") > 0 else "Meteor"
+ if not state.remove_item(material_id,1): return false
  steed.plus = next_plus
  steed.display_name = "الخيل +%d" % next_plus
  steed.attack_bonus = 48+next_plus*12
@@ -99,6 +104,7 @@ func upgrade_steed(plus_level: int) -> bool:
  steed.max_hp_bonus = 500+next_plus*180
  steed.mount_speed_bonus = 0.75+float(next_plus)*0.055
  gear.equip_item("steed",steed)
+ if state.has_method("recalculate_all_stats"): state.recalculate_all_stats()
  print("STEED_UPGRADE_APPLIED: plus=+",next_plus," max_hp=",steed.max_hp_bonus," attack=",steed.attack_bonus," defense=",steed.defense_bonus," speed=",steed.mount_speed_bonus)
  return true
 

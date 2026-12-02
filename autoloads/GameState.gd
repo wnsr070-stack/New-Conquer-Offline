@@ -40,6 +40,9 @@ func _initialize() -> void:
  _load_save()
  var economy := get_node_or_null("/root/GlobalEconomy")
  if economy != null: economy.set_gold(gold)
+ player_data["jianghu_stars"] = clampi(int(player_data.get("jianghu_stars",0)),0,81)
+ player_data["chi_gates"] = player_data.get("chi_gates",{"dragon":0,"phoenix":0,"tiger":0,"turtle":0}).duplicate(true)
+ player_data["sub_class"] = String(player_data.get("sub_class","none"))
  initialized = true
  state_loaded.emit()
  print("PHASE3B_GAMESTATE_SAVE_V6_READY: gold_only_currency=true")
@@ -436,10 +439,13 @@ func recalculate_all_stats() -> void:
  var old_mp_max := maxi(1,int(player_data.get("max_mana",base_mp)))
  var hp_ratio := float(clampi(int(player_data.get("hp",old_hp_max)),0,old_hp_max))/float(old_hp_max)
  var mp_ratio := float(clampi(int(player_data.get("mana",old_mp_max)),0,old_mp_max))/float(old_mp_max)
- var max_hp := maxi(1,base_hp+vitality*24+int(bonuses.get("max_hp",0)))
+ var max_hp := maxi(1,base_hp+vitality*24+int(bonuses.get("max_hp",0))+int(jianghu.get("max_hp",0))+int(chi.get("max_hp",0))+int(subclass.get("max_hp",0)))
  var max_mp := maxi(1,base_mp+spirit*15)
- var attack := maxi(1,int(player_data.get("base_attack",100))+strength*2+agility+int(bonuses.get("attack",0)))
- var defense := maxi(0,int(player_data.get("base_defense",0))+int(agility/3)+int(bonuses.get("defense",0)))
+ var jianghu := get_jianghu_bonuses()
+ var chi := get_chi_bonuses()
+ var subclass := get_subclass_bonuses()
+ var attack := maxi(1,int(player_data.get("base_attack",100))+strength*2+agility+int(bonuses.get("attack",0))+int(jianghu.get("attack",0))+int(chi.get("attack",0))+int(subclass.get("attack",0)))
+ var defense := maxi(0,int(player_data.get("base_defense",0))+int(agility/3)+int(bonuses.get("defense",0))+int(jianghu.get("defense",0))+int(chi.get("defense",0))+int(subclass.get("defense",0)))
  player_data["max_hp"] = max_hp
  player_data["max_mana"] = max_mp
  player_data["max_mp"] = max_mp
@@ -449,15 +455,73 @@ func recalculate_all_stats() -> void:
  player_data["defense"] = defense
  player_data["effective_attack"] = attack
  player_data["effective_defense"] = defense
- player_data["battle_power"] = attack+defense+int(round(float(max_hp)/10.0))+int(round(float(max_mp)/20.0))
+ player_data["battle_power"] = attack+defense+int(round(float(max_hp)/10.0))+int(round(float(max_mp)/20.0))+int(jianghu.get("battle_power",0))+int(chi.get("battle_power",0))+int(subclass.get("battle_power",0))
+ _sync_hero_runtime_stats()
  stats_changed.emit(player_data.duplicate(true))
  save_game()
 func allocate_stat(stat_name: String, points: int = 1) -> bool:
  var key := stat_name.to_lower()
  if points <= 0 or not ["strength","agility","vitality","spirit"].has(key): return false
- var available := maxi(0,int(player_data.get("available_stat_points",0)))
+ var available := maxi(0,maxi(int(player_data.get("available_stat_points",0)),int(player_data.get("free_attribute_points",0))))
  if available < points: return false
  player_data[key] = maxi(0,int(player_data.get(key,0)))+points
  player_data["available_stat_points"] = available-points
+ player_data["free_attribute_points"] = available-points
  recalculate_all_stats()
  return true
+
+
+func add_jianghu_exp(amount: int) -> void:
+ if amount > 0:
+  player_data["jianghu_exp"] = maxi(0,int(player_data.get("jianghu_exp",0)))+amount
+  save_game()
+func get_jianghu_bonuses() -> Dictionary:
+ var stars := clampi(int(player_data.get("jianghu_stars",0)),0,81)
+ return {"attack":stars*2,"defense":stars*2,"max_hp":stars*20,"battle_power":stars*2}
+func upgrade_jianghu_star() -> bool:
+ var stars := clampi(int(player_data.get("jianghu_stars",0)),0,81)
+ var required := (stars+1)*100
+ if stars >= 81 or int(player_data.get("jianghu_exp",0)) < required: return false
+ player_data["jianghu_exp"] = int(player_data.get("jianghu_exp",0))-required
+ player_data["jianghu_stars"] = stars+1
+ recalculate_all_stats()
+ return true
+func get_chi_bonuses() -> Dictionary:
+ var gates: Dictionary = player_data.get("chi_gates",{"dragon":0,"phoenix":0,"tiger":0,"turtle":0})
+ var total := 0
+ for gate in ["dragon","phoenix","tiger","turtle"]: total += clampi(int(gates.get(gate,0)),0,100)
+ return {"attack":total*2,"defense":total,"max_hp":total*25,"battle_power":total*2}
+func upgrade_chi_gate(gate_id: String) -> bool:
+ var gate := gate_id.to_lower()
+ if gate not in ["dragon","phoenix","tiger","turtle"]: return false
+ var gates: Dictionary = player_data.get("chi_gates",{"dragon":0,"phoenix":0,"tiger":0,"turtle":0}).duplicate(true)
+ var level := clampi(int(gates.get(gate,0)),0,100)
+ if level >= 100 or not remove_item("ChiEssence",1): return false
+ gates[gate] = level+1
+ player_data["chi_gates"] = gates
+ recalculate_all_stats()
+ return true
+func set_sub_class(class_id: String) -> bool:
+ var key := class_id.to_lower()
+ if key not in ["none","warrior","archer","taoist","trojan","ninja","monk"]: return false
+ player_data["sub_class"] = key
+ recalculate_all_stats()
+ return true
+func get_subclass_bonuses() -> Dictionary:
+ var key := String(player_data.get("sub_class","none"))
+ var level := clampi(int(player_data.get("sub_class_level",1)),1,20)
+ var weight := 0 if key == "none" else level
+ var attack := weight*2 if key in ["warrior","trojan","ninja"] else weight
+ var defense := weight*2 if key in ["warrior","monk"] else weight
+ var hp := weight*30 if key in ["warrior","monk"] else weight*10
+ return {"attack":attack,"defense":defense,"max_hp":hp,"battle_power":weight*2}
+func _sync_hero_runtime_stats() -> void:
+ var hero := get_tree().root.find_child("PlayableHero",true,false)
+ if hero == null: hero = get_tree().root.find_child("TwinCityPlayableHero",true,false)
+ if hero == null: hero = get_tree().get_first_node_in_group("player")
+ if hero == null: return
+ var maximum := maxi(1,int(player_data.get("max_hp",100)))
+ var current := clampi(int(player_data.get("hp",maximum)),0,maximum)
+ if hero.get("max_hp") != null: hero.set("max_hp",maximum)
+ if hero.get("hp") != null: hero.set("hp",current)
+ if hero.has_method("sync_health_from_game_state"): hero.call("sync_health_from_game_state",current,maximum)

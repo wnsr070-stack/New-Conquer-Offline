@@ -60,7 +60,7 @@ func _open_gift_box(state: Node,box_id: String) -> bool:
  var rewards := ["Meteor","DragonBall","HPPotion","MPPotion","DragonGem","PhoenixGem","RainbowGem","TortoiseGem"]
  var rng := RandomNumberGenerator.new()
  rng.randomize()
- var reward := rewards[rng.randi_range(0,rewards.size()-1)]
+ var reward: String = String(rewards[rng.randi_range(0, rewards.size() - 1)])
  var quantity := 3 if reward in ["HPPotion","MPPotion"] else 1
  if state.add_item(reward,quantity): return true
  state.add_item(box_id,1)

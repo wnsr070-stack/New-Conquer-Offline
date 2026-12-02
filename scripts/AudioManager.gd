@@ -35,6 +35,7 @@ const BGM_CHORDS := {
 	"ApeMountain": [110.0, 146.83, 174.61],
 	"DesertCity": [130.81, 164.81, 196.0],
 	"BirdIsland": [196.0, 246.94, 293.66],
+	"Market": [174.61, 220.0, 261.63],
 	"Combat": [82.41, 123.47, 164.81],
 	"Boss": [55.0, 82.41, 110.0]
 }
@@ -153,6 +154,12 @@ func play_bgm(zone_name: String) -> void:
 	_current_bgm_name = key
 	print("PHASE5C_BGM_CHANGED: zone=", key, " crossfade=1.5s")
 
+func play_world_music(city_name: String) -> void:
+ play_bgm(city_name)
+
+func play_world_music(city_name: String) -> void:
+ play_bgm(city_name)
+
 func play_sfx(sfx_name: String, pitch_variance: float = 0.08) -> bool:
 	if _shutdown:
 		return false
@@ -223,7 +230,7 @@ func _resolve_bgm_name(value: String) -> String:
 	var aliases := {
 		"twincity": "TwinCity", "phoenixcastle": "PhoenixCastle",
 		"apemountain": "ApeMountain", "desertcity": "DesertCity",
-		"birdisland": "BirdIsland", "combat": "Combat", "battle": "Combat",
+		"birdisland": "BirdIsland", "market": "Market", "combat": "Combat", "battle": "Combat",
 		"boss": "Boss", "bossfight": "Boss"
 	}
 	return String(aliases.get(normalized, "TwinCity"))
