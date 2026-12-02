@@ -19,6 +19,7 @@ var _finish_scheduled := false
 func _initialize() -> void:
 	_watchdog_started_msec = 0
 	OS.unset_environment("CI_CAPTURE")
+	OS.set_environment("SETTINGS_FUNCTIONAL_TEST", "1")
 	print("PHASE5B_VISUAL_PROOFS_START=true captures=4 frame_driven=true per_capture_sync_limit=180")
 	DisplayServer.window_set_size(Vector2i(960, 540))
 	_output_dir = ProjectSettings.globalize_path("res://artifacts")
@@ -134,6 +135,9 @@ func _setup_twin_city() -> bool:
 	_camera.current = true
 	_camera.fov = 52.0
 	_set_location("TwinCity", Vector3(0.0, 0.0, -45.0))
+	if _system.has_method("set_world_simulation_enabled"):
+		_system.call("set_world_simulation_enabled", true)
+	_system.set_process(true)
 	_set_camera(Vector3(0.0, 1.5, -45.0), 42.0, 24.0)
 	return true
 
@@ -156,6 +160,8 @@ func _prepare_mounts() -> bool:
 			entry["plus_level"] = mount_levels[slot]
 	_system.set("_roster", roster)
 	_system.set("_last_city", "")
+	if _system.has_method("set_world_simulation_enabled"):
+		_system.call("set_world_simulation_enabled", true)
 	_system.set_process(true)
 	return true
 
@@ -163,6 +169,8 @@ func _set_location(city: String, position: Vector3) -> void:
 	_world_map.set("current_city", city)
 	_hero.global_position = position
 	_system.set("_last_city", "")
+	if _system.has_method("set_world_simulation_enabled"):
+		_system.call("set_world_simulation_enabled", true)
 	_system.set_process(true)
 	_camera.current = true
 	print("CAPTURE_SETUP: city=", city, " position=", position)
@@ -348,5 +356,6 @@ func _finish_ci_cleanup(code: int) -> void:
 		if ProjectSettings.has_setting("autoload/" + child.name):
 			continue
 		child.free()
+	OS.unset_environment("SETTINGS_FUNCTIONAL_TEST")
 	print("PHASE5B_VISUAL_PROOFS_EXIT_SETTLE_OK: audio_shutdown=true synchronous_free=true")
 	quit(code)
