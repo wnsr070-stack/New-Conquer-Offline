@@ -373,6 +373,8 @@ func _lighting() -> void:
     sun.directional_shadow_max_distance = 55.0
     sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
     print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
+    if not sun.shadow_enabled and OS.get_environment("CI_CAPTURE") == "1":
+        print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true")
     add_child(sun)
 func _texture(key: String) -> Texture2D:
     var catalog := Assets._read_catalog()
