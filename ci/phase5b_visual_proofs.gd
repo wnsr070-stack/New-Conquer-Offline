@@ -41,16 +41,18 @@ func _process(_delta: float) -> bool:
 	match _phase:
 		"await_twin_setup":
 			var candidate := _find_hero()
-			if is_instance_valid(candidate) and candidate.is_inside_tree():
+			var twin_scene := current_scene
+			var twin_world_ready := twin_scene != null and bool(twin_scene.get("is_world_ready")) == true
+			if is_instance_valid(candidate) and candidate.is_inside_tree() and twin_world_ready:
 				_hero = candidate
-				_trace("live_hero_found_after_frames=%d" % _phase_frames)
+				_trace("live_hero_and_twin_world_ready_after_frames=%d" % _phase_frames)
 				if not _setup_twin_city():
 					return true
 				_begin_verify("verify_twin_city")
 			else:
 				_phase_frames += 1
 				if _phase_frames >= 240:
-					_fail("live_hero_timeout_after_240_frames")
+					_fail("live_hero_or_twin_world_ready_timeout_after_240_frames")
 		"verify_twin_city":
 			if _verify_population(18, 12, "twin_city"):
 				if not _capture_now("phase5b_twin_city_crowd.png"):
@@ -135,8 +137,8 @@ func _setup_twin_city() -> bool:
 	_camera.current = true
 	_camera.fov = 52.0
 	_set_location("TwinCity", Vector3(0.0, 0.0, -45.0))
-	if _system.has_method("set_world_simulation_enabled"):
-		_system.call("set_world_simulation_enabled", true)
+	_system.set("ci_spawn_batch_limit", 6)
+	_system.call("set_world_simulation_enabled", true)
 	_system.set_process(true)
 	_set_camera(Vector3(0.0, 1.5, -45.0), 42.0, 24.0)
 	return true
@@ -160,8 +162,8 @@ func _prepare_mounts() -> bool:
 			entry["plus_level"] = mount_levels[slot]
 	_system.set("_roster", roster)
 	_system.set("_last_city", "")
-	if _system.has_method("set_world_simulation_enabled"):
-		_system.call("set_world_simulation_enabled", true)
+	_system.set("ci_spawn_batch_limit", 6)
+	_system.call("set_world_simulation_enabled", true)
 	_system.set_process(true)
 	return true
 
@@ -169,8 +171,8 @@ func _set_location(city: String, position: Vector3) -> void:
 	_world_map.set("current_city", city)
 	_hero.global_position = position
 	_system.set("_last_city", "")
-	if _system.has_method("set_world_simulation_enabled"):
-		_system.call("set_world_simulation_enabled", true)
+	_system.set("ci_spawn_batch_limit", 6)
+	_system.call("set_world_simulation_enabled", true)
 	_system.set_process(true)
 	_camera.current = true
 	print("CAPTURE_SETUP: city=", city, " position=", position)

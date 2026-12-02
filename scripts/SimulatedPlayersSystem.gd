@@ -63,6 +63,7 @@ var _mount_scenes: Dictionary = {}
 var _pending_actor_spawns: Array[Dictionary] = []
 var _last_spawn_frame: int = -1
 var _spawns_this_frame: int = 0
+var ci_spawn_batch_limit: int = 1
 var _last_chat_channel_index := 0
 
 func _ready() -> void:
@@ -266,15 +267,21 @@ func _spawn_pending_actors() -> void:
 	if _last_spawn_frame == frame_index:
 		return
 	_last_spawn_frame = frame_index
-	var entry: Dictionary = _pending_actor_spawns.pop_front() as Dictionary
-	var actor_id := String(entry.id)
-	if _active_actors.has(actor_id) or String(entry.city) != _last_city:
-		return
-	var hero := _find_hero()
-	if hero == null or hero.global_position.distance_to(entry.current_position) > ACTIVATION_RADIUS_M:
-		return
-	_spawn_actor(entry)
-	print("SPS_TRACE_SPAWN_ONE_PER_FRAME: frame=", frame_index, " id=", actor_id, " active=", _active_actors.size())
+	var spawn_limit := maxi(1, ci_spawn_batch_limit)
+	var spawned_this_frame := 0
+	while spawned_this_frame < spawn_limit and not _pending_actor_spawns.is_empty():
+		var entry: Dictionary = _pending_actor_spawns.pop_front() as Dictionary
+		var actor_id := String(entry.id)
+		if _active_actors.has(actor_id) or String(entry.city) != _last_city:
+			continue
+		var hero := _find_hero()
+		if hero == null:
+			return
+		if hero.global_position.distance_to(entry.current_position) > ACTIVATION_RADIUS_M:
+			continue
+		_spawn_actor(entry)
+		spawned_this_frame += 1
+	print("SPS_TRACE_SPAWN_BATCH: frame=", frame_index, " spawned=", spawned_this_frame, " limit=", spawn_limit, " active=", _active_actors.size())
 
 func _spawn_actor(entry: Dictionary) -> void:
 	if not _world_ready() or _find_hero() == null or _scene_root == null or not is_instance_valid(_scene_root):
