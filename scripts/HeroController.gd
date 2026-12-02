@@ -490,6 +490,7 @@ func respawn_in_town() -> void:
  print("HERO_RESPAWNED: city=TwinCity hp=",current_hp," mana=",current_mana)
 
 func _physics_process(delta: float) -> void:
+ delta = minf(delta, 0.05)
  if _hero_dead:
   velocity = Vector3.ZERO
   return

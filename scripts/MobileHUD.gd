@@ -304,12 +304,12 @@ func _build_hud() -> void:
  joy.name="VirtualJoystick"
  joy.anchor_left=0.0
  joy.anchor_right=0.0
- joy.anchor_top=0.5
- joy.anchor_bottom=0.5
- joy.offset_left=68.0
- joy.offset_right=200.0
- joy.offset_top=54.0
- joy.offset_bottom=186.0
+ joy.anchor_top=1.0
+ joy.anchor_bottom=1.0
+ joy.offset_left=48.0
+ joy.offset_right=180.0
+ joy.offset_top=-172.0
+ joy.offset_bottom=-40.0
  joy.size=Vector2(132,132)
  joy.custom_minimum_size=Vector2(132,132)
  joy.z_index=50
@@ -317,6 +317,7 @@ func _build_hud() -> void:
  joy.mouse_filter=Control.MOUSE_FILTER_STOP
  joy.gui_input.connect(_on_joystick_input)
  var joyart:=JoystickVisual.new()
+ joyart.name="JoystickVisual"
  joyart.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  joyart.mouse_filter=Control.MOUSE_FILTER_IGNORE
  joy.add_child(joyart)
@@ -487,6 +488,12 @@ func _connect_systems() -> void:
  if gear != null and gear.has_signal("equipment_changed") and not gear.equipment_changed.is_connected(_on_equipment_changed):
   gear.equipment_changed.connect(_on_equipment_changed)
  var state := _root_autoload("GameState")
+ var status_refresh := func(_v = null): _refresh_status()
+ if state != null and state.has_signal("stats_changed") and not state.stats_changed.is_connected(status_refresh):
+  state.stats_changed.connect(status_refresh)
+ var economy := _root_autoload("GlobalEconomy")
+ if economy != null and economy.has_signal("gold_changed") and not economy.gold_changed.is_connected(status_refresh):
+  economy.gold_changed.connect(status_refresh)
  if state != null and state.has_signal("inventory_changed") and not state.inventory_changed.is_connected(_on_inventory_changed):
   state.inventory_changed.connect(_on_inventory_changed)
  if state != null and state.has_signal("warehouse_changed") and not state.warehouse_changed.is_connected(_on_warehouse_changed):

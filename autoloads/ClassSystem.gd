@@ -55,6 +55,7 @@ func apply_rebirth(class_id: String, new_level: int, preserved_skills: Dictionar
  rebirth_count += 1
  var state := get_node_or_null("/root/GameState")
  if state != null:
+  state.player_data["rebirth_count"] = rebirth_count
   state.player_data["class"] = active_class
   state.player_data["level"] = new_level
   state.player_data["unlocked_skills"] = preserved_skills.duplicate(true)

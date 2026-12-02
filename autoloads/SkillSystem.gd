@@ -122,6 +122,8 @@ func use_skill(hero: Node3D, skill_id: String, target: Node3D = null) -> Diction
    var old_hp := _hero_hp(hero)
    var amount := maxi(1,int(round(float(max_hp)*float(data.get("heal",0.35)))))
    _set_hero_hp(hero,mini(max_hp,old_hp+amount))
+   state.player_data["hp"] = _hero_hp(hero)
+   state.stats_changed.emit(state.player_data.duplicate(true))
    hit_count = 1 if _hero_hp(hero) > old_hp else 0
   elif kind == "rapid":
    if target == null: target = combat.find_nearest_target(hero)
@@ -215,6 +217,8 @@ func _spend_resource(state: Node,resource: String,amount: int,hero: Node3D) -> b
  var current := int(state.player_data.get(key,100))
  if current < amount: return false
  state.player_data[key] = current-amount
+ state._sync_hero_runtime_stats()
+ state.stats_changed.emit(state.player_data.duplicate(true))
  return true
 
 func _hero_class(hero: Node3D) -> String:

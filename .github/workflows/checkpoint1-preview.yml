@@ -116,7 +116,7 @@ jobs:
           [ "$saddle_packed" -gt 10000 ] || { echo "::error::Optimized saddle GLB below 10KB: $saddle_packed"; exit 1; }
           echo "CC0_SADDLE_PAD_CACHE_READY: bytes=$saddle_packed source_bytes=$saddle_bytes license=CC0"
           curl --fail --location --retry 4 --retry-all-errors --retry-delay 2 "https://grab3d.com/dl/ninja-rigged/ninja-rigged.glb" -o /tmp/phase5-mounts/ninja-rigged.glb
-          prepare_model /tmp/phase5-mounts/ninja-rigged.glb hero_assassin.glb
+          gltfpack -i /tmp/phase5-mounts/ninja-rigged.glb -o assets/mounts/hero_assassin.glb -si 0.15 -noq
           python3 - <<'PY'
           import pathlib, struct, json
           path=pathlib.Path("assets/mounts/hero_assassin.glb")

@@ -330,7 +330,7 @@ func _apply_world_distance_culling(node: Node) -> void:
     for child in node.get_children():
         if child is GeometryInstance3D:
             var geometry := child as GeometryInstance3D
-            geometry.visibility_range_end = 120.0
+            geometry.visibility_range_end = 55.0 if (OS.has_feature("mobile") or OS.has_feature("android")) else 120.0
             geometry.visibility_range_end_margin = 10.0
         _apply_world_distance_culling(child)
 

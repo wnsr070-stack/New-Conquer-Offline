@@ -11,11 +11,19 @@ func _initialize() -> void:
 func add_gold(amount: int) -> void:
  if amount > 0:
   gold += amount
-  gold_changed.emit(gold)
+  var state := get_node_or_null("/root/GameState")
+  if state != null:
+   state.set_gold(gold)
+  else:
+   gold_changed.emit(gold)
 func spend_gold(amount: int) -> bool:
  if amount <= 0 or gold < amount: return false
  gold -= amount
- gold_changed.emit(gold)
+ var state := get_node_or_null("/root/GameState")
+ if state != null:
+  state.set_gold(gold)
+ else:
+  gold_changed.emit(gold)
  return true
 func set_gold(value: int) -> void:
  gold = maxi(0,value)

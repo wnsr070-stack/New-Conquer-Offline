@@ -169,7 +169,8 @@ func _apply_node_settings(node: Node) -> void:
         if world_environment.environment != null:
             world_environment.environment.glow_enabled = quality >= 2 and not is_ci_capture
     elif node is DirectionalLight3D:
-        (node as DirectionalLight3D).shadow_enabled = quality >= 1 and not is_ci_capture
+        var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
+        (node as DirectionalLight3D).shadow_enabled = quality >= 1 and not is_ci_capture and not is_mobile
 
     if node is Label3D:
         var label := node as Label3D

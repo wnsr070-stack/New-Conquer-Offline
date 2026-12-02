@@ -439,9 +439,10 @@ func recalculate_all_stats() -> void:
  var old_mp_max := maxi(1,int(player_data.get("max_mana",base_mp)))
  var hp_ratio := float(clampi(int(player_data.get("hp",old_hp_max)),0,old_hp_max))/float(old_hp_max)
  var mp_ratio := float(clampi(int(player_data.get("mana",old_mp_max)),0,old_mp_max))/float(old_mp_max)
- var jianghu: Dictionary = player_data.get("jianghu", {})
- var chi: Dictionary = player_data.get("chi", {})
- var subclass: Dictionary = player_data.get("subclass", {})
+ var jianghu: Dictionary = get_jianghu_bonuses()
+ var chi: Dictionary = get_chi_bonuses()
+ var subclass: Dictionary = get_subclass_bonuses()
+ var rebirths := clampi(int(player_data.get("rebirth_count", 0)), 0, 2)
  var max_hp := maxi(1,base_hp+vitality*24+int(bonuses.get("max_hp",0))+int(jianghu.get("max_hp",0))+int(chi.get("max_hp",0))+int(subclass.get("max_hp",0)))
  var max_mp := maxi(1,base_mp+spirit*15)
  var attack := maxi(1,int(player_data.get("base_attack",100))+strength*2+agility+int(bonuses.get("attack",0))+int(jianghu.get("attack",0))+int(chi.get("attack",0))+int(subclass.get("attack",0)))
@@ -455,7 +456,7 @@ func recalculate_all_stats() -> void:
  player_data["defense"] = defense
  player_data["effective_attack"] = attack
  player_data["effective_defense"] = defense
- player_data["battle_power"] = attack+defense+int(round(float(max_hp)/10.0))+int(round(float(max_mp)/20.0))+int(jianghu.get("battle_power",0))+int(chi.get("battle_power",0))+int(subclass.get("battle_power",0))
+ player_data["battle_power"] = attack+defense+int(round(float(max_hp)/10.0))+int(round(float(max_mp)/20.0))+int(jianghu.get("battle_power",0))+int(chi.get("battle_power",0))+int(subclass.get("battle_power",0))+(rebirths*25)
  _sync_hero_runtime_stats()
  stats_changed.emit(player_data.duplicate(true))
  save_game()

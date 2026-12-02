@@ -456,7 +456,7 @@ func _update_active_actors(delta: float, hero: Node3D) -> void:
 		if not is_instance_valid(actor):
 			_active_actors.erase(actor_id)
 			continue
-		if actor.global_position.distance_to(hero.global_position) > ACTIVATION_RADIUS_M:
+		if actor.global_position.distance_to(hero.global_position) > _activation_radius_m:
 			_release_actor(String(actor_id))
 			continue
 		var entry: Dictionary = _find_entry(String(actor_id))
