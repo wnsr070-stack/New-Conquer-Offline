@@ -526,11 +526,12 @@ func run_functional_test(test_hero: Node3D) -> bool:
  if steed.is_empty(): passed = false
  if passed:
   gear.equip_item("steed",steed)
-  passed = upgrade_steed(12) and int(gear.get_equipped("steed").get("plus",0)) == 12
+  passed = state.add_item("MountUpgradeStone",1)
+  passed = passed and upgrade_steed(12) and int(gear.get_equipped("steed").get("plus",0)) == 12
   gear.unequip_item("mount_skin")
   var garment: Dictionary = db.get_item("preview_garment")
   var accessory: Dictionary = db.get_item("preview_weapon_accessory")
-  passed = not garment.is_empty() and not accessory.is_empty()
+  passed = passed and not garment.is_empty() and not accessory.is_empty()
   if passed:
    gear.equip_item("garment",garment)
    gear.equip_item("weapon_accessory",accessory)
