@@ -6,6 +6,8 @@ const TABLE = preload("res://scripts/MonsterGeneratorTable.gd")
 const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
 const ACTIVATION_DISTANCE_M := 45.0
 const MAX_ACTIVE_MONSTERS := 15
+var _activation_distance_m: float = ACTIVATION_DISTANCE_M
+var _active_monster_cap: int = MAX_ACTIVE_MONSTERS
 const MAX_SPAWNS_PER_FRAME := 2
 const DISTANCE_SCAN_INTERVAL_MSEC := 500
 const KING_SCALE := 1.3
@@ -247,7 +249,7 @@ func _update_distance_activation() -> void:
 	for point in spawn_points:
 		if not is_instance_valid(point):
 			continue
-		var enabled := hero.global_position.distance_to(point.global_position) <= ACTIVATION_DISTANCE_M
+		var enabled := hero.global_position.distance_to(point.global_position) <= _activation_distance_m
 		point.visible = enabled
 		point.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
 		point.set_process(false)
@@ -284,7 +286,7 @@ func _ensure_point_population(point: Node3D) -> void:
 	var king_pending := not is_boss and int(point.get_meta("king_count", 0)) > 0
 	var requested_population := 1 if is_boss else int(point.get_meta("max_npc", 1))
 	var reserved_capacity := _count_active_monsters() + _count_pending_monsters()
-	var population := mini(requested_population, maxi(0, MAX_ACTIVE_MONSTERS - reserved_capacity))
+	var population := mini(requested_population, maxi(0, _active_monster_cap - reserved_capacity))
 	if population <= 0:
 		return
 	var king_count := 1 if king_pending and population > 0 else 0
@@ -348,7 +350,7 @@ func _process_pending_spawns() -> void:
 			point.set_meta("active_population", int(job["spawned_count"]))
 			point.set_meta("actors_spawned", true)
 			point.set_meta("spawn_queued", false)
-			print("MONSTER_CAMP_ACTIVE: id=", job["monster_id"], " population=", point.get_meta("active_population"), " radius_m=", ACTIVATION_DISTANCE_M, " cap=", MAX_ACTIVE_MONSTERS)
+			print("MONSTER_CAMP_ACTIVE: id=", job["monster_id"], " population=", point.get_meta("active_population"), " radius_m=", _activation_distance_m, " cap=", _active_monster_cap)
 			_pending_spawn_jobs.pop_front()
 		else:
 			_pending_spawn_jobs[0] = job
@@ -423,8 +425,8 @@ func get_spawn_summary() -> Dictionary:
 		"spawn_point_count": spawn_points.size(),
 		"loaded_model_count": _model_cache.size(),
 		"active_monsters": _count_active_monsters(),
-		"activation_distance_m": ACTIVATION_DISTANCE_M,
-		"active_monster_cap": MAX_ACTIVE_MONSTERS
+		"activation_distance_m": _activation_distance_m,
+		"active_monster_cap": _active_monster_cap
 	}
 
 func get_monster_camp_position(monster_id: String) -> Vector3:
