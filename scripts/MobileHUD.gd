@@ -112,16 +112,15 @@ func _build_hud() -> void:
   mb.add_theme_font_size_override("font_size",12)
   modes.add_child(mb)
  hero.add_child(modes)
- var qcard:=_ornate_panel(root,Vector2(-376,170),Vector2(360,170))
- qcard.set_anchors_preset(Control.PRESET_TOP_RIGHT)
- qcard.anchor_left=1.0
- qcard.anchor_right=1.0
+ var qcard:=_ornate_panel(root,Vector2(16,188),Vector2(360,170))
+ qcard.anchor_left=0.0
+ qcard.anchor_right=0.0
  qcard.anchor_top=0.0
  qcard.anchor_bottom=0.0
- qcard.offset_left=-376.0
- qcard.offset_right=-16.0
- qcard.offset_top=170.0
- qcard.offset_bottom=340.0
+ qcard.offset_left=16.0
+ qcard.offset_right=376.0
+ qcard.offset_top=188.0
+ qcard.offset_bottom=358.0
  qcard.visible=true
  _quest_panel=VBoxContainer.new()
  _quest_panel.position=Vector2(12,8)
@@ -267,20 +266,19 @@ func _build_hud() -> void:
 
  var joy:=JoystickTouchArea.new()
  joy.name="VirtualJoystick"
- joy.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
  joy.anchor_left=0.0
  joy.anchor_right=0.0
- joy.anchor_top=1.0
- joy.anchor_bottom=1.0
- joy.offset_left=56.0
- joy.offset_right=188.0
- joy.offset_top=-205.0
- joy.offset_bottom=-73.0
+ joy.anchor_top=0.5
+ joy.anchor_bottom=0.5
+ joy.offset_left=68.0
+ joy.offset_right=200.0
+ joy.offset_top=-66.0
+ joy.offset_bottom=66.0
  joy.size=Vector2(132,132)
  joy.custom_minimum_size=Vector2(132,132)
  joy.z_index=50
  joy.visible=true
- joy.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ joy.mouse_filter=Control.MOUSE_FILTER_STOP
  joy.gui_input.connect(_on_joystick_input)
  var joy_base:=Panel.new()
  joy_base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -298,30 +296,30 @@ func _build_hud() -> void:
  bottom.z_index=10
  bottom.mouse_filter=Control.MOUSE_FILTER_IGNORE
  root.add_child(bottom)
+ var viewport_width:=get_viewport_rect().size.x
+ var orb_size:=clampf((viewport_width-280.0)*0.25,34.0,64.0)
+ var hotbar_width:=minf(445.0,maxf(180.0,viewport_width-2.0*orb_size-24.0))
+ var skill_button_size:=clampf((hotbar_width-36.0)/10.0,18.0,40.0)
  var hot:=HBoxContainer.new()
  hot.name="F1F10Hotbar"
  hot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
- hot.add_theme_constant_override("separation",5)
- var hotbar_width:=445.0
- var orb_size:=76.0
- var total_width:=orb_size*2.0+16.0+hotbar_width
- var start_x:=maxf(8.0,(get_viewport_rect().size.x-total_width)*0.5)
+ hot.add_theme_constant_override("separation",4)
+ hot.position=Vector2(maxf(orb_size+8.0,(viewport_width-hotbar_width)*0.5),-72)
+ hot.custom_minimum_size=Vector2(hotbar_width,skill_button_size+2.0)
+ hot.size=Vector2(hotbar_width,skill_button_size+2.0)
  var hp_orb:=CrystalOrb.new()
  hp_orb.name="CrystalHPOrb"
  hp_orb.kind="HP"
  hp_orb.size=Vector2(orb_size,orb_size)
  hp_orb.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
- hp_orb.position=Vector2(start_x,-112)
+ hp_orb.position=Vector2(8.0,-orb_size-12.0)
  hp_orb.add_to_group("hud_orbs")
  bottom.add_child(hp_orb)
- hot.position=Vector2(start_x+orb_size+8.0,-80)
- hot.custom_minimum_size=Vector2(hotbar_width,42)
- hot.size=Vector2(hotbar_width,42)
  for i in range(10):
   var button:=_button("",_use_skill_at.bind(i))
-  button.custom_minimum_size=Vector2(40,40)
-  button.size=Vector2(40,40)
-  _apply_glass_round_style(button,10)
+  button.custom_minimum_size=Vector2(skill_button_size,skill_button_size)
+  button.size=Vector2(skill_button_size,skill_button_size)
+  _apply_glass_round_style(button,8)
   _set_skill_button_icon(button,["bow","arrow","fire","lightning","speed","shield","sword","dagger","heal","poison"][i],"F%d"%(i+1))
   hot.add_child(button)
  bottom.add_child(hot)
@@ -329,8 +327,8 @@ func _build_hud() -> void:
  mp_orb.name="CrystalMPOrb"
  mp_orb.kind="MP"
  mp_orb.size=Vector2(orb_size,orb_size)
- mp_orb.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
- mp_orb.position=Vector2(start_x+orb_size+8.0+hotbar_width+8.0,-112)
+ mp_orb.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+ mp_orb.position=Vector2(-orb_size-8.0,-orb_size-12.0)
  mp_orb.add_to_group("hud_orbs")
  bottom.add_child(mp_orb)
 
@@ -1739,21 +1737,30 @@ func _refresh_auto_hunt_button() -> void:
  _auto_hunt_button.tooltip_text="صيد تلقائي: يعمل" if active else "صيد تلقائي: متوقف"
 
 func _on_joystick_input(event: InputEvent) -> void:
+ var joystick := get_tree().root.find_child("VirtualJoystick",true,false) as Control
+ if joystick == null:
+  return
+ var rect := joystick.get_global_rect()
+ var center := rect.get_center()
+ var radius := maxf(1.0,minf(rect.size.x,rect.size.y)*0.41)
  if event is InputEventScreenTouch:
   var touch := event as InputEventScreenTouch
   if touch.pressed:
-   _dragging_joystick = touch.position.distance_to(Vector2(66,66)) <= 66.0
+   _dragging_joystick = touch.position.distance_to(center) <= radius
+   if _dragging_joystick:
+    _hero = _find_hero()
   else:
    _dragging_joystick = false
    _joystick_vector = Vector2.ZERO
+   if is_instance_valid(_hero) and _hero.has_method("set_virtual_joystick_input"):
+    _hero.call("set_virtual_joystick_input",Vector2.ZERO)
  elif event is InputEventScreenDrag and _dragging_joystick:
-  var local: Vector2 = ((event as InputEventScreenDrag).position - Vector2(66,66)) / 54.0
+  var local: Vector2 = ((event as InputEventScreenDrag).position-center)/radius
   _joystick_vector = local.limit_length(1.0)
-  _hero = _find_hero()
-  if _hero is CharacterBody3D:
-   var body := _hero as CharacterBody3D
-   body.velocity.x = _joystick_vector.x * 5.0
-   body.velocity.z = _joystick_vector.y * 5.0
+  if not is_instance_valid(_hero):
+   _hero = _find_hero()
+  if is_instance_valid(_hero) and _hero.has_method("set_virtual_joystick_input"):
+   _hero.call("set_virtual_joystick_input",_joystick_vector)
 
 func _find_hero() -> Node3D:
  var hero := get_tree().root.find_child("PlayableHero",true,false)

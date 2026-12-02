@@ -15,6 +15,7 @@ var _xp_fraction := 0.0
 var _rng := RandomNumberGenerator.new()
 var _hero: Node3D
 var _active_damage_tweens: Array[Tween] = []
+var _auto_attack_cooldown := 0.0
 
 func _ready() -> void:
  _rng.randomize()
@@ -28,11 +29,26 @@ func _process(delta: float) -> void:
   return
  _hero = hero
  _sync_anima_stats(hero)
+ _auto_attack_cooldown = maxf(0.0,_auto_attack_cooldown-delta)
  if combat_active:
-  var target := current_target
-  if not _is_alive_monster(target) or hero.global_position.distance_to(target.global_position) > _weapon_range(hero):
+  if not _is_alive_monster(current_target):
+   current_target = find_nearest_target(hero,100.0)
+   target_changed.emit(current_target)
+  if not _is_alive_monster(current_target):
    combat_active = false
+   if hero.has_method("set_virtual_joystick_input"):
+    hero.call("set_virtual_joystick_input",Vector2.ZERO)
   else:
+   var target := current_target as Node3D
+   var distance := hero.global_position.distance_to(target.global_position)
+   if distance > _weapon_range(hero):
+    if _has_property(hero,"move_target"): hero.set("move_target",Vector3(target.global_position.x,hero.global_position.y,target.global_position.z))
+    if _has_property(hero,"has_move_target"): hero.set("has_move_target",true)
+   else:
+    if _has_property(hero,"has_move_target"): hero.set("has_move_target",false)
+    if _auto_attack_cooldown <= 0.0:
+     var attack_result := perform_attack(hero,target)
+     if bool(attack_result.get("ok",false)): _auto_attack_cooldown = 1.0
    _grant_combat_xp(delta)
  var game_state := get_node_or_null("/root/GameState")
  if game_state != null: game_state.tick_xp(delta)
@@ -58,10 +74,10 @@ func _hero_class(hero: Node3D) -> String:
 func _weapon_range(hero: Node3D) -> float:
  return RANGED_RANGE if _hero_class(hero) in ["archer","taoist"] else MELEE_RANGE
 
-func find_nearest_target(hero: Node3D) -> Node3D:
+func find_nearest_target(hero: Node3D,max_distance: float = -1.0) -> Node3D:
  if hero == null: return null
  var best: Node3D
- var best_distance := _weapon_range(hero)
+ var best_distance := max_distance if max_distance > 0.0 else _weapon_range(hero)
  for candidate in get_tree().root.find_children("*","MonsterActor",true,false):
   if not candidate is Node3D or not _is_alive_monster(candidate): continue
   var distance := hero.global_position.distance_to((candidate as Node3D).global_position)
@@ -212,9 +228,21 @@ func apply_incoming_damage(hero: Node3D,raw_damage: int) -> int:
  var state := get_node_or_null("/root/GameState")
  var anima: Dictionary = state.get_anima_bonuses() if state != null else {"defense_bonus":0}
  var reduced := maxi(0,raw_damage-int(bonuses.get("defense",0))-int(anima.get("defense_bonus",0)))
- reduced = int(round(float(reduced)*(1.0-float(bonuses.get("damage_reduction",0.0)))))
- print("COMBAT_INCOMING_DAMAGE_REDUCED: raw=",raw_damage," final=",reduced," defense=",bonuses.get("defense",0)," gem_reduction=",bonuses.get("damage_reduction",0.0))
+ reduced = maxi(1,int(round(float(reduced)*(1.0-clampf(float(bonuses.get("damage_reduction",0.0)),0.0,0.9)))))
+ var current_hp := maxi(0,int(hero.get("current_hp"))-reduced) if _has_property(hero,"current_hp") else 0
+ if _has_property(hero,"current_hp"): hero.set("current_hp",current_hp)
+ if state != null:
+  state.player_data["hp"] = current_hp
+  state.save_game()
+ print("COMBAT_INCOMING_DAMAGE_APPLIED: raw=",raw_damage," final=",reduced," hp=",current_hp)
+ if current_hp <= 0 and hero.has_method("on_hero_died"):
+  hero.call("on_hero_died")
  return reduced
+
+func _has_property(object: Object,property_name: String) -> bool:
+ for property_info in object.get_property_list():
+  if String(property_info.name) == property_name: return true
+ return false
 
 func _sync_anima_stats(hero: Node3D) -> void:
  var state := get_node_or_null("/root/GameState")

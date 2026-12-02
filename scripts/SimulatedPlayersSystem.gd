@@ -151,6 +151,7 @@ func _process(delta: float) -> void:
 	if _sync_clock < 0.35:
 		_spawn_pending_actors()
 		return
+	var accumulated_delta := _sync_clock
 	_sync_clock = 0.0
 	var current_scene := get_tree().current_scene as Node3D
 	var manager := get_node_or_null("/root/WorldMapManager")
@@ -163,7 +164,7 @@ func _process(delta: float) -> void:
 		_last_city = city
 	_sync_active_actors(hero, city)
 	_spawn_pending_actors()
-	_update_active_actors(delta, hero)
+	_update_active_actors(accumulated_delta, hero)
 
 func set_world_simulation_enabled(enabled: bool) -> void:
 	var ready_to_run := enabled and _world_ready() and _find_hero() != null
@@ -483,23 +484,47 @@ func _update_city_player(entry: Dictionary, actor: Node3D, delta: float) -> void
 		if _rng.randf() < 0.28:
 			entry.pause_clock = _rng.randf_range(1.5, 3.5)
 	var target: Vector3 = entry.wander_target
-	if float(entry.pause_clock) <= 0.0:
-		actor.global_position = step_towards(actor.global_position, target, 1.25, delta)
+	var moving := float(entry.pause_clock) <= 0.0 and actor.global_position.distance_to(target) > 0.18
+	if moving:
+		actor.global_position = step_towards(actor.global_position,target,1.25,delta)
 	var hop := 0.12 * absf(sin(_simulation_clock * 3.6 + float(entry.hop_phase)))
 	actor.global_position.y = _scene_root.to_global(entry.base_position).y + hop
-	var movement := target - actor.global_position
-	if movement.length_squared() > 0.04:
-		actor.look_at(actor.global_position + Vector3(movement.x, 0.0, movement.z), Vector3.UP)
+	var movement := target-actor.global_position
+	if moving and movement.length_squared() > 0.04:
+		actor.look_at(actor.global_position+Vector3(movement.x,0.0,movement.z),Vector3.UP)
+	_set_simulated_animation(actor,moving)
 
 func _update_hunter(entry: Dictionary, actor: Node3D, delta: float, hero: Node3D) -> void:
 	var hunter_index := int(String(entry.id).trim_prefix("sim_")) - (_roster.size() - HUNTER_COUNT)
 	var angle := float(hunter_index % HUNTER_COUNT) * TAU / float(HUNTER_COUNT) + _simulation_clock * 0.045
 	var target := hero.global_position + Vector3(cos(angle) * (10.0 + float(hunter_index % 4) * 2.3), 0.0, sin(angle) * (10.0 + float(hunter_index % 4) * 2.3))
-	actor.global_position = step_towards(actor.global_position, target, 2.0, delta)
+	var hunter_moving := actor.global_position.distance_to(target) > 0.3
+	actor.global_position = step_towards(actor.global_position,target,2.0,delta)
+	_set_simulated_animation(actor,hunter_moving)
 	entry.attack_clock = float(entry.attack_clock) - delta
 	if float(entry.attack_clock) <= 0.0:
 		entry.attack_clock = _rng.randf_range(2.5, 4.0)
 		_play_visual_hunter_attack(actor)
+
+func _set_simulated_animation(actor: Node3D,moving: bool) -> void:
+	var model := actor.get_node_or_null("OrientalAssassinRig") as Node3D
+	if model == null:
+		return
+	var animation_nodes := model.find_children("*","AnimationPlayer",true,false)
+	if animation_nodes.is_empty():
+		return
+	var player := animation_nodes[0] as AnimationPlayer
+	var wanted := ""
+	for clip in player.get_animation_list():
+		var clip_name := String(clip).to_lower()
+		if moving and (clip_name.contains("run") or clip_name.contains("walk")):
+			wanted = String(clip)
+			if clip_name.contains("run"): break
+		elif not moving and (clip_name.contains("idle") or clip_name.contains("stand")):
+			wanted = String(clip)
+			break
+	if not wanted.is_empty() and player.current_animation != wanted:
+		player.play(wanted)
 
 func _play_visual_hunter_attack(actor: Node3D) -> void:
 	var model := actor.get_node_or_null("OrientalAssassinRig") as Node3D

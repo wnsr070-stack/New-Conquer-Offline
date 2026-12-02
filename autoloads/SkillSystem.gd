@@ -86,15 +86,26 @@ func use_skill(hero: Node3D, skill_id: String, target: Node3D = null) -> Diction
  var class_id := _effective_skill_class(hero)
  if String(data.get("class","")) != class_id: return _fail("wrong_class")
  if class_id == "archer" and String(data.get("weapon","bow")) != get_equipped_mode(hero): return _fail("wrong_weapon")
+ var combat := get_node_or_null("/root/CombatSystem")
+ if combat == null: return _fail("combat_system_missing")
+ var kind := String(data.get("kind","single"))
+ var needs_monster_target := kind in ["single","rapid","aoe","fan","line"] or skill_id == "chain_lightning"
+ if needs_monster_target:
+  if target == null:
+   target = combat.find_nearest_target(hero,float(data.get("range",18.0)))
+  if target == null or not combat._is_alive_monster(target):
+   return _fail("no_valid_target")
+  var required_range := float(data.get("range",data.get("radius",18.0)))
+  if hero.global_position.distance_to(target.global_position) > required_range:
+   return _fail("target_out_of_range")
+  if kind in ["single","rapid"] and _select_targets(hero,target,data).is_empty():
+   return _fail("no_valid_target")
  var state := get_node_or_null("/root/GameState")
  if bool(data.get("xp",false)):
   if state == null or float(state.xp_ready_time_left) <= 0.0: return _fail("xp_not_ready")
  else:
   if float(cooldowns.get(skill_id,0.0)) > 0.0: return _fail("cooldown")
   if not _spend_resource(state,String(data.get("cost_type","mana")),int(data.get("cost",0)),hero): return _fail("insufficient_resource")
- var combat := get_node_or_null("/root/CombatSystem")
- if combat == null: return _fail("combat_system_missing")
- var kind := String(data.get("kind","single"))
  var hit_count := 0
  if bool(data.get("xp",false)):
   state.consume_xp_ready()

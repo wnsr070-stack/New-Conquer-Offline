@@ -44,6 +44,9 @@ var _death_tween: Tween
 var _model_height := 1.8
 var empty_mesh_nodes_removed := 0
 var _sleeping := false
+var _attack_cooldown := 0.0
+var aggro_radius := 14.0
+var attack_range := 2.4
 
 func configure(data: Dictionary, model_path: String, king: bool, boss: bool, center: Vector3, cached_scene: PackedScene = null) -> bool:
 	definition = data.duplicate(true)
@@ -231,19 +234,52 @@ func _process(delta: float) -> void:
 	if _sleeping or not _world_ready() or _dead or _model == null:
 		return
 	_procedural_clock += delta
+	_attack_cooldown = maxf(0.0,_attack_cooldown-delta)
 	if _health_bar != null:
 		_health_bar.value = current_hp
-	var offset := Vector3(_target.x - global_position.x, 0.0, _target.z - global_position.z)
-	if offset.length() > 0.18:
-		var step := minf(move_speed * delta, offset.length())
-		global_position += offset.normalized() * step
-		global_position.y = ground_y
-		look_at(global_position + Vector3(offset.x, 0.0, offset.z), Vector3.UP)
-		_play_walk()
+	var hero := get_tree().get_first_node_in_group("player") as Node3D
+	if hero == null:
+		hero = get_tree().root.find_child("PlayableHero",true,false) as Node3D
+	var hero_alive := hero != null
+	if hero_alive:
+		for property_info in hero.get_property_list():
+			if String(property_info.name) == "current_hp":
+				hero_alive = int(hero.get("current_hp")) > 0
+				break
+	var to_hero := Vector3.ZERO
+	var hero_distance := INF
+	if hero_alive:
+		to_hero = hero.global_position-global_position
+		to_hero.y = 0.0
+		hero_distance = to_hero.length()
+	if hero_alive and hero_distance <= aggro_radius:
+		if hero_distance <= attack_range:
+			_play_idle()
+			if _attack_cooldown <= 0.0:
+				_attack_cooldown = 1.6
+				play_attack()
+				var combat := get_node_or_null("/root/CombatSystem")
+				if combat != null and combat.has_method("apply_incoming_damage"):
+					var raw_damage := maxi(1,int(definition.get("attack",maxi(5,int(definition.get("level",1))*2))))
+					combat.call("apply_incoming_damage",hero,raw_damage)
+		else:
+			var step := minf((move_speed+1.5)*delta,hero_distance-attack_range)
+			global_position += to_hero.normalized()*step
+			global_position.y = ground_y
+			look_at(global_position+to_hero,Vector3.UP)
+			_play_walk()
 	else:
-		_play_idle()
-		if _rng.randf() < delta * 0.35:
-			_target = _random_camp_point()
+		var offset := Vector3(_target.x-global_position.x,0.0,_target.z-global_position.z)
+		if offset.length() > 0.18:
+			var step := minf(move_speed*delta,offset.length())
+			global_position += offset.normalized()*step
+			global_position.y = ground_y
+			look_at(global_position+offset,Vector3.UP)
+			_play_walk()
+		else:
+			_play_idle()
+			if _rng.randf() < delta*0.35:
+				_target = _random_camp_point()
 	if animation_mode == "procedural":
 		_apply_procedural_motion()
 

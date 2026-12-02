@@ -267,7 +267,10 @@ func navigate_to_quest(id: String) -> bool:
  if nav==null: return false
  var target_position: Vector3 = d.npc_position
  var navigation_city := String(d.target_city)
- if s.player_data.get("active_quests",{}).has(id):
+ var active_quests: Dictionary = s.player_data.get("active_quests",{})
+ var active_record: Dictionary = active_quests.get(id,{})
+ var ready_to_claim := String(active_record.get("status","")) == "READY_TO_CLAIM"
+ if active_quests.has(id) and not ready_to_claim:
   var spawner := get_tree().get_first_node_in_group("monster_spawner")
   var monster_id := _quest_monster_id(id)
   if spawner != null and not monster_id.is_empty() and spawner.has_method("get_monster_camp_position"):
@@ -277,6 +280,9 @@ func navigate_to_quest(id: String) -> bool:
     if spawner.has_method("get_monster_camp_city"):
      var camp_city := String(spawner.get_monster_camp_city(monster_id))
      if not camp_city.is_empty(): navigation_city = camp_city
+ if ready_to_claim:
+  target_position = d.npc_position
+  navigation_city = String(d.target_city)
  var ok: bool=await nav.navigate_to_position(navigation_city,target_position)
  if ok: quest_navigation_started.emit(id,navigation_city,String(d.npc_id))
  return ok

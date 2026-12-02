@@ -2,6 +2,7 @@ extends Node
 # Phase 4D: 40-slot inventory with legacy dictionary mirroring and 100-item stacks.
 signal state_loaded
 signal xp_changed(value: float, ready: bool)
+signal level_up(new_level: int)
 signal inventory_changed(item_id: String, total_count: int)
 signal warehouse_changed(item_id: String, total_count: int)
 const MAX_STACK := 100
@@ -37,6 +38,8 @@ func _load_save() -> void:
   player_data = {"class":"archer","level":1,"equipped":{},"exp":0,"inventory":{},"mana":100,"stamina":100}
   gold = 0
   exp = 0
+  xp = 0.0
+  xp_ready_time_left = 0.0
   inventory = {}
   anima_phase = 0
   return
@@ -55,6 +58,8 @@ func _load_save() -> void:
  player_data["stamina"] = int(player_data.get("stamina",100))
  gold = maxi(0,int(config.get_value("economy","gold",0)))
  exp = maxi(0,int(player_data.get("exp",0)))
+ xp = clampf(float(player_data.get("xp",0.0)),0.0,100.0)
+ xp_ready_time_left = maxf(0.0,float(player_data.get("xp_ready_time_left",0.0)))
  inventory = player_data.get("inventory",{}).duplicate(true)
  inventory_slots = []
  var saved_slots: Variant = player_data.get("inventory_slots", [])
@@ -78,6 +83,8 @@ func _load_save() -> void:
 func save_game() -> bool:
  _reconcile_legacy_inventory()
  player_data["exp"] = exp
+ player_data["xp"] = xp
+ player_data["xp_ready_time_left"] = xp_ready_time_left
  player_data["anima_phase"] = anima_phase
  _sync_legacy_inventory()
  player_data["inventory_slots"] = inventory_slots.duplicate(true)
@@ -99,7 +106,36 @@ func add_gold(amount: int) -> void:
 func add_exp(amount: int) -> void:
  if amount <= 0: return
  exp += amount
+ var level := maxi(1,int(player_data.get("level",1)))
+ var level_gained := false
+ while level < 140:
+  var required_exp := 1000+((level-1)*500)
+  if exp < required_exp:
+   break
+  exp -= required_exp
+  level += 1
+  level_gained = true
+  player_data["level"] = level
+  var base_max_hp := maxi(1,int(player_data.get("base_max_hp",player_data.get("max_hp",100))))+25
+  var base_max_mana := maxi(1,int(player_data.get("base_max_mana",player_data.get("max_mana",100))))+15
+  var base_defense := int(player_data.get("base_defense",player_data.get("defense",0)))+3
+  player_data["base_max_hp"] = base_max_hp
+  player_data["base_max_mana"] = base_max_mana
+  player_data["base_defense"] = base_defense
+  player_data["max_hp"] = base_max_hp+int(player_data.get("max_hp_bonus",0))
+  player_data["max_mana"] = base_max_mana
+  player_data["attack"] = int(player_data.get("attack",100))+5
+  player_data["defense"] = base_defense
+  player_data["hp"] = int(player_data["max_hp"])
+  player_data["mana"] = base_max_mana
+  level_up.emit(level)
+  print("PLAYER_LEVEL_UP: level=",level," next_exp=",1000+((level-1)*500))
  player_data["exp"] = exp
+ if level_gained:
+  var hero := get_tree().root.find_child("PlayableHero",true,false)
+  if hero != null and hero.has_method("sync_progression_from_game_state"):
+   hero.call("sync_progression_from_game_state")
+ save_game()
 func add_inventory_item(item_id: String,amount: int = 1) -> void:
  add_item(item_id, amount)
 func add_item(item_id: String, amount: int = 1, instance_data: Dictionary = {}) -> bool:
@@ -279,12 +315,14 @@ func add_xp(amount: float) -> void:
   print("XP_READY: duration=20s")
   _refresh_character_aura()
  xp_changed.emit(xp,xp_ready_time_left>0.0)
+ save_game()
 func consume_xp_ready() -> bool:
  if xp_ready_time_left <= 0.0 or xp < 100.0: return false
  xp = 0.0
  xp_ready_time_left = 0.0
  xp_changed.emit(xp,false)
  _refresh_character_aura()
+ save_game()
  return true
 func tick_xp(delta: float) -> void:
  if xp_ready_time_left > 0.0:
@@ -293,6 +331,7 @@ func tick_xp(delta: float) -> void:
    xp = 0.0
    xp_changed.emit(xp,false)
    _refresh_character_aura()
+   save_game()
  else: xp_changed.emit(xp,false)
 
 func set_anima_phase(value: int) -> void:

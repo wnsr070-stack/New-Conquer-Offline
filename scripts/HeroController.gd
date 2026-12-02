@@ -48,11 +48,14 @@ var measured_model_height := 0.0
 var _camera_drag_active := false
 var _player_nameplate: Label3D
 var _phase5d_physics_threshold_logged := false
+var _virtual_joystick_input := Vector2.ZERO
+var _hero_dead := false
 # PHASE4C_DIRECTOR_HAND_POSE: preserve bow's approved 210-degree orientation; palm alignment is derived from finger-root geometry.
 
 func _ready() -> void:
  var ready_started_ms: int = Time.get_ticks_msec()
  name = "PlayableHero"
+ if not is_in_group("player"): add_to_group("player")
  floor_snap_length = 0.35
  _ensure_input_actions()
  print("INPUTMAP_MOVEMENT_ACTIONS_READY: move_forward,move_back,move_left,move_right")
@@ -85,6 +88,7 @@ func _sync_vitals_from_game_state() -> void:
  current_hp = clampi(int(data.get("hp", max_hp)), 0, max_hp)
  max_mana = maxi(1, int(data.get("max_mana", max_mana)))
  current_mana = clampi(int(data.get("mana", max_mana)), 0, max_mana)
+ character_level = maxi(1,int(data.get("level",character_level)))
  data["max_hp"] = max_hp
  data["hp"] = current_hp
  data["max_mana"] = max_mana
@@ -438,17 +442,67 @@ func _process(delta: float) -> void:
  if trace_active:
   print("HERO_PROC_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
 
+func set_virtual_joystick_input(value: Vector2) -> void:
+ _virtual_joystick_input = value.limit_length(1.0)
+
+func sync_progression_from_game_state() -> void:
+ _sync_vitals_from_game_state()
+
+func on_hero_died() -> void:
+ if _hero_dead:
+  return
+ _hero_dead = true
+ current_hp = 0
+ velocity = Vector3.ZERO
+ _virtual_joystick_input = Vector2.ZERO
+ has_move_target = false
+ var state := get_node_or_null("/root/GameState")
+ if state != null:
+  state.player_data["hp"] = 0
+  state.save_game()
+ _play_hero_animation("Death")
+ print("HERO_DIED: hp=0 respawn_delay=3s")
+ await get_tree().create_timer(3.0).timeout
+ if is_instance_valid(self) and is_inside_tree():
+  respawn_in_town()
+
+func respawn_in_town() -> void:
+ var state := get_node_or_null("/root/GameState")
+ if state != null:
+  max_hp = maxi(1,int(state.player_data.get("max_hp",max_hp)))
+  max_mana = maxi(1,int(state.player_data.get("max_mana",max_mana)))
+  current_hp = max_hp
+  current_mana = max_mana
+  state.player_data["hp"] = current_hp
+  state.player_data["mana"] = current_mana
+  state.save_game()
+ var world := get_node_or_null("/root/WorldMapManager")
+ if world != null and String(world.get("current_city")) != "TwinCity":
+  world.call("travel_to_city","TwinCity",Vector3(1.0,0.0,1.0))
+  print("HERO_RESPAWN_CITY_TRANSITION: TwinCity")
+  return
+ global_position = Vector3(1.0,0.0,1.0)
+ velocity = Vector3.ZERO
+ _hero_dead = false
+ set_process_unhandled_input(true)
+ _play_hero_animation("Idle")
+ print("HERO_RESPAWNED: city=TwinCity hp=",current_hp," mana=",current_mana)
+
 func _physics_process(delta: float) -> void:
+ if _hero_dead:
+  velocity = Vector3.ZERO
+  return
  var trace_active := _phase5d_trace_before_world_ready()
  var threshold_trace := trace_active and Engine.get_physics_frames() >= 24 and not _phase5d_physics_threshold_logged
  if threshold_trace:
   _phase5d_physics_threshold_logged = true
   print("HERO_PHYS_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
  if trace_active: print("HERO_PHYS_INPUT_BEGIN: ticks_ms=", Time.get_ticks_msec())
- var input_dir := Input.get_vector("move_left","move_right","move_forward","move_back")
+ var input_dir := (Input.get_vector("move_left","move_right","move_forward","move_back")+_virtual_joystick_input).limit_length(1.0)
  var direction := Vector3(input_dir.x,0,input_dir.y)
  if direction.length_squared() > 0.001:
-  direction = (Basis(Vector3.UP,PI*0.25) * direction).normalized()
+  var camera_yaw := camera_pivot.rotation.y if is_instance_valid(camera_pivot) else deg_to_rad(45.0)
+  direction = (Basis(Vector3.UP,camera_yaw) * direction).normalized()
   velocity.x = direction.x * move_speed
   velocity.z = direction.z * move_speed
   move_target = global_position
@@ -467,6 +521,9 @@ func _physics_process(delta: float) -> void:
  else:
   velocity.x = move_toward(velocity.x,0,move_speed*delta*4)
   velocity.z = move_toward(velocity.z,0,move_speed*delta*4)
+ if is_instance_valid(hero_model) and Vector2(velocity.x,velocity.z).length_squared() > 0.04:
+  var facing_yaw := atan2(-velocity.x,-velocity.z)
+  hero_model.rotation.y = lerp_angle(hero_model.rotation.y,facing_yaw,minf(1.0,delta*12.0))
  if trace_active: print("HERO_PHYS_INPUT_END: ticks_ms=", Time.get_ticks_msec())
  if is_jumping:
   if trace_active: print("HERO_PHYS_JUMP_BEGIN: ticks_ms=", Time.get_ticks_msec())
@@ -910,7 +967,7 @@ func _clear_weapons() -> void:
  weapon_nodes.clear()
 
 func _update_animation() -> void:
- if animation_player == null:
+ if _hero_dead or animation_player == null:
   return
  var mount_system := get_node_or_null("/root/MountSystem")
  if mount_system != null and bool(mount_system.get("mounted")):
