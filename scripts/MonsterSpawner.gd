@@ -5,8 +5,9 @@ class_name MonsterSpawner
 const TABLE = preload("res://scripts/MonsterGeneratorTable.gd")
 const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
 const ACTIVATION_DISTANCE_M := 45.0
-const MAX_ACTIVE_MONSTERS := 80
-const MIN_ACTIVE_CAMP_POPULATION := 35
+const MAX_ACTIVE_MONSTERS := 15
+const MAX_SPAWNS_PER_FRAME := 2
+const DISTANCE_SCAN_INTERVAL_MSEC := 500
 const KING_SCALE := 1.3
 const KING_HP_MULTIPLIER := 2.0
 const KING_EXP_MULTIPLIER := 1.5
@@ -49,6 +50,8 @@ var active_spawn_points: int = 0
 var _definitions: Dictionary = {}
 var _model_cache: Dictionary = {}
 var _last_population_frame: int = -1
+var _last_distance_scan_msec: int = -DISTANCE_SCAN_INTERVAL_MSEC
+var _pending_spawn_jobs: Array[Dictionary] = []
 
 func _ready() -> void:
 	set_process(false)
@@ -208,6 +211,7 @@ func clear_runtime_state() -> void:
 	spawn_points.clear()
 	_model_cache.clear()
 	_definitions.clear()
+	_pending_spawn_jobs.clear()
 	active_spawn_points = 0
 	print("MONSTER_SPAWNER_RUNTIME_CLEANUP_OK: hero=null spawn_points=0 model_cache=0 definitions=0")
 
@@ -227,27 +231,16 @@ func _process(_delta: float) -> void:
 		hero = _find_hero()
 	if not is_instance_valid(hero):
 		return
-	var trace_active := _phase5d_trace_before_world_ready()
-	if trace_active:
-		print("MS_PROC_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
-	if not is_instance_valid(hero):
-		if trace_active: print("MS_PROC_FIND_HERO_BEGIN: ticks_ms=", Time.get_ticks_msec())
-		var candidate := _find_hero()
-		if candidate is Node3D:
-			hero = candidate
-		if trace_active: print("MS_PROC_FIND_HERO_END: ticks_ms=", Time.get_ticks_msec(), " hero_valid=", is_instance_valid(hero))
-	if is_instance_valid(hero):
-		if trace_active: print("MS_PROC_DISTANCE_ACTIVATION_BEGIN: ticks_ms=", Time.get_ticks_msec())
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - _last_distance_scan_msec >= DISTANCE_SCAN_INTERVAL_MSEC:
+		_last_distance_scan_msec = now_msec
 		_update_distance_activation()
-		if trace_active: print("MS_PROC_DISTANCE_ACTIVATION_END: ticks_ms=", Time.get_ticks_msec())
-	if trace_active:
-		print("MS_PROC_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
+	_process_pending_spawns()
 
 func _update_distance_activation() -> void:
 	active_spawn_points = 0
 	if not _world_ready() or not is_instance_valid(hero):
 		return
-	var frame_index := Engine.get_process_frames()
 	for point in spawn_points:
 		if not is_instance_valid(point):
 			continue
@@ -261,8 +254,7 @@ func _update_distance_activation() -> void:
 			active_spawn_points += 1
 			if bool(point.get_meta("actors_spawned", false)):
 				_wake_point_population(point)
-			elif frame_index - _last_population_frame >= 2:
-				_last_population_frame = frame_index
+			else:
 				_ensure_point_population(point)
 		else:
 			_release_point_population(point)
@@ -277,33 +269,86 @@ func _ensure_point_population(point: Node3D) -> void:
 	if bool(point.get_meta("actors_spawned", false)):
 		_wake_point_population(point)
 		return
+	if bool(point.get_meta("spawn_queued", false)):
+		return
 	var monster_id := String(point.get_meta("monster_id", ""))
 	if not _definitions.has(monster_id):
 		push_error("MonsterSpawner: missing definition " + monster_id)
 		return
 	var definition: Dictionary = _definitions[monster_id]
-	point.set_meta("sleeping", false)
-	var center := point.global_position
 	var spawn_kind := String(point.get_meta("spawn_kind", ""))
 	var is_boss := spawn_kind in ["world_boss", "quest_boss"]
+	var king_pending := not is_boss and int(point.get_meta("king_count", 0)) > 0
 	var requested_population := 1 if is_boss else int(point.get_meta("max_npc", 1))
-	var remaining_capacity := maxi(0, MAX_ACTIVE_MONSTERS - _count_active_monsters())
-	var population := mini(requested_population, remaining_capacity)
-	if population <= 0 or (not is_boss and population < MIN_ACTIVE_CAMP_POPULATION):
+	var reserved_capacity := _count_active_monsters() + _count_pending_monsters()
+	var population := mini(requested_population, maxi(0, MAX_ACTIVE_MONSTERS - reserved_capacity))
+	if population <= 0:
 		return
-	var regular_count := population if is_boss else maxi(0, population - 1)
-	for i in range(regular_count):
-		if not _spawn_actor(point, definition, false, is_boss, center):
-			return
-	if not is_boss and int(point.get_meta("king_count", 0)) > 0:
-		var king_data := definition.duplicate(true)
-		king_data["hp"] = int(point.get_meta("king_hp", definition.get("hp", 1)))
-		king_data["exp"] = int(point.get_meta("king_exp", definition.get("exp", 0)))
-		if not _spawn_actor(point, king_data, true, false, center):
-			return
-	point.set_meta("active_population", population)
-	point.set_meta("actors_spawned", true)
-	print("MONSTER_CAMP_ACTIVE: id=", monster_id, " population=", population, " radius_m=", ACTIVATION_DISTANCE_M, " cap=", MAX_ACTIVE_MONSTERS)
+	var king_count := 1 if king_pending and population > 0 else 0
+	var regular_count := population - king_count
+	if is_boss:
+		regular_count = population
+	var king_data: Dictionary = definition.duplicate(true)
+	king_data["hp"] = int(point.get_meta("king_hp", definition.get("hp", 1)))
+	king_data["exp"] = int(point.get_meta("king_exp", definition.get("exp", 0)))
+	_pending_spawn_jobs.append({
+		"point": point,
+		"monster_id": monster_id,
+		"definition": definition,
+		"king_data": king_data,
+		"center": point.global_position,
+		"is_boss": is_boss,
+		"regular_remaining": regular_count,
+		"king_pending": king_count > 0,
+		"spawned_count": 0
+	})
+	point.set_meta("sleeping", false)
+	point.set_meta("spawn_queued", true)
+
+func _count_pending_monsters() -> int:
+	var total := 0
+	for job in _pending_spawn_jobs:
+		total += int(job.get("regular_remaining", 0))
+		if bool(job.get("king_pending", false)):
+			total += 1
+	return total
+
+func _process_pending_spawns() -> void:
+	var spawned_this_frame := 0
+	while spawned_this_frame < MAX_SPAWNS_PER_FRAME and not _pending_spawn_jobs.is_empty():
+		var job: Dictionary = _pending_spawn_jobs[0]
+		var point := job.get("point") as Node3D
+		if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
+			_pending_spawn_jobs.pop_front()
+			if is_instance_valid(point):
+				point.set_meta("spawn_queued", false)
+			continue
+		var success := false
+		if int(job.get("regular_remaining", 0)) > 0:
+			success = _spawn_actor(point, job["definition"], false, bool(job["is_boss"]), job["center"])
+			if success:
+				job["regular_remaining"] = int(job["regular_remaining"]) - 1
+		elif bool(job.get("king_pending", false)):
+			success = _spawn_actor(point, job["king_data"], true, false, job["center"])
+			if success:
+				job["king_pending"] = false
+		else:
+			success = true
+		if not success:
+			push_error("MonsterSpawner: progressive spawn failed for " + String(job.get("monster_id", "")))
+			point.set_meta("spawn_queued", false)
+			_pending_spawn_jobs.pop_front()
+			continue
+		job["spawned_count"] = int(job.get("spawned_count", 0)) + 1
+		spawned_this_frame += 1
+		if int(job.get("regular_remaining", 0)) == 0 and not bool(job.get("king_pending", false)):
+			point.set_meta("active_population", int(job["spawned_count"]))
+			point.set_meta("actors_spawned", true)
+			point.set_meta("spawn_queued", false)
+			print("MONSTER_CAMP_ACTIVE: id=", job["monster_id"], " population=", point.get_meta("active_population"), " radius_m=", ACTIVATION_DISTANCE_M, " cap=", MAX_ACTIVE_MONSTERS)
+			_pending_spawn_jobs.pop_front()
+		else:
+			_pending_spawn_jobs[0] = job
 
 func _count_active_monsters() -> int:
 	var total := 0
@@ -316,6 +361,16 @@ func _count_active_monsters() -> int:
 	return total
 
 func _release_point_population(point: Node3D) -> void:
+	if bool(point.get_meta("spawn_queued", false)):
+		for index in range(_pending_spawn_jobs.size() - 1, -1, -1):
+			if _pending_spawn_jobs[index].get("point") == point:
+				_pending_spawn_jobs.remove_at(index)
+		for child in point.get_children():
+			if child is MonsterActor:
+				child.queue_free()
+		point.set_meta("spawn_queued", false)
+		point.set_meta("actors_spawned", false)
+		point.set_meta("active_population", 0)
 	if not bool(point.get_meta("actors_spawned", false)):
 		point.set_meta("sleeping", true)
 		return

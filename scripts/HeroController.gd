@@ -90,7 +90,20 @@ func _sync_vitals_from_game_state() -> void:
  data["max_mana"] = max_mana
  data["mana"] = current_mana
 
+func _force_hero_skeleton_transforms() -> void:
+ if not is_instance_valid(hero_model):
+  return
+ hero_model.force_update_transform()
+ for node in hero_model.find_children("*", "Skeleton3D", true, false):
+  var rig := node as Skeleton3D
+  if not is_instance_valid(rig):
+   continue
+  rig.force_update_transform()
+  rig.force_update_all_bone_transforms()
+ hero_model.force_update_transform()
+
 func _measure_hero_local_aabb() -> AABB:
+ _force_hero_skeleton_transforms()
  if not is_instance_valid(hero_model):
   return AABB()
  var bounds := AABB()
@@ -109,9 +122,19 @@ func _measure_hero_local_aabb() -> AABB:
      var point_box := AABB(point, Vector3.ZERO)
      bounds = point_box if not found else bounds.expand(point)
      found = true
+ for node in hero_model.find_children("*", "Skeleton3D", true, false):
+  var rig := node as Skeleton3D
+  if not is_instance_valid(rig):
+   continue
+  var to_hero_local := hero_model.global_transform.affine_inverse() * rig.global_transform
+  for bone_index in range(rig.get_bone_count()):
+   var bone_point: Vector3 = to_hero_local * rig.get_bone_global_pose(bone_index).origin
+   bounds = AABB(bone_point, Vector3.ZERO) if not found else bounds.expand(bone_point)
+   found = true
  return bounds if found else AABB()
 
 func _measure_hero_global_aabb_height() -> float:
+ _force_hero_skeleton_transforms()
  if not is_instance_valid(hero_model):
   return 0.0
  var min_y := INF
@@ -129,6 +152,14 @@ func _measure_hero_global_aabb_height() -> float:
      var world_point := transform * corner
      min_y = minf(min_y, world_point.y)
      max_y = maxf(max_y, world_point.y)
+ for node in hero_model.find_children("*", "Skeleton3D", true, false):
+  var rig := node as Skeleton3D
+  if not is_instance_valid(rig):
+   continue
+  for bone_index in range(rig.get_bone_count()):
+   var bone_world: Vector3 = (rig.global_transform * rig.get_bone_global_pose(bone_index)).origin
+   min_y = minf(min_y, bone_world.y)
+   max_y = maxf(max_y, bone_world.y)
  if not is_finite(min_y) or max_y <= min_y:
   return 0.0
  return max_y - min_y
@@ -142,7 +173,7 @@ func _normalize_hero_scale() -> void:
  # GLB's scene root can carry a 100x unit-conversion scale. Remove that outer
  # scale before measuring; retain authored child transforms and the skin rig.
  hero_model.scale = Vector3.ONE
- hero_model.force_update_transform()
+ _force_hero_skeleton_transforms()
  print("HERO_TRACE_STEP: stage=normalize_root_scale_synced ticks_ms=", Time.get_ticks_msec())
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var aabb_started_ms: int = Time.get_ticks_msec()
@@ -155,7 +186,7 @@ func _normalize_hero_scale() -> void:
  var target_world_height := 1.75
  var factor := target_world_height / local_bounds.size.y
  hero_model.scale = Vector3.ONE * factor
- hero_model.force_update_transform()
+ _force_hero_skeleton_transforms()
  print("HERO_TRACE_STEP: stage=normalize_factor_synced ticks_ms=", Time.get_ticks_msec(), " factor=", factor)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  aabb_started_ms = Time.get_ticks_msec()
@@ -168,7 +199,7 @@ func _normalize_hero_scale() -> void:
  # Correct against the actual global AABB, not the imported node's reported scale.
  var correction := target_world_height / measured_world_height
  hero_model.scale *= correction
- hero_model.force_update_transform()
+ _force_hero_skeleton_transforms()
  print("HERO_TRACE_STEP: stage=normalize_correction_synced ticks_ms=", Time.get_ticks_msec(), " correction=", correction)
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  aabb_started_ms = Time.get_ticks_msec()
@@ -177,7 +208,7 @@ func _normalize_hero_scale() -> void:
  print("HERO_TRACE_STEP: stage=global_aabb_final_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - aabb_started_ms, " height=", measured_model_height)
  print("HERO_TRACE_STEP: stage=normalize_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms)
  var global_scale := hero_model.global_transform.basis.get_scale()
- print("HERO_AABB_SCALE_APPLIED: target_world_height=1.75 global_aabb_height=", measured_model_height, " root_scale=", hero_model.scale, " global_scale=", global_scale, " correction=", correction)
+ print("HERO_AABB_SCALE_APPLIED: target_world_height=1.75 global_aabb_height=", measured_model_height, " skeleton_bones_included=true root_scale=", hero_model.scale, " global_scale=", global_scale, " correction=", correction)
  if absf(measured_model_height - target_world_height) > 0.015:
   push_error("HERO_GLOBAL_AABB_NORMALIZATION_OUT_OF_TOLERANCE: height=" + str(measured_model_height))
  else:

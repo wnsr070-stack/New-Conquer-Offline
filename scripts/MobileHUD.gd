@@ -112,11 +112,20 @@ func _build_hud() -> void:
   mb.add_theme_font_size_override("font_size",12)
   modes.add_child(mb)
  hero.add_child(modes)
- var qcard:=_ornate_panel(root,Vector2(-390,640),Vector2(365,190))
+ var qcard:=_ornate_panel(root,Vector2(-376,170),Vector2(360,170))
  qcard.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+ qcard.anchor_left=1.0
+ qcard.anchor_right=1.0
+ qcard.anchor_top=0.0
+ qcard.anchor_bottom=0.0
+ qcard.offset_left=-376.0
+ qcard.offset_right=-16.0
+ qcard.offset_top=170.0
+ qcard.offset_bottom=340.0
+ qcard.visible=true
  _quest_panel=VBoxContainer.new()
  _quest_panel.position=Vector2(12,8)
- _quest_panel.size=Vector2(340,170)
+ _quest_panel.size=Vector2(336,154)
  qcard.add_child(_quest_panel)
 
  var radar_frame:=_ornate_panel(root,Vector2(-200,14),Vector2(184,184),true)
@@ -259,7 +268,14 @@ func _build_hud() -> void:
  var joy:=JoystickTouchArea.new()
  joy.name="VirtualJoystick"
  joy.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
- joy.position=Vector2(16,-148)
+ joy.anchor_left=0.0
+ joy.anchor_right=0.0
+ joy.anchor_top=1.0
+ joy.anchor_bottom=1.0
+ joy.offset_left=56.0
+ joy.offset_right=188.0
+ joy.offset_top=-205.0
+ joy.offset_bottom=-73.0
  joy.size=Vector2(132,132)
  joy.custom_minimum_size=Vector2(132,132)
  joy.z_index=50

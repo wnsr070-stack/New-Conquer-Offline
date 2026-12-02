@@ -115,14 +115,35 @@ static func clear_cached_prototypes() -> void:
  _prototypes.clear()
  _catalog.clear()
 
+static func _force_skeleton_transforms(node: Node) -> void:
+ if node is Node3D:
+  (node as Node3D).force_update_transform()
+ if node is Skeleton3D:
+  var rig := node as Skeleton3D
+  rig.force_update_all_bone_transforms()
+ for child in node.get_children():
+  _force_skeleton_transforms(child)
+
 static func fit_height(model: Node3D, target_height: float) -> float:
+ _force_skeleton_transforms(model)
  var bounds := _measure_bounds(model,Transform3D.IDENTITY)
  if bounds.size.y <= 0.0001:
   push_warning("AssetLoader: empty AABB; cannot scale " + model.name)
   return 1.0
  var factor := target_height / bounds.size.y
  model.scale = model.scale * Vector3.ONE * factor
- model.position.y -= bounds.position.y * factor
+ model.force_update_transform()
+ _force_skeleton_transforms(model)
+ var final_bounds := _measure_bounds(model,Transform3D.IDENTITY)
+ if final_bounds.size.y > 0.0001:
+  var correction := target_height / final_bounds.size.y
+  model.scale *= correction
+  factor *= correction
+  model.force_update_transform()
+  _force_skeleton_transforms(model)
+  final_bounds = _measure_bounds(model,Transform3D.IDENTITY)
+ model.position.y -= final_bounds.position.y
+ print("ASSET_HEIGHT_NORMALIZED: model=",model.name," target=",target_height," measured=",final_bounds.size.y," skeleton_bones_included=true factor=",factor)
  return factor
 
 static func _measure_bounds(node: Node, parent_xform: Transform3D) -> AABB:
@@ -136,6 +157,13 @@ static func _measure_bounds(node: Node, parent_xform: Transform3D) -> AABB:
    var point: Vector3 = xform * corner
    if not has_bounds: result=AABB(point,Vector3.ZERO); has_bounds=true
    else: result=result.expand(point)
+ if node is Skeleton3D:
+  var rig := node as Skeleton3D
+  rig.force_update_all_bone_transforms()
+  for bone_index in range(rig.get_bone_count()):
+   var bone_point: Vector3 = xform * rig.get_bone_global_pose(bone_index).origin
+   if not has_bounds: result=AABB(bone_point,Vector3.ZERO); has_bounds=true
+   else: result=result.expand(bone_point)
  for child in node.get_children():
   var child_bounds := _measure_bounds(child,xform)
   if child_bounds.size.length_squared() > 0.0 or child is MeshInstance3D:

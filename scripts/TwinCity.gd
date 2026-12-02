@@ -223,12 +223,14 @@ func _log_stage_timing(stage: String, started_ms: int) -> void:
 func _apply_mobile_performance_profile() -> void:
     Engine.max_fps = 60
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+    var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
+    var target_3d_scale := 0.70 if is_mobile else 0.85
     var viewport := get_viewport()
     if viewport != null:
-        viewport.scaling_3d_scale = 0.85
+        viewport.scaling_3d_scale = target_3d_scale
         viewport.msaa_3d = Viewport.MSAA_DISABLED
     ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/size", 2048)
-    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=0.85 msaa=disabled shadow_size=2048")
+    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=", target_3d_scale, " mobile=", is_mobile, " msaa=disabled shadow_size=2048")
 
 func _remove_stray_origin_giant_visuals() -> int:
     var removed := 0
@@ -371,7 +373,8 @@ func _lighting() -> void:
     print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     sun.directional_shadow_max_distance = 55.0
-    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
+    var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
+    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive and not is_mobile
     print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
     if not sun.shadow_enabled and OS.get_environment("CI_CAPTURE") == "1":
         print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true")

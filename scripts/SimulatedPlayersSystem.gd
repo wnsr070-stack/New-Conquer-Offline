@@ -6,6 +6,7 @@ signal simulated_chat_message(channel: String, speaker: String, message: String)
 const HERO_MODEL := "res://assets/mounts/hero_assassin.glb"
 const ACTIVATION_RADIUS_M := 55.0
 const MAX_ACTIVE_PLAYERS := 30
+var active_player_limit := MAX_ACTIVE_PLAYERS
 const TOTAL_PLAYERS := 85
 const HUNTER_COUNT := 15
 const VISIBLE_HUNTERS := 4
@@ -70,8 +71,9 @@ func _ready() -> void:
 	set_process(false)
 	set_physics_process(false)
 	_rng.randomize()
+	active_player_limit = 12 if OS.has_feature("mobile") or OS.has_feature("android") else MAX_ACTIVE_PLAYERS
 	build_roster()
-	print("PHASE5B_SIMULATED_PLAYERS_READY: total=85 twin_city=30 subcities=40 wilderness=15 active_cap=30 radius=55m")
+	print("PHASE5B_SIMULATED_PLAYERS_READY: total=85 twin_city=30 subcities=40 wilderness=15 active_cap=", active_player_limit, " radius=55m")
 
 func build_roster() -> void:
 	_roster.clear()
@@ -216,7 +218,7 @@ func select_active_entries(city: String, hero_position: Vector3) -> Array[Dictio
 	city_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return hero_position.distance_squared_to(a.current_position) < hero_position.distance_squared_to(b.current_position)
 	)
-	var city_limit := MAX_ACTIVE_PLAYERS - VISIBLE_HUNTERS
+	var city_limit := maxi(0, active_player_limit - VISIBLE_HUNTERS)
 	if city_candidates.size() > city_limit:
 		city_candidates.resize(city_limit)
 	var candidates: Array[Dictionary] = city_candidates
@@ -439,8 +441,10 @@ func _exit_tree() -> void:
 	clear_cache()
 
 func _update_active_actors(delta: float, hero: Node3D) -> void:
+	var trace_enabled := OS.get_environment("CI_CAPTURE") == "1"
 	var trace_started_ms: int = Time.get_ticks_msec()
-	print("SPS_TRACE_UPDATE_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " actors=", _active_actors.size())
+	if trace_enabled:
+		print("SPS_TRACE_UPDATE_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " actors=", _active_actors.size())
 	for actor_id in _active_actors.keys().duplicate():
 		var actor := _active_actors[actor_id] as Node3D
 		if not is_instance_valid(actor):
@@ -452,16 +456,16 @@ func _update_active_actors(delta: float, hero: Node3D) -> void:
 		var entry: Dictionary = _find_entry(String(actor_id))
 		if entry.is_empty():
 			continue
-		print("SPS_TRACE_ACTOR_STEP: id=", actor_id, " hunter=", bool(entry.hunter), " ticks_ms=", Time.get_ticks_msec())
+		if trace_enabled: print("SPS_TRACE_ACTOR_STEP: id=", actor_id, " hunter=", bool(entry.hunter), " ticks_ms=", Time.get_ticks_msec())
 		if bool(entry.hunter):
-			print("SPS_TRACE_HUNTER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
+			if trace_enabled: print("SPS_TRACE_HUNTER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
 			_update_hunter(entry, actor, delta, hero)
-			print("SPS_TRACE_HUNTER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
+			if trace_enabled: print("SPS_TRACE_HUNTER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
 		else:
-			print("SPS_TRACE_CITY_PLAYER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
+			if trace_enabled: print("SPS_TRACE_CITY_PLAYER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
 			_update_city_player(entry, actor, delta)
-			print("SPS_TRACE_CITY_PLAYER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
-	print("SPS_TRACE_UPDATE_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " actors=", _active_actors.size())
+			if trace_enabled: print("SPS_TRACE_CITY_PLAYER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
+	if trace_enabled: print("SPS_TRACE_UPDATE_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " actors=", _active_actors.size())
 
 func _find_entry(actor_id: String) -> Dictionary:
 	for entry in _roster:
