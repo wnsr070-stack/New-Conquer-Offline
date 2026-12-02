@@ -581,3 +581,4 @@ func run_functional_test(test_hero: Node3D) -> bool:
  else:
   push_error("MOUNT_AND_EQUIP_TEST_PASS=false")
  return passed
+# CI trigger: rerun Twin City Checkpoint 1 Preview after Phase 5D rehearsal fixture correction (300d5519).
