@@ -167,6 +167,9 @@ func _run() -> void:
     if steed.is_empty() or not _gear.equip_item("steed", steed):
         _fail("could not equip actual preview steed fixture", original_equipment)
         return
+    if not _state.add_item("MountUpgradeStone", 1):
+        _fail("could not add MountUpgradeStone x1 for steed +12 rehearsal", original_equipment)
+        return
     if not _mounts.upgrade_steed(12):
         _fail("MountSystem.upgrade_steed(12) failed", original_equipment)
         return
