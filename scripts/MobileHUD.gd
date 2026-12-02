@@ -370,12 +370,30 @@ class JoystickTouchArea extends Control:
 
 class CrystalOrb extends TextureRect:
  var kind:="HP"
+ var hp_ratio:=1.0
+ var mp_ratio:=1.0
+ var _fill_bar: TextureProgressBar
  func _ready()->void:
   var orb_path: String = "res://assets/ui/orb_hp.svg" if kind=="HP" else "res://assets/ui/orb_mp.svg"
   texture=load(orb_path) as Texture2D
   if texture==null: texture=load("res://assets/ui/frame_gold.svg") as Texture2D
   expand_mode=TextureRect.EXPAND_IGNORE_SIZE
   stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+  if texture != null:
+   _fill_bar=TextureProgressBar.new()
+   _fill_bar.name="OrbFillProgress"
+   _fill_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+   _fill_bar.texture_under=texture
+   _fill_bar.texture_progress=texture
+   _fill_bar.tint_under=Color(0.22,0.22,0.28,0.82)
+   _fill_bar.tint_progress=Color.WHITE
+   _fill_bar.fill_mode=TextureProgressBar.FILL_CLOCKWISE
+   _fill_bar.min_value=0.0
+   _fill_bar.max_value=100.0
+   _fill_bar.value=100.0
+   _fill_bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
+   add_child(_fill_bar)
+   texture=null
   var caption:=Label.new()
   caption.text=kind
   caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -389,6 +407,15 @@ class CrystalOrb extends TextureRect:
   caption.add_theme_constant_override("outline_size",2)
   caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
   add_child(caption)
+  set_fill_ratio(hp_ratio if kind=="HP" else mp_ratio)
+
+ func set_fill_ratio(ratio: float) -> void:
+  var safe_ratio:=clampf(ratio,0.0,1.0)
+  if kind=="HP": hp_ratio=safe_ratio
+  else: mp_ratio=safe_ratio
+  if is_instance_valid(_fill_bar):
+   _fill_bar.value=safe_ratio*100.0
+  queue_redraw()
 
 class JoystickVisual extends TextureRect:
  func _ready()->void:
@@ -468,9 +495,18 @@ func _refresh_status() -> void:
     if overhead != null and (overhead.name.to_lower().contains("name") or overhead.text == name):
      overhead.modulate = _hero_rank_color(level,anima)
  for orb in get_tree().get_nodes_in_group("hud_orbs"):
-  if orb is CrystalOrb:
-   orb.hp_ratio=float(hp)/float(max_hp)
-   orb.mp_ratio=float(mp)/float(max_mp)
+  if not is_instance_valid(orb):
+   continue
+  var hp_ratio := clampf(float(hp)/float(max_hp),0.0,1.0)
+  var mp_ratio := clampf(float(mp)/float(max_mp),0.0,1.0)
+  if orb.has_method("set_fill_ratio"):
+   orb.call("set_fill_ratio",hp_ratio if String(orb.get("kind"))=="HP" else mp_ratio)
+  elif "hp_ratio" in orb:
+   orb.set("hp_ratio",hp_ratio)
+  elif "mp_ratio" in orb:
+   orb.set("mp_ratio",mp_ratio)
+  elif orb is TextureProgressBar:
+   orb.value=hp_ratio*orb.max_value if String(orb.name).to_lower().contains("hp") else mp_ratio*orb.max_value
   orb.queue_redraw()
 
 func _refresh_minimap() -> void:
