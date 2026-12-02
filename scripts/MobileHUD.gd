@@ -2,6 +2,12 @@ extends Control
 ## Touch-first 2D HUD. All 3D presentation remains imported assets; this UI owns no 3D nodes.
 const ICON_SCRIPT = preload("res://scripts/ItemIconGenerator.gd")
 const SKILL_ICON_FILES := {"bow":"bow.png","arrow":"arrow.png","fire":"fire.png","lightning":"lightning.png","speed":"speed.png","shield":"shield.png","sword":"sword.png","dagger":"dagger.png","heal":"heal.png","poison":"poison.png"}
+const GOLD_BUTTON_TEXTURE := "res://assets/ui/button_gold.svg"
+const GOLD_FRAME_TEXTURE := "res://assets/ui/frame_gold.svg"
+const GOLD_JOYSTICK_TEXTURE := "res://assets/ui/joystick.svg"
+const GOLD_HP_ORB_TEXTURE := "res://assets/ui/orb_hp.svg"
+const GOLD_MP_ORB_TEXTURE := "res://assets/ui/orb_mp.svg"
+const MENU_ICON_FILES := {"bag":"bag.png","character":"equipment.png","equipment":"equipment.png","quest":"quest.png","merchant":"blacksmith.png","blacksmith":"blacksmith.png","skill":"skill.png","guild":"jianghu.png","jianghu":"jianghu.png","map":"map.png","settings":"settings.png","hunt":"skill.png","mount":"equipment.png"}
 const CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)
 const CHARACTER_PREVIEW_CAMERA_TARGET := Vector3(0,1.05,0)
 const CHARACTER_PREVIEW_CAMERA_FOV := 42.0
@@ -153,7 +159,7 @@ func _build_hud() -> void:
   icon_button.size=Vector2(48,48)
   _apply_glass_round_style(icon_button,24)
   icon_button.add_theme_constant_override("icon_max_width",32)
-  icon_button.icon=load("res://assets/ui/menu/"+String(p[3]+".png")) as Texture2D
+  icon_button.icon=_load_menu_icon(String(p[3]))
   icon_button.expand_icon=true
   entry.add_child(icon_button)
   var caption:=_label(String(p[1]))
@@ -176,7 +182,7 @@ func _build_hud() -> void:
  var settings_button:=_round_button("",_quick_action.bind("System"))
  settings_button.custom_minimum_size=Vector2(54,54)
  settings_button.size=Vector2(54,54)
- settings_button.icon=load("res://assets/ui/menu/settings.png") as Texture2D
+ settings_button.icon=_load_menu_icon("settings")
  settings_button.expand_icon=true
  settings_button.add_theme_constant_override("icon_max_width",34)
  _apply_glass_round_style(settings_button,14)
@@ -192,7 +198,7 @@ func _build_hud() -> void:
  _auto_hunt_button=_round_button("",_quick_action.bind("Auto-Hunt"))
  _auto_hunt_button.custom_minimum_size=Vector2(54,54)
  _auto_hunt_button.size=Vector2(54,54)
- _auto_hunt_button.icon=load("res://assets/ui/menu/hunt.png") as Texture2D
+ _auto_hunt_button.icon=_load_menu_icon("hunt")
  _auto_hunt_button.expand_icon=true
  _auto_hunt_button.add_theme_constant_override("icon_max_width",34)
  hunt_entry.add_child(_auto_hunt_button)
@@ -207,7 +213,7 @@ func _build_hud() -> void:
  _mount_button=_round_button("",_toggle_mount)
  _mount_button.custom_minimum_size=Vector2(58,54)
  _mount_button.size=Vector2(58,54)
- _mount_button.icon=load("res://assets/ui/menu/mount.png") as Texture2D
+ _mount_button.icon=_load_menu_icon("mount")
  _mount_button.expand_icon=true
  _mount_button.add_theme_constant_override("icon_max_width",34)
  mount_entry.add_child(_mount_button)
@@ -225,11 +231,13 @@ func _build_hud() -> void:
  _window_menu.visible=false
  _window_menu.z_index=30
  root.add_child(_window_menu)
- for p in [["الحقيبة","Inventory","bag"],["الشخصية","Character","character"],["المهارات","Skill","skill"],["المهام","Quests","quest"],["السوق","Merchant","merchant"],["النقابة","Guild","character"],["الإعدادات","System","settings"]]:
+ for p in [["الحقيبة","Inventory","bag"],["العتاد","Character","equipment"],["المهارات","Skill","skill"],["المهام","Quests","quest"],["الحداد","ArtisanMaster","blacksmith"],["الجيانغ هو","Guild","jianghu"],["الخريطة","Map","map"],["الإعدادات","System","settings"]]:
   var b:=_round_button(String(p[0]),_open_window.bind(String(p[1])))
-  b.icon=load("res://assets/ui/menu/"+String(p[2])+".png") as Texture2D
+  b.icon=_load_menu_icon(String(p[2]))
   b.expand_icon=true
-  b.add_theme_constant_override("icon_max_width",26)
+  b.add_theme_constant_override("icon_max_width",34)
+  b.add_theme_constant_override("icon_max_height",34)
+  b.custom_minimum_size=Vector2(76,54)
   _window_menu.add_child(b)
 
  var chat:=_ornate_panel(root,Vector2(16,-390),Vector2(360,165))
@@ -280,11 +288,6 @@ func _build_hud() -> void:
  joy.visible=true
  joy.mouse_filter=Control.MOUSE_FILTER_STOP
  joy.gui_input.connect(_on_joystick_input)
- var joy_base:=Panel.new()
- joy_base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- joy_base.mouse_filter=Control.MOUSE_FILTER_IGNORE
- joy_base.add_theme_stylebox_override("panel",_circular_style(Color(0.055,0.045,0.035,0.78),Color(0.95,0.76,0.30),5,66))
- joy.add_child(joy_base)
  var joyart:=JoystickVisual.new()
  joyart.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  joyart.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -361,90 +364,39 @@ func _build_hud() -> void:
  _window_layer.z_index=30
  add_child(_window_layer)
 
-class GoldRing extends Control:
- func _draw()->void:
-  var c:=size*0.5
-  draw_arc(c,34.0,0.0,TAU,72,Color(0.95,0.76,0.30,1.0),4.0,true)
-  draw_arc(c,29.5,0.0,TAU,72,Color(0.55,0.36,0.13,1.0),1.5,true)
-  for i in range(8):
-   var a:=TAU*float(i)/8.0
-   draw_circle(c+Vector2(cos(a),sin(a))*34.0,2.0,Color(1.0,0.88,0.55,1.0))
-
-class RaisedGoldHighlight extends Control:
- func _draw()->void:
-  var left:=Vector2(9.0,3.5)
-  var right:=Vector2(maxf(9.0,size.x-9.0),3.5)
-  draw_line(left,right,Color(1.0,0.93,0.70,0.92),2.0,true)
-  draw_line(left+Vector2(0,3),right+Vector2(0,3),Color(0.98,0.73,0.28,0.52),1.0,true)
-  draw_circle(left,1.2,Color(1.0,0.94,0.72,0.95))
-  draw_circle(right,1.2,Color(1.0,0.94,0.72,0.95))
-
 class JoystickTouchArea extends Control:
  func _has_point(point: Vector2)->bool:
   return point.distance_to(size*0.5)<=size.x*0.5
 
-class RoyalOrnament extends Control:
- func _draw()->void:
-  var gold:=Color(0.95,0.76,0.30,0.98)
-  var ruby:=Color(0.82,0.035,0.09,1.0)
-  var w:=size.x
-  var h:=size.y
-  for p in [Vector2(13,13),Vector2(w-13,13),Vector2(13,h-13),Vector2(w-13,h-13)]:
-   var sx:=1.0 if p.x<w*0.5 else -1.0
-   var sy:=1.0 if p.y<h*0.5 else -1.0
-   draw_polyline(PackedVector2Array([p,p+Vector2(14*sx,0),p+Vector2(25*sx,8*sy),p+Vector2(17*sx,14*sy),p+Vector2(8*sx,10*sy),p]),gold,2.5,true)
-  var cx:=w*0.5
-  for y in [8.0,h-8.0]:
-   var d:=1.0 if y<h*0.5 else -1.0
-   var crown:=PackedVector2Array([Vector2(cx-20,y+5*d),Vector2(cx-14,y-5*d),Vector2(cx-5,y+2*d),Vector2(cx,y-10*d),Vector2(cx+5,y+2*d),Vector2(cx+14,y-5*d),Vector2(cx+20,y+5*d)])
-   draw_polyline(crown,gold,2.8,true)
-   draw_colored_polygon(PackedVector2Array([Vector2(cx,y-5*d),Vector2(cx+5,y),Vector2(cx,y+6*d),Vector2(cx-5,y)]),ruby)
-
-class CrystalOrb extends Control:
+class CrystalOrb extends TextureRect:
  var kind:="HP"
- func _draw()->void:
-  var c:=size*0.5
-  var r:=size.x*0.43
-  var red:=kind=="HP"
-  draw_circle(c,r+5.0,Color(0.95,0.76,0.30,0.95))
-  draw_circle(c,r+2.0,Color(0.18,0.12,0.06,1.0))
-  draw_circle(c,r,Color(0.72,0.035,0.10,0.96) if red else Color(0.025,0.24,0.82,0.96))
-  draw_circle(c,r*0.68,Color(1.0,0.18,0.22,0.62) if red else Color(0.16,0.52,1.0,0.62))
-  draw_circle(c+Vector2(-r*0.28,-r*0.30),r*0.18,Color(1.0,1.0,1.0,0.55))
-  draw_arc(c,r+4.0,0.0,TAU,72,Color(1.0,0.88,0.55,1.0),3.0,true)
-  draw_string(ThemeDB.fallback_font,c+Vector2(-r*0.55,5),kind,HORIZONTAL_ALIGNMENT_CENTER,40,12,Color.WHITE)
+ func _ready()->void:
+  var orb_path: String = "res://assets/ui/orb_hp.svg" if kind=="HP" else "res://assets/ui/orb_mp.svg"
+  texture=load(orb_path) as Texture2D
+  if texture==null: texture=load("res://assets/ui/frame_gold.svg") as Texture2D
+  expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+  stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+  var caption:=Label.new()
+  caption.text=kind
+  caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+  caption.position=Vector2(-size.x*0.22,-8.0)
+  caption.size=Vector2(size.x*0.44,16.0)
+  caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+  caption.add_theme_font_size_override("font_size",maxi(9,int(size.x*0.17)))
+  caption.add_theme_color_override("font_color",Color(1.0,0.96,0.82))
+  caption.add_theme_color_override("font_outline_color",Color(0.06,0.025,0.02,1.0))
+  caption.add_theme_constant_override("outline_size",2)
+  caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  add_child(caption)
 
-class SplitOrb extends Control:
- var hp_ratio:=1.0
- var mp_ratio:=1.0
- func _draw()->void:
-  var center:=size*0.5
-  var radius:=minf(size.x,size.y)*0.43
-  draw_circle(center,radius,Color(0.025,0.03,0.05,0.98))
-  var left:=PackedVector2Array([center])
-  var right:=PackedVector2Array([center])
-  for i in range(33):
-   var a:=PI*0.5+PI*float(i)/32.0
-   left.append(center+Vector2(cos(a),sin(a))*radius)
-   var b:=-PI*0.5+PI*float(i)/32.0
-   right.append(center+Vector2(cos(b),sin(b))*radius)
-  left.append(center)
-  right.append(center)
-  draw_colored_polygon(left,Color(0.86,0.10,0.16,0.94*clampf(hp_ratio,0.12,1.0)))
-  draw_colored_polygon(right,Color(0.10,0.38,0.94,0.94*clampf(mp_ratio,0.12,1.0)))
-  draw_line(center+Vector2(0,-radius),center+Vector2(0,radius),Color(0.96,0.82,0.52),3.0)
-  draw_arc(center,radius,0.0,TAU,72,Color(0.96,0.76,0.32),5.0,true)
-  draw_string(ThemeDB.fallback_font,center+Vector2(-radius*0.72,5),"HP",HORIZONTAL_ALIGNMENT_CENTER,42,13,Color.WHITE)
-  draw_string(ThemeDB.fallback_font,center+Vector2(radius*0.30,5),"MP",HORIZONTAL_ALIGNMENT_CENTER,42,13,Color.WHITE)
-
-class JoystickVisual extends Control:
- func _draw() -> void:
-  var center := size*0.5
-  var radius := minf(size.x,size.y)*0.48
-  draw_circle(center,radius,Color(0.08,0.10,0.14,0.65))
-  draw_arc(center,radius,0.0,TAU,64,Color(0.88,0.76,0.52,0.78),4.0,true)
-  draw_circle(center,radius*0.46,Color(0.18,0.20,0.24,0.65))
-  draw_arc(center,radius*0.46,0.0,TAU,48,Color(0.96,0.84,0.62,0.92),3.0,true)
+class JoystickVisual extends TextureRect:
+ func _ready()->void:
+  texture=load("res://assets/ui/joystick.svg") as Texture2D
+  if texture==null: texture=load("res://assets/ui/frame_gold.svg") as Texture2D
+  expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+  stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+  texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 
 class RadarDisplay extends Control:
  func _draw()->void:
@@ -604,9 +556,9 @@ func _open_window(window_name: String) -> void:
  heading.add_theme_font_size_override("font_size",22)
  header.add_child(heading)
  var close_button := _button("✕",func(): _cleanup_character_preview(); _active_window=""; panel.queue_free())
- close_button.add_theme_stylebox_override("normal",_flat_style(Color(0.25,0.035,0.045,0.98),Color(0.86,0.66,0.26),2))
- close_button.add_theme_stylebox_override("hover",_flat_style(Color(0.42,0.045,0.055,1.0),Color(1.0,0.78,0.34),2))
- close_button.add_theme_stylebox_override("pressed",_flat_style(Color(0.16,0.02,0.03,1.0),Color(0.72,0.48,0.22),2))
+ close_button.add_theme_stylebox_override("normal",_gold_frame_style(Color(0.25,0.035,0.045,0.98),Color(0.86,0.66,0.26),2))
+ close_button.add_theme_stylebox_override("hover",_gold_frame_style(Color(0.42,0.045,0.055,1.0),Color(1.0,0.78,0.34),2))
+ close_button.add_theme_stylebox_override("pressed",_gold_frame_style(Color(0.16,0.02,0.03,1.0),Color(0.72,0.48,0.22),2))
  header.add_child(close_button)
  match window_name:
   "Inventory": _build_inventory(layout)
@@ -741,7 +693,7 @@ func _build_system_window(layout: VBoxContainer) -> void:
 func _settings_group(parent: VBoxContainer, caption: String) -> VBoxContainer:
  var panel := PanelContainer.new()
  panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- panel.add_theme_stylebox_override("panel", _flat_style(Color(0.035, 0.029, 0.027, 0.97), Color(0.83, 0.62, 0.25), 2))
+ panel.add_theme_stylebox_override("panel", _gold_frame_style(Color(0.035, 0.029, 0.027, 0.97), Color(0.83, 0.62, 0.25), 2))
  parent.add_child(panel)
  var margin := MarginContainer.new()
  margin.add_theme_constant_override("margin_left", 14)
@@ -1127,7 +1079,7 @@ func _build_character(layout: VBoxContainer) -> void:
  var selected: Dictionary = equipped.get(_selected_equipment_slot,{})
  var details := PanelContainer.new()
  details.custom_minimum_size = Vector2(480,62)
- details.add_theme_stylebox_override("panel",_flat_style(Color(0.03,0.03,0.04,0.80),Color(0.86,0.66,0.26),2))
+ details.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.03,0.03,0.04,0.80),Color(0.86,0.66,0.26),2))
  center_column.add_child(details)
  var detail_row := HBoxContainer.new()
  detail_row.add_theme_constant_override("separation",8)
@@ -1154,7 +1106,7 @@ func _build_character(layout: VBoxContainer) -> void:
  var speed := int(steed.get("mount_speed",steed.get("speed",0)))
  var stats_panel := PanelContainer.new()
  stats_panel.custom_minimum_size = Vector2(480,68)
- stats_panel.add_theme_stylebox_override("panel",_flat_style(Color(0.03,0.03,0.04,0.80),Color(0.86,0.66,0.26),1))
+ stats_panel.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.03,0.03,0.04,0.80),Color(0.86,0.66,0.26),1))
  center_column.add_child(stats_panel)
  var stats_grid := GridContainer.new()
  stats_grid.columns = 2
@@ -1527,7 +1479,7 @@ func _build_currency_bar(include_warehouse: bool) -> Control:
  var bar := PanelContainer.new()
  bar.name = "ClassicCurrencyBar"
  bar.custom_minimum_size = Vector2(0,42)
- bar.add_theme_stylebox_override("panel",_flat_style(Color(0.025,0.025,0.03,0.96),Color(0.86,0.66,0.26),2))
+ bar.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.025,0.025,0.03,0.96),Color(0.86,0.66,0.26),2))
  var row := HBoxContainer.new()
  row.add_theme_constant_override("separation",12)
  bar.add_child(row)
@@ -1719,21 +1671,8 @@ func _refresh_auto_hunt_button() -> void:
  if not is_instance_valid(_auto_hunt_button): return
  var combat:=_root_autoload("CombatSystem")
  var active:=combat!=null and bool(combat.combat_active)
- var normal: StyleBoxFlat = _circular_style(Color(0.07,0.055,0.025,0.98) if active else Color(0.075,0.055,0.035,0.98),Color(0.78,1.0,0.42) if active else Color(0.98,0.77,0.30),3,14)
- if not is_instance_valid(normal) or not normal is StyleBoxFlat:
-  push_error("PHASE5A_AUTO_HUNT_STYLE_INVALID: normal")
-  return
- normal.shadow_color=Color(0.28,1.0,0.18,0.95) if active else Color(0.0,0.0,0.0,0.86)
- normal.shadow_size=14 if active else 11
- var hover: StyleBoxFlat = _circular_style(Color(0.12,0.18,0.045,1.0) if active else Color(0.16,0.12,0.055,1.0),Color(0.86,1.0,0.52) if active else Color(1.0,0.91,0.55),3,14)
- if not is_instance_valid(hover) or not hover is StyleBoxFlat:
-  push_error("PHASE5A_AUTO_HUNT_STYLE_INVALID: hover")
-  return
- hover.shadow_color=Color(0.35,1.0,0.22,1.0) if active else Color(0.22,0.16,0.04,0.92)
- hover.shadow_size=16 if active else 13
- _auto_hunt_button.add_theme_stylebox_override("normal",normal)
- _auto_hunt_button.add_theme_stylebox_override("hover",hover)
- _auto_hunt_button.add_theme_stylebox_override("pressed",hover)
+ _apply_glass_round_style(_auto_hunt_button,14)
+ _auto_hunt_button.modulate=Color(0.82,1.0,0.68) if active else Color.WHITE
  _auto_hunt_button.tooltip_text="صيد تلقائي: يعمل" if active else "صيد تلقائي: متوقف"
 
 func _on_joystick_input(event: InputEvent) -> void:
@@ -1832,86 +1771,76 @@ func _arabic(caption: String) -> String:
  if dictionary.has(caption): return String(dictionary[caption])
  return caption
 
-func _circular_style(bg: Color,border: Color,width: int,radius: int) -> StyleBoxFlat:
- var style: StyleBoxFlat = StyleBoxFlat.new()
- if not is_instance_valid(style):
-  push_error("PHASE5A_STYLEBOX_CREATE_FAILED: circular")
-  return null
- style.bg_color=bg
- style.border_color=border
- style.set_border_width_all(width)
- style.set_corner_radius_all(radius)
- style.shadow_color=Color(0.0,0.0,0.0,0.72)
- style.shadow_size=8
+func _load_ui_texture(path: String,fallback_path: String) -> Texture2D:
+ var texture:=load(path) as Texture2D
+ if texture==null:
+  push_warning("PHASE5A_UI_TEXTURE_FALLBACK: "+path+" -> "+fallback_path)
+  texture=load(fallback_path) as Texture2D
+ if texture==null:
+  push_error("PHASE5A_GOLD_UI_TEXTURE_UNAVAILABLE: "+path+" fallback="+fallback_path)
+ return texture
+
+func _texture_style(path: String,fallback_path: String=GOLD_FRAME_TEXTURE) -> StyleBoxTexture:
+ var texture:=_load_ui_texture(path,fallback_path)
+ if texture==null:
+  texture=_load_ui_texture(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
+ if texture==null:
+  push_error("PHASE5A_STYLE_TEXTURE_REQUIRED: "+path)
+  return StyleBoxEmpty.new()
+ var style:=StyleBoxTexture.new()
+ style.texture=texture
+ style.texture_margin_left=16.0
+ style.texture_margin_top=16.0
+ style.texture_margin_right=16.0
+ style.texture_margin_bottom=16.0
+ style.draw_center=true
  return style
 
-func _apply_glass_round_style(button: Button,radius: int) -> void:
- var normal:=_circular_style(Color(0.075,0.055,0.035,0.98),Color(0.98,0.77,0.30),3,radius)
- normal.shadow_color=Color(0.0,0.0,0.0,0.92)
- normal.shadow_size=12
- normal.shadow_offset=Vector2(0,5)
- normal.border_color=Color(0.98,0.77,0.30)
- var hover:=_circular_style(Color(0.16,0.12,0.055,1.0),Color(1.0,0.91,0.55),3,radius)
- hover.shadow_color=Color(0.22,0.16,0.04,0.96)
- hover.shadow_size=14
- hover.shadow_offset=Vector2(0,5)
- var pressed:=_circular_style(Color(0.22,0.12,0.035,1.0),Color(1.0,0.58,0.18),3,radius)
- pressed.shadow_color=Color(0.0,0.0,0.0,0.96)
- pressed.shadow_size=6
- pressed.shadow_offset=Vector2(0,2)
+func _gold_frame_style(_bg: Color,_border: Color,_width: int) -> StyleBoxTexture:
+ return _texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE)
+
+func _apply_glass_round_style(button: Button,_radius: int) -> void:
+ var normal:=_texture_style(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
+ var pressed:=_texture_style(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
  button.add_theme_stylebox_override("normal",normal)
- button.add_theme_stylebox_override("hover",hover)
+ button.add_theme_stylebox_override("hover",normal)
  button.add_theme_stylebox_override("pressed",pressed)
- button.add_theme_stylebox_override("focus",hover)
- if button.find_child("RaisedGoldHighlight",false,false)==null:
-  var highlight:=RaisedGoldHighlight.new()
-  highlight.name="RaisedGoldHighlight"
-  highlight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-  highlight.mouse_filter=Control.MOUSE_FILTER_IGNORE
-  highlight.z_index=3
-  button.add_child(highlight)
+ button.add_theme_stylebox_override("focus",normal)
 
-func _flat_style(bg: Color,border: Color,width: int) -> StyleBoxFlat:
- var style:=StyleBoxFlat.new()
- style.bg_color=bg
- style.border_color=border
- style.set_border_width_all(width)
- style.set_corner_radius_all(6)
- if width >= 3:
-  style.shadow_color = Color(0.0,0.0,0.0,0.72)
-  style.shadow_size = 8
- return style
+func _load_menu_icon(kind: String) -> Texture2D:
+ var filename:=String(MENU_ICON_FILES.get(kind,"bag.png"))
+ return _load_ui_texture("res://assets/ui/menu/"+filename,"res://assets/ui/menu/bag.png")
 
 func _set_skill_button_icon(button: Button,kind: String,hotkey: String = "") -> void:
- var filename := String(SKILL_ICON_FILES.get(kind,"bow.png"))
- var texture := load("res://assets/ui/skills/" + filename) as Texture2D
- if texture == null:
-  push_error("PHASE5A_SKILL_ICON_MISSING: " + filename)
+ var filename:=String(SKILL_ICON_FILES.get(kind,"bow.png"))
+ var texture:=_load_ui_texture("res://assets/ui/skills/"+filename,"res://assets/ui/skills/bow.png")
+ if texture==null:
+  push_error("PHASE5A_SKILL_ICON_MISSING: "+filename)
   return
- var icon_side := minf(42.0,button.size.x*0.58)
- var icon_rect := TextureRect.new()
- icon_rect.name = "SkillTextureIcon"
- icon_rect.texture = texture
- icon_rect.custom_minimum_size = Vector2(icon_side,icon_side)
- icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
- icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
- icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
- icon_rect.size = Vector2(icon_side,icon_side)
- icon_rect.position = (button.size-Vector2(icon_side,icon_side))*0.5 + (Vector2(0,6) if not hotkey.is_empty() else Vector2.ZERO)
- icon_rect.z_index = 1
+ var icon_side:=clampf(minf(button.size.x,button.size.y)*0.78,16.0,38.0)
+ var icon_rect:=TextureRect.new()
+ icon_rect.name="SkillTextureIcon"
+ icon_rect.texture=texture
+ icon_rect.custom_minimum_size=Vector2(icon_side,icon_side)
+ icon_rect.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ icon_rect.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+ icon_rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ icon_rect.size=Vector2(icon_side,icon_side)
+ icon_rect.position=(button.size-Vector2(icon_side,icon_side))*0.5+(Vector2(0,5) if not hotkey.is_empty() else Vector2.ZERO)
+ icon_rect.z_index=1
  button.add_child(icon_rect)
  if not hotkey.is_empty():
   var badge_panel:=Panel.new()
   badge_panel.name="SkillHotkeyBadge"
-  badge_panel.position=Vector2(2,2)
-  badge_panel.size=Vector2(22 if hotkey.length()<=2 else 25,12)
+  badge_panel.position=Vector2(1,1)
+  badge_panel.size=Vector2(24 if hotkey.length()<=2 else 28,14)
   badge_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-  badge_panel.add_theme_stylebox_override("panel",_flat_style(Color(0.035,0.025,0.015,0.99),Color(1.0,0.82,0.36),1))
+  badge_panel.add_theme_stylebox_override("panel",_texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE))
   badge_panel.z_index=4
   var badge:=Label.new()
   badge.text=hotkey
   badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-  badge.add_theme_font_size_override("font_size",7)
+  badge.add_theme_font_size_override("font_size",8)
   badge.add_theme_color_override("font_color",Color(1.0,0.95,0.78))
   badge.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   badge.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -1926,58 +1855,24 @@ func _ornate_panel(parent: Control,offset: Vector2,panel_size: Vector2,top_right
  panel.size=panel_size
  panel.position=offset
  if top_right: panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
- panel.add_theme_stylebox_override("panel",_flat_style(Color(0.05,0.04,0.04,0.96),Color(0.95,0.76,0.30),2))
- var inner_frame:=Panel.new()
- inner_frame.position=Vector2(8,8)
- inner_frame.size=panel_size-Vector2(16,16)
- inner_frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
- inner_frame.add_theme_stylebox_override("panel",_flat_style(Color(0.05,0.04,0.04,0.0),Color(0.46,0.34,0.15),1))
- panel.add_child(inner_frame)
- var frame_texture:=TextureRect.new()
- frame_texture.name="OrnateFantasyFrame"
- frame_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- frame_texture.texture=load("res://assets/ui/borders/ornate_panel.png") as Texture2D
- frame_texture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
- frame_texture.stretch_mode=TextureRect.STRETCH_SCALE
- frame_texture.modulate=Color(0.95,0.76,0.30,0.96)
- frame_texture.mouse_filter=Control.MOUSE_FILTER_IGNORE
- if frame_texture.texture!=null: panel.add_child(frame_texture)
- var trim:=RoyalOrnament.new()
- trim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- trim.mouse_filter=Control.MOUSE_FILTER_IGNORE
- panel.add_child(trim)
+ panel.add_theme_stylebox_override("panel",_texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE))
  parent.add_child(panel)
  return panel
 
-func _texture_style(path: String) -> StyleBoxTexture:
- var style := StyleBoxTexture.new()
- var texture := load(path) as Texture2D
- if texture == null:
-  push_warning("PHASE5A_UI_TEXTURE_MISSING: " + path)
-  return style
- style.texture = texture
- style.texture_margin_left = 12.0
- style.texture_margin_top = 12.0
- style.texture_margin_right = 12.0
- style.texture_margin_bottom = 12.0
- style.draw_center = true
- return style
+func _slot_style() -> StyleBoxTexture:
+ return _texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE)
 
-func _slot_style() -> StyleBoxFlat:
- return _flat_style(Color(0.08,0.08,0.09,0.95),Color(0.55,0.49,0.37),2)
-
-func _selected_slot_style() -> StyleBoxFlat:
- var style := _flat_style(Color(0.10,0.085,0.055,0.98),Color(1.0,0.76,0.25),3)
- style.shadow_color = Color(1.0,0.62,0.12,0.72)
- style.shadow_size = 8
- return style
+func _selected_slot_style() -> StyleBoxTexture:
+ return _texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE)
 
 func _apply_button_skin(button: Button,square := false) -> void:
- var normal_path := "res://assets/ui/buttons/btn_sq_brown.png" if square else "res://assets/ui/buttons/btn_brown.png"
- var pressed_path := "res://assets/ui/buttons/btn_sq_brown_pressed.png" if square else "res://assets/ui/buttons/btn_brown_pressed.png"
- button.add_theme_stylebox_override("normal",_texture_style(normal_path))
- button.add_theme_stylebox_override("hover",_texture_style(normal_path))
- button.add_theme_stylebox_override("pressed",_texture_style(pressed_path))
+ var texture_path:=GOLD_FRAME_TEXTURE if square else GOLD_BUTTON_TEXTURE
+ var fallback_path:=GOLD_BUTTON_TEXTURE if square else GOLD_FRAME_TEXTURE
+ var normal:=_texture_style(texture_path,fallback_path)
+ var pressed:=_texture_style(texture_path,fallback_path)
+ button.add_theme_stylebox_override("normal",normal)
+ button.add_theme_stylebox_override("hover",normal)
+ button.add_theme_stylebox_override("pressed",pressed)
 func _panel(parent: Control,offset: Vector2,panel_size: Vector2,top_right:=false,transparent:=false) -> Panel:
  return _ornate_panel(parent,offset,panel_size,top_right)
 
@@ -2143,7 +2038,7 @@ func _validate_mobile_hud_icons() -> bool:
   if not _is_valid_png_icon(skill_path):
    push_error("PHASE5A_SKILL_ICON_MISSING_OR_INVALID: "+skill_path)
    return false
- for menu_filename in ["settings.png","bag.png","quest.png","character.png","merchant.png","skill.png","hunt.png","mount.png"]:
+ for menu_filename in ["bag.png","equipment.png","skill.png","quest.png","blacksmith.png","jianghu.png","map.png","settings.png"]:
   var menu_path: String = "res://assets/ui/menu/"+menu_filename
   if not _is_valid_png_icon(menu_path):
    push_error("PHASE5A_MENU_ICON_MISSING_OR_INVALID: "+menu_path)

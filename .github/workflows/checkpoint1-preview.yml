@@ -330,7 +330,7 @@ jobs:
             assets/ui
             assets/icons
             assets/fonts
-          key: phase5a-mobile-ui-assets-v9-real-equipment-icons
+          key: phase5a-mobile-ui-assets-v10-gold-svg-eight-menus
       - name: Fetch real Kenney RPG icons, ornate fantasy frame and menu artwork
         run: |
           set -euo pipefail
@@ -473,14 +473,14 @@ jobs:
           
           # Required menu artwork: every visible quick action gets a real PNG.
           menu_targets = {
-              "settings": {"settings", "gear", "cog", "wrench"},
               "bag": {"bag", "backpack", "inventory", "chest"},
-              "quest": {"quest", "scroll", "book", "map"},
-              "character": {"character", "person", "portrait", "helmet"},
-              "merchant": {"merchant", "shop", "store", "trade", "coin"},
+              "equipment": {"equipment", "armor", "helmet", "character", "hero"},
               "skill": {"skill", "magic", "star", "spell", "rune"},
-              "hunt": {"hunt", "target", "crosshair", "monster", "bow"},
-              "mount": {"horse", "steed", "mount", "saddle", "animal"},
+              "quest": {"quest", "scroll", "book", "mission"},
+              "blacksmith": {"blacksmith", "anvil", "hammer", "forge"},
+              "jianghu": {"martial", "dojo", "dragon", "fist", "warrior"},
+              "map": {"map", "compass", "world", "navigation"},
+              "settings": {"settings", "gear", "cog", "wrench"},
           }
           used_menu_sources = set()
           for label, terms in menu_targets.items():
@@ -522,7 +522,7 @@ jobs:
           rm -rf /tmp/kenney
           trap - EXIT
           test ! -e /tmp/kenney
-          for file in settings bag quest character merchant skill hunt mount; do
+          for file in bag equipment skill quest blacksmith jianghu map settings; do
             test -s "assets/ui/menu/$file.png" || { echo "::error::Required menu icon missing: $file"; exit 1; }
             signature=$(od -An -tx1 -N8 "assets/ui/menu/$file.png" | tr -d ' \\n')
             [ "$signature" = "89504e470d0a1a0a" ] || { echo "::error::Invalid menu PNG: $file"; exit 1; }
@@ -540,7 +540,7 @@ jobs:
       - name: Verify Phase 5A ornate UI, skill icons and cache inputs
         run: |
           set -euo pipefail
-          for file in assets/ui/borders/panel_brown.png assets/ui/borders/panel_beige.png assets/ui/slots/slot_brown.png assets/ui/slots/slot_beige.png assets/ui/slots/ornate_slot.png assets/ui/borders/ornate_panel.png assets/ui/buttons/btn_brown.png assets/ui/buttons/btn_brown_pressed.png assets/ui/buttons/btn_sq_brown.png assets/ui/buttons/btn_sq_brown_pressed.png assets/ui/skills/bow.png assets/ui/skills/arrow.png assets/ui/skills/fire.png assets/ui/skills/lightning.png assets/ui/skills/speed.png assets/ui/skills/shield.png assets/ui/skills/sword.png assets/ui/skills/dagger.png assets/ui/skills/heal.png assets/ui/skills/poison.png assets/ui/menu/mount.png; do
+          for file in assets/ui/borders/panel_brown.png assets/ui/borders/panel_beige.png assets/ui/slots/slot_brown.png assets/ui/slots/slot_beige.png assets/ui/slots/ornate_slot.png assets/ui/borders/ornate_panel.png assets/ui/buttons/btn_brown.png assets/ui/buttons/btn_brown_pressed.png assets/ui/buttons/btn_sq_brown.png assets/ui/buttons/btn_sq_brown_pressed.png assets/ui/skills/bow.png assets/ui/skills/arrow.png assets/ui/skills/fire.png assets/ui/skills/lightning.png assets/ui/skills/speed.png assets/ui/skills/shield.png assets/ui/skills/sword.png assets/ui/skills/dagger.png assets/ui/skills/heal.png assets/ui/skills/poison.png assets/ui/menu/blacksmith.png; do
             test -s "$file" || { echo "::error::Missing or empty asset: $file"; exit 1; }
             bytes=$(stat -c%s "$file")
             [ "$bytes" -gt 100 ] || { echo "::error::Asset is too small: $file ($bytes bytes)"; exit 1; }
@@ -595,6 +595,15 @@ jobs:
             [ "$signature" = "89504e470d0a1a0a" ] || { echo "::error::Invalid RPG icon PNG signature: $file"; exit 1; }
           done < <(find assets/icons/rpg -type f -iname '*.png' | sort)
           echo "PHASE5A_RPG_ICON_PNG_COUNT: $icon_pngs"
+          skill_pngs=$(find assets/ui/skills -maxdepth 1 -type f -iname '*.png' | wc -l)
+          menu_pngs=$(find assets/ui/menu -maxdepth 1 -type f -iname '*.png' | wc -l)
+          [ "$skill_pngs" -eq 10 ] || { echo "::error::Expected 10 skill icons, found $skill_pngs"; exit 1; }
+          [ "$menu_pngs" -eq 8 ] || { echo "::error::Expected 8 menu icons, found $menu_pngs"; exit 1; }
+          for file in button_gold.svg frame_gold.svg joystick.svg orb_hp.svg orb_mp.svg; do
+            test -s "assets/ui/$file" || { echo "::error::Missing tracked gold HUD texture: $file"; exit 1; }
+            grep -q '<svg' "assets/ui/$file" || { echo "::error::Invalid SVG HUD texture: $file"; exit 1; }
+          done
+          echo "PHASE5A_GOLD_HUD_TEXTURES_READY: svg=5 menu=8 skills=10 equipment=$icon_pngs"
 
       - name: Fetch and cache verified CC0 mount models
         id: mounts
@@ -1082,6 +1091,33 @@ jobs:
         with:
           path: .cache/android-signing/debug.keystore
           key: android-preview-debug-keystore-v1
+
+      - name: Import and verify all gold HUD assets before APK export
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit 2>&1 | tee artifacts/gold_hud_asset_import.log
+          for file in button_gold.svg frame_gold.svg joystick.svg orb_hp.svg orb_mp.svg; do
+            test -s "assets/ui/$file"
+            test -s "assets/ui/$file.import" || { echo "::error::Godot SVG import sidecar missing: assets/ui/$file.import"; exit 1; }
+          done
+          for file in bow arrow fire lightning speed shield sword dagger heal poison; do
+            test -s "assets/ui/skills/$file.png"
+            test -s "assets/ui/skills/$file.png.import" || { echo "::error::Skill icon import sidecar missing: $file"; exit 1; }
+          done
+          for file in bag equipment skill quest blacksmith jianghu map settings; do
+            test -s "assets/ui/menu/$file.png"
+            test -s "assets/ui/menu/$file.png.import" || { echo "::error::Menu icon import sidecar missing: $file"; exit 1; }
+          done
+          for file in bow sword dagger armor helmet boots ring necklace potion gem skill fan tower wing steed mount_whip mount_skin garment weapon_accessory; do
+            test -s "assets/icons/rpg/${file}__1.png"
+            test -s "assets/icons/rpg/${file}__1.png.import" || { echo "::error::Equipment icon import sidecar missing: $file"; exit 1; }
+          done
+          grep -Fq 'assets/ui/**' export_presets.cfg
+          grep -Fq 'assets/icons/rpg/**' export_presets.cfg
+          grep -Fq '*.import' export_presets.cfg
+          echo "ANDROID_GOLD_HUD_ASSETS_AND_IMPORTS_READY: svg=5 equipment=19 menus=8 skills=10"
+          echo "ANDROID_GOLD_HUD_EXPORT_FILTER_PASS=true"
 
       - name: Generate debug keystore and export signed offline APK
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
