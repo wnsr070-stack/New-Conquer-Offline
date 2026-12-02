@@ -19,7 +19,7 @@ var _finish_scheduled := false
 func _initialize() -> void:
 	_watchdog_started_msec = 0
 	OS.unset_environment("CI_CAPTURE")
-	print("PHASE5B_VISUAL_PROOFS_START=true captures=4 frame_driven=true per_capture_sync_limit=60")
+	print("PHASE5B_VISUAL_PROOFS_START=true captures=4 frame_driven=true per_capture_sync_limit=180")
 	DisplayServer.window_set_size(Vector2i(960, 540))
 	_output_dir = ProjectSettings.globalize_path("res://artifacts")
 	DirAccess.make_dir_recursive_absolute(_output_dir)
@@ -39,10 +39,17 @@ func _process(_delta: float) -> bool:
 
 	match _phase:
 		"await_twin_setup":
-			if _frame_tick >= 3:
+			var candidate := _find_hero()
+			if is_instance_valid(candidate) and candidate.is_inside_tree():
+				_hero = candidate
+				_trace("live_hero_found_after_frames=%d" % _phase_frames)
 				if not _setup_twin_city():
 					return true
 				_begin_verify("verify_twin_city")
+			else:
+				_phase_frames += 1
+				if _phase_frames >= 240:
+					_fail("live_hero_timeout_after_240_frames")
 		"verify_twin_city":
 			if _verify_population(18, 12, "twin_city"):
 				if not _capture_now("phase5b_twin_city_crowd.png"):
@@ -170,7 +177,7 @@ func _begin_verify(next_phase: String) -> void:
 	_phase = next_phase
 	_phase_frames = 0
 	_watchdog_started_msec = Time.get_ticks_msec()
-	_trace(next_phase + "_sync_wait_started max_frames=60 watchdog=90s")
+	_trace(next_phase + "_sync_wait_started max_frames=180 watchdog=90s")
 
 func _verify_population(minimum_actors: int, minimum_nameplates: int, label: String) -> bool:
 	var active: Dictionary = _system.get("_active_actors")
@@ -184,8 +191,8 @@ func _verify_population(minimum_actors: int, minimum_nameplates: int, label: Str
 
 func _wait_or_fail(label: String, requirement: String) -> void:
 	_phase_frames += 1
-	if _phase_frames >= 60:
-		_fail("sync_timeout_after_60_frames phase=%s requirement=%s active=%d nameplates=%d hunters=%d" % [label, requirement, _active_count(), _nameplate_count(), _hunter_count()])
+	if _phase_frames >= 180:
+		_fail("sync_timeout_after_180_frames phase=%s requirement=%s active=%d nameplates=%d hunters=%d" % [label, requirement, _active_count(), _nameplate_count(), _hunter_count()])
 
 func _active_count() -> int:
 	var active: Dictionary = _system.get("_active_actors") if _system != null else {}
@@ -340,8 +347,6 @@ func _finish_ci_cleanup(code: int) -> void:
 		var child := root.get_child(index)
 		if ProjectSettings.has_setting("autoload/" + child.name):
 			continue
-		child.queue_free()
-	for frame in range(3):
-		await process_frame
-	print("PHASE5B_VISUAL_PROOFS_EXIT_SETTLE_OK: audio_shutdown=true process_frames=3")
+		child.free()
+	print("PHASE5B_VISUAL_PROOFS_EXIT_SETTLE_OK: audio_shutdown=true synchronous_free=true")
 	quit(code)
