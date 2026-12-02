@@ -259,8 +259,9 @@ func _load_assassin_hero() -> void:
  _phase5d_trace_mark("HERO_SKELETON_ANIM_END")
  await_started_ms = Time.get_ticks_msec()
  print("HERO_TRACE_STEP: stage=load_wait_2_begin ticks_ms=", await_started_ms)
- await get_tree().process_frame
- print("HERO_TRACE_STEP: stage=load_wait_2_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms)
+ # Keep Headless hero initialization non-blocking; defer only the trace continuation.
+ call_deferred("_phase5d_trace_mark", "HERO_TRACE_STEP: stage=load_wait_2_resumed")
+ print("HERO_TRACE_STEP: stage=load_wait_2_end ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - await_started_ms, " continuation=deferred_non_blocking")
  if not is_instance_valid(self) or not is_inside_tree() or is_queued_for_deletion(): return
  var native_clip_list := animation_player.get_animation_list()
  print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: source=hero_assassin.glb native_player=true native_clips=", native_clip_list, " legacy_ranger_library=disabled")
