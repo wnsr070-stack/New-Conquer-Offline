@@ -57,7 +57,7 @@ func _audit_autoloads() -> void:
  var missing: Array[String] = []
  var misplaced: Array[String] = []
  for index in range(AUTOLOAD_ORDER.size()):
-  var name := AUTOLOAD_ORDER[index]
+  var name: String = str(AUTOLOAD_ORDER[index])
   var node := root.get_node_or_null(NodePath("/root/"+name))
   if node == null:
    missing.append(name)
@@ -229,7 +229,7 @@ func _audit_quest() -> void:
  state.player_data["active_quests"] = active
  state.player_data["completed_quests"] = completed
  var accepted: bool = quest.accept_quest("novice_2")
- var connected := combat.monster_killed.is_connected(Callable(quest,"_on_monster_killed"))
+ var connected: bool = combat.monster_killed.is_connected(Callable(quest, "_on_monster_killed"))
  var before := int(state.player_data.get("active_quests",{}).get("novice_2",{}).get("progress",0))
  var monster := Node3D.new()
  monster.name = "AuditMonster"
@@ -237,7 +237,7 @@ func _audit_quest() -> void:
  combat.emit_signal("monster_killed",monster)
  await process_frame
  var after := int(state.player_data.get("active_quests",{}).get("novice_2",{}).get("progress",0))
- var passed := accepted and connected and after > before
+ var passed: bool = accepted and connected and after > before
  print("[AUDIT_QUEST] status=",("PASS" if passed else "FAIL")," accepted=",accepted," signal_connected=",connected," progress_before=",before," progress_after=",after," quest=novice_2")
  monster.queue_free()
  state.player_data = original_data
