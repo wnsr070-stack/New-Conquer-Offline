@@ -304,7 +304,7 @@ func _set_loot_camera(camera: Camera3D, corpse_center: Vector3) -> void:
  print("PHASE4C_LOOT_CAMERA_OK: distance=3.5m fallen_corpse_and_seven_drops=true")
 
 func _spawn_arrow_projectile(city: Node3D, hero: Node3D, target: Vector3) -> Node3D:
- var path := "res://assets/phase3b/quaternius_library/ranger_arrow_ranger_arrow.glb"
+ var path := "res://assets/phase3b/quaternius_library/ranger_arrow.glb"
  if not ResourceLoader.exists(path): return null
  var packed := load(path) as PackedScene
  if packed == null: return null

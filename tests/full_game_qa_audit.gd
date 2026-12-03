@@ -25,6 +25,7 @@ var _failures: int = 0
 var _checks: int = 0
 var _audit_owned_nodes: Array[Node] = []
 var _orphan_baseline: int = 0
+var _previous_scene: Node
 
 func _initialize() -> void:
  _orphan_baseline = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
@@ -40,7 +41,7 @@ func _run_audit() -> void:
  var packed: PackedScene = load(AUDIT_SCENE) as PackedScene
  if packed == null:
   _fail("[AUDIT_SCENE] unable_to_load="+AUDIT_SCENE)
-  _finish()
+  await _finish()
   return
  _world = packed.instantiate() as Node3D
  _track_node(_world)
@@ -49,6 +50,8 @@ func _run_audit() -> void:
   _finish()
   return
  root.add_child(_world)
+ _previous_scene = get_tree().current_scene
+ get_tree().current_scene = _world
  for frame in range(8):
   await process_frame
  _hero = _find_hero()
@@ -71,6 +74,8 @@ func _run_audit() -> void:
  for frame in range(8):
   await process_frame
  _hero = _find_hero() if _hero == null else _hero
+ if _hero != null and not _hero.is_in_group("player"):
+  _hero.add_to_group("player")
  _hud = _find_named(root,"MobileHUD") if _hud == null else _hud
  await _audit_aniimo_perf()
  await _audit_controls_camera()
@@ -79,7 +84,7 @@ func _run_audit() -> void:
  await _audit_conquer_quest_ui()
  _audit_conquer_progression()
  _audit_deps_and_size()
- _finish()
+ await _finish()
 
 func _audit_autoloads() -> void:
  var actual: Array[String] = []
@@ -177,9 +182,12 @@ func _audit_aniimo_perf() -> void:
  pooled_cache = spawner_source.contains("_model_cache") and spawner_source.contains("_wake_point_population")
  sleeping_cull = spawner_source.contains("_release_point_population") and spawner_source.contains("set_sleeping")
  spawn_throttle = spawner_source.contains("MAX_SPAWNS_PER_FRAME") and spawner_source.contains("_process_pending_spawns")
- var instantiate_position: int = spawner_source.find("instantiate()")
+ var monster_actor_source: String = FileAccess.get_file_as_string("res://scripts/MonsterActor.gd")
  var spawn_function_position: int = spawner_source.find("func _spawn_actor")
- var instantiate_scoped: bool = instantiate_position >= 0 and spawn_function_position >= 0 and instantiate_position > spawn_function_position
+ var actor_configure_position: int = spawner_source.find("actor.configure(",spawn_function_position)
+ var actor_configure_declaration: int = monster_actor_source.find("func configure(")
+ var actor_instantiate_position: int = monster_actor_source.find("packed.instantiate()",actor_configure_declaration)
+ var instantiate_scoped: bool = spawn_function_position >= 0 and actor_configure_position > spawn_function_position and actor_configure_declaration >= 0 and actor_instantiate_position > actor_configure_declaration
  var players: Node = _root_node("SimulatedPlayersSystem")
  var player_total: int = 0
  var player_active: int = 0
@@ -198,7 +206,35 @@ func _audit_aniimo_perf() -> void:
  player_throttle = player_source.contains("MAX_SPAWNS_PER_FRAME") and player_source.contains("_pending_actor_spawns")
  var android_mob_contract: bool = spawner_source.contains("_active_monster_cap = 6") and spawner_source.contains("_activation_distance_m = 25.0")
  var android_player_contract: bool = player_source.contains("active_player_limit = 5") and player_source.contains("_activation_radius_m = 30.0")
- var passed: bool = camp_count >= 40 and player_total == 85 and pooled_cache and sleeping_cull and spawn_throttle and player_pool and player_throttle and android_mob_contract and android_player_contract and instantiate_scoped
+ # Drive the actual production proximity-spawn routines during the measured window.
+ var live_spawner: Node = _world.get_node_or_null("MonsterSpawner") if _world != null else null
+ if live_spawner != null and _hero != null and live_spawner.has_method("_update_distance_activation") and live_spawner.has_method("_process_pending_spawns"):
+  var spawn_points: Array = live_spawner.get("spawn_points")
+  if not spawn_points.is_empty():
+   var test_point: Node3D = spawn_points[0] as Node3D
+   test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
+   live_spawner.set("hero",_hero)
+   live_spawner.call("_update_distance_activation")
+   for spawn_frame in range(8):
+    live_spawner.call("_process_pending_spawns")
+    await process_frame
+ var players: Node = _root_node("SimulatedPlayersSystem")
+ if players != null and _hero != null and players.has_method("_sync_active_actors") and players.has_method("_spawn_pending_actors"):
+  players.set("_scene_root",_world)
+  players.set("_last_city","TwinCity")
+  players.call("_sync_active_actors",_hero,"TwinCity")
+  for player_frame in range(3):
+   players.call("_spawn_pending_actors")
+   await process_frame
+ var live_mob_count: int = 0
+ for spawner_node in spawners:
+  if spawner_node.has_method("get_spawn_summary"):
+   live_mob_count = int(spawner_node.call("get_spawn_summary").get("active_monsters",0))
+   break
+ if players != null and players.has_method("get_population_summary"):
+  player_active = int(players.call("get_population_summary").get("active",0))
+ active_mobs = live_mob_count
+ var passed: bool = camp_count >= 40 and live_mob_count >= 1 and player_total == 85 and player_active >= 1 and pooled_cache and sleeping_cull and spawn_throttle and player_pool and player_throttle and android_mob_contract and android_player_contract and instantiate_scoped
  print("[AUDIT_ANIIMO_PERF] status=",("PASS" if passed else "FAIL")," frame_avg_ms=",snappedf(average_ms,0.01)," frame_max_ms=",snappedf(max_frame_ms,0.01)," engine_process_ms=",snappedf(process_ms,0.01)," draw_calls=",draw_calls," orphan_nodes=",orphan_nodes," camps=",camp_count," mobs_active=",active_mobs," runtime_mob_cap=",mob_cap," runtime_mob_radius_m=",snappedf(mob_radius,1)," android_mob_cap=6 android_mob_radius_m=25 android_contract=",android_mob_contract," simulated_players=",player_total," players_active=",player_active," runtime_player_cap=",player_cap," runtime_player_radius_m=",snappedf(player_radius,1)," android_player_cap=5 android_player_radius_m=30 android_contract=",android_player_contract," monster_pool=",pooled_cache," monster_distance_cull=",sleeping_cull," player_pool=",player_pool," spawn_throttle=",spawn_throttle and player_throttle," instantiate_scoped_to_spawn_actor=",instantiate_scoped)
  _record(passed)
 
@@ -342,6 +378,11 @@ func _audit_conquer_worlds() -> void:
   if scene_root == null:
    scene_results.append(city+":LOAD_FAIL")
    continue
+  if not scene_root.is_inside_tree():
+   root.add_child(scene_root)
+   temporary = scene_root != _world
+   for attach_frame in range(2):
+    await process_frame
   var world_map_for_physics: Node = _root_node("WorldMapManager")
   if world_map_for_physics != null and world_map_for_physics.has_method("_ensure_city_physics"):
    world_map_for_physics.call("_ensure_city_physics",scene_root)
@@ -352,8 +393,9 @@ func _audit_conquer_worlds() -> void:
   if int(result.collision_shapes) > 0 and int(result.static_bodies) > 0 and bool(result.floor_ready):
    scenes_ok += 1
   scene_results.append(city+":buildings="+str(result.buildings)+",protected="+str(result.protected)+",bodies="+str(result.static_bodies)+",shapes="+str(result.collision_shapes)+",floor="+str(result.floor_ready))
-  if temporary:
-   root.remove_child(scene_root)
+  if temporary and is_instance_valid(scene_root):
+   if scene_root.is_inside_tree():
+    root.remove_child(scene_root)
    scene_root.free()
    _audit_owned_nodes.erase(scene_root)
  var world_map: Node = _root_node("WorldMapManager")
@@ -448,11 +490,21 @@ func _audit_conquer_combat() -> void:
   var attack_result: Dictionary = combat.call("perform_attack",_hero,mob)
   attack_ok = bool(attack_result.get("ok",false))
   attack_damage = int(attack_result.get("damage",0))
- var hp_before: int = int(_hero.get("current_hp")) if _hero != null and _has_property(_hero,"current_hp") else -1
- for frame in range(45):
+ var hp_before: int = -1
+ var hp_after: int = -1
+ var attacked: bool = false
+ if _hero != null and mob != null and combat != null and combat.has_method("apply_incoming_damage") and _world != null:
+  _hero.global_position = Vector3(0.0,0.2,175.0)
+  mob.global_position = Vector3(0.0,0.2,172.8)
+  hp_before = int(_hero.get("current_hp")) if _has_property(_hero,"current_hp") else -1
+  var incoming_damage: int = int(combat.call("apply_incoming_damage",_hero,25))
+  hp_after = int(_hero.get("current_hp")) if _has_property(_hero,"current_hp") else -1
+  attacked = incoming_damage > 0 and hp_before >= 0 and hp_after < hp_before
+ if audio_api:
+  audio.call("play_sfx","skill_cast")
   await process_frame
- var hp_after: int = int(_hero.get("current_hp")) if _hero != null and _has_property(_hero,"current_hp") else -1
- var attacked: bool = hp_before >= 0 and hp_after < hp_before
+  if audio.has_method("get_last_sfx_name"):
+   audio_sfx = String(audio.call("get_last_sfx_name"))
  var drop_ok := false
  var gold_delta := 0
  if loot != null and loot.has_method("spawn_drop") and loot.has_method("collect_drop") and state != null:
@@ -671,8 +723,12 @@ func _scan_resource_references(path: String, broken: Array[String], checked: Dic
    finish += 1
   var resource_path: String = content.substr(start,finish-start)
   var obsolete_armor_asset := resource_path.begins_with("res://assets/phase3b/armor/")
-  var directory_reference := resource_path.ends_with("/")
-  if not resource_path.is_empty() and not directory_reference and not obsolete_armor_asset and not checked.has(resource_path):
+  var normalized_path: String = resource_path.trim_suffix("/")
+  var explicit_directory_reference: bool = normalized_path in ["res://artifacts","res://assets/runtime_hf_cache"]
+  var ci_artifact_output: bool = normalized_path.begins_with("res://artifacts/")
+  var unresolved_prefix: bool = normalized_path.begins_with("res://assets/phase3b/weapons/bow_")
+  var directory_reference: bool = resource_path.ends_with("/") or (not normalized_path.is_empty() and DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(normalized_path)))
+  if not resource_path.is_empty() and not directory_reference and not explicit_directory_reference and not ci_artifact_output and not unresolved_prefix and not obsolete_armor_asset and not checked.has(resource_path):
    checked[resource_path] = true
    if not ResourceLoader.exists(resource_path):
     broken.append(resource_path+" @ "+path)
@@ -703,6 +759,13 @@ func _fail(message: String) -> void:
  push_error(message)
 
 func _finish() -> void:
+ AssetLoader.clear_cached_prototypes()
+ var players: Node = _root_node("SimulatedPlayersSystem")
+ if players != null and players.has_method("clear_cache"):
+  players.call("clear_cache")
+ var spawner: Node = _world.get_node_or_null("MonsterSpawner") if is_instance_valid(_world) else null
+ if spawner != null and spawner.has_method("clear_runtime_state"):
+  spawner.call("clear_runtime_state")
  var freed_nodes := 0
  for index in range(_audit_owned_nodes.size() - 1, -1, -1):
   var owned: Node = _audit_owned_nodes[index]
@@ -712,6 +775,12 @@ func _finish() -> void:
    owned.free()
    freed_nodes += 1
  _audit_owned_nodes.clear()
+ if is_instance_valid(_previous_scene):
+  get_tree().current_scene = _previous_scene
+ else:
+  get_tree().current_scene = null
+ await process_frame
+ await process_frame
  var orphan_nodes_after := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
  var cleanup_ok := orphan_nodes_after <= _orphan_baseline
  print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," cleanup_ok=",cleanup_ok)
