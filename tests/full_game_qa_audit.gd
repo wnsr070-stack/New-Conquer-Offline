@@ -218,7 +218,6 @@ func _audit_aniimo_perf() -> void:
    for spawn_frame in range(8):
     live_spawner.call("_process_pending_spawns")
     await process_frame
- var players: Node = _root_node("SimulatedPlayersSystem")
  if players != null and _hero != null and players.has_method("_sync_active_actors") and players.has_method("_spawn_pending_actors"):
   players.set("_scene_root",_world)
   players.set("_last_city","TwinCity")
