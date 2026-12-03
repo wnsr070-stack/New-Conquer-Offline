@@ -902,6 +902,30 @@ jobs:
           path: artifacts/phase5c_audio_test.log
           if-no-files-found: warn
           retention-days: 14
+      - name: Full-game QA audit (diagnostic baseline; findings do not mask existing gates)
+        env:
+          SETTINGS_FUNCTIONAL_TEST: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          timeout 900s "$GODOT_BIN" --headless --verbose --path "$GITHUB_WORKSPACE" --audio-driver Dummy --script res://tests/full_game_qa_audit.gd 2>&1 | tee artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_AUTOLOADS\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_JOYSTICK\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_CAMERA\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_COLLISION\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_QUEST\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_SYSTEMS\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_DISK_SIZE\\]" artifacts/full_game_qa_audit.log
+          grep -q "\\[AUDIT_COMPLETE\\]" artifacts/full_game_qa_audit.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script" artifacts/full_game_qa_audit.log
+      - name: Upload full-game QA audit diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-game-qa-audit-${{ github.run_number }}
+          path: artifacts/full_game_qa_audit.log
+          if-no-files-found: warn
+          retention-days: 14
       - name: Functional GameSettings integration test in Twin City scene
         env:
           SETTINGS_FUNCTIONAL_TEST: "1"
