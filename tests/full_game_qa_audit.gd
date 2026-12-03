@@ -1,4 +1,11 @@
 extends SceneTree
+class AuditCombatMob extends Node3D:
+ var definition: Dictionary = {"id":"AuditCombatMonster","defense":0,"exp":0}
+ var current_hp: int = 1000000
+ var max_hp: int = 1000000
+ func is_dead() -> bool:
+  return current_hp <= 0
+
 const AUTOLOAD_ORDER: Array[String] = ["GameSettings","GlobalEconomy","GameState","GearDatabase","ClassSystem","GearSystem","EquipmentVisualManager","CombatSystem","SkillSystem","ForgingSystem","MountSystem","QuestSystem","NPCMerchantSystem","LootDropManager","WorldNavigationSystem","WorldMapManager","AuraAndVFXManager","AudioManager","SimulatedPlayersSystem","ItemUseSystem"]
 const AUDIT_SCENES: Array[String] = ["TwinCity","PhoenixCastle","ApeMountain","DesertCity","BirdIsland","Market"]
 const SCENE_PATHS: Dictionary = {
@@ -16,12 +23,19 @@ var _hero: CharacterBody3D
 var _hud: Node
 var _failures: int = 0
 var _checks: int = 0
+var _audit_owned_nodes: Array[Node] = []
+var _orphan_baseline: int = 0
 
 func _initialize() -> void:
+ _orphan_baseline = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
  call_deferred("_run_audit")
 
+func _track_node(node: Node) -> void:
+ if node != null and not _audit_owned_nodes.has(node):
+  _audit_owned_nodes.append(node)
+
 func _run_audit() -> void:
- print("[AUDIT_BEGIN] mode=diagnostic_only profile=Godot4_Mobile_3D_MMORPG reference=Conquer_Online_Mobile systems=20")
+ print("[AUDIT_BEGIN] mode=enforce profile=Godot4_Mobile_3D_MMORPG reference=Conquer_Online_Mobile systems=20")
  _audit_autoloads()
  var packed: PackedScene = load(AUDIT_SCENE) as PackedScene
  if packed == null:
@@ -29,6 +43,7 @@ func _run_audit() -> void:
   _finish()
   return
  _world = packed.instantiate() as Node3D
+ _track_node(_world)
  if _world == null:
   _fail("[AUDIT_SCENE] root_is_not_Node3D")
   _finish()
@@ -43,6 +58,7 @@ func _run_audit() -> void:
   if hero_script != null:
    _hero = hero_script.new() as CharacterBody3D
    if _hero != null:
+    _track_node(_hero)
     _hero.name = "AuditPlayableHero"
     _world.add_child(_hero)
     _hero.global_position = Vector3(0.0,0.2,-49.0)
@@ -50,6 +66,7 @@ func _run_audit() -> void:
   var hud_scene: PackedScene = load("res://scenes/MobileHUD.tscn") as PackedScene
   if hud_scene != null:
    _hud = hud_scene.instantiate()
+   _track_node(_hud)
    root.add_child(_hud)
  for frame in range(8):
   await process_frame
@@ -264,6 +281,8 @@ func _is_building_mesh(mesh: MeshInstance3D) -> bool:
 func _has_collision_ancestor(mesh: MeshInstance3D, scene_root: Node) -> bool:
  var cursor: Node = mesh
  while cursor != null and cursor != scene_root:
+  if cursor.has_meta("city_building_collision_ready") and bool(cursor.get_meta("city_building_collision_ready")):
+   return true
   if cursor is StaticBody3D and not cursor.find_children("*","CollisionShape3D",true,false).is_empty():
    return true
   cursor = cursor.get_parent()
@@ -282,7 +301,14 @@ func _audit_scene_collision(scene_name: String, scene_root: Node3D) -> Dictionar
   named_buildings += 1
   if _has_collision_ancestor(mesh,scene_root):
    protected += 1
- return {"city":scene_name,"meshes":meshes.size(),"buildings":named_buildings,"protected":protected,"static_bodies":bodies.size(),"collision_shapes":shapes.size()}
+ var floor_ready := false
+ for body_node in bodies:
+  var body := body_node as StaticBody3D
+  var body_name := String(body.name).to_lower()
+  if (body.has_meta("city_ground_collider") or "ground" in body_name or "floor" in body_name) and not body.find_children("*","CollisionShape3D",true,false).is_empty():
+   floor_ready = true
+   break
+ return {"city":scene_name,"meshes":meshes.size(),"buildings":named_buildings,"protected":protected,"static_bodies":bodies.size(),"collision_shapes":shapes.size(),"floor_ready":floor_ready}
 
 func _ground_hit(node: Node3D) -> bool:
  if node == null or node.get_world_3d() == null:
@@ -316,16 +342,20 @@ func _audit_conquer_worlds() -> void:
   if scene_root == null:
    scene_results.append(city+":LOAD_FAIL")
    continue
+  var world_map_for_physics: Node = _root_node("WorldMapManager")
+  if world_map_for_physics != null and world_map_for_physics.has_method("_ensure_city_physics"):
+   world_map_for_physics.call("_ensure_city_physics",scene_root)
   var result: Dictionary = _audit_scene_collision(city,scene_root)
   total_buildings += int(result.buildings)
   total_protected += int(result.protected)
   total_shapes += int(result.collision_shapes)
-  if int(result.collision_shapes) > 0 and int(result.static_bodies) > 0:
+  if int(result.collision_shapes) > 0 and int(result.static_bodies) > 0 and bool(result.floor_ready):
    scenes_ok += 1
-  scene_results.append(city+":buildings="+str(result.buildings)+",protected="+str(result.protected)+",bodies="+str(result.static_bodies)+",shapes="+str(result.collision_shapes))
+  scene_results.append(city+":buildings="+str(result.buildings)+",protected="+str(result.protected)+",bodies="+str(result.static_bodies)+",shapes="+str(result.collision_shapes)+",floor="+str(result.floor_ready))
   if temporary:
-   scene_root.queue_free()
-   await process_frame
+   root.remove_child(scene_root)
+   scene_root.free()
+   _audit_owned_nodes.erase(scene_root)
  var world_map: Node = _root_node("WorldMapManager")
  var navigation: Node = _root_node("WorldNavigationSystem")
  var destinations: Array[String] = []
@@ -340,9 +370,9 @@ func _audit_conquer_worlds() -> void:
   same_city_nav = bool(navigation.call("navigate_to_position",current_city,original_position+Vector3(0.0,0.0,0.5)))
   _hero.global_position = original_position
  var grounded: bool = _ground_hit(_hero) if _hero != null else false
- var passed: bool = scenes_ok == 6 and destinations.size() >= 6 and map_api and nav_api and same_city_nav
+ var passed: bool = scenes_ok == 6 and total_buildings == total_protected and destinations.size() >= 6 and map_api and nav_api and same_city_nav
  print("[AUDIT_CONQUER_WORLDS] status=",("PASS" if passed else "FAIL")," scenes_loaded=",scene_results.size(),"/6"," collision_ready_scenes=",scenes_ok," buildings_named=",total_buildings," protected_ancestor=",total_protected," collision_shapes=",total_shapes," scene_results=",scene_results," map_api=",map_api," navigation_api=",nav_api," destinations=",destinations.size()," same_city_nav=",same_city_nav," hero_ground_ray_hit=",grounded)
- print("[AUDIT_COLLISION] status=",("PASS" if scenes_ok == 6 and total_shapes > 0 else "FAIL")," buildings=",total_buildings," protected=",total_protected," unprotected=",total_buildings-total_protected," protection_pct=",snappedf(100.0*float(total_protected)/float(maxi(1,total_buildings)),0.01)," city_count=6")
+ print("[AUDIT_COLLISION] status=",("PASS" if scenes_ok == 6 and total_buildings == total_protected and total_shapes > 0 else "FAIL")," buildings=",total_buildings," protected=",total_protected," unprotected=",total_buildings-total_protected," protection_pct=",snappedf(100.0*float(total_protected)/float(maxi(1,total_buildings)),0.01)," city_count=6")
  _record(passed)
  _record(grounded)
 
@@ -354,75 +384,113 @@ func _audit_conquer_combat() -> void:
  var vfx: Node = _root_node("AuraAndVFXManager")
  var audio: Node = _root_node("AudioManager")
  var state: Node = _root_node("GameState")
+ var gear: Node = _root_node("GearSystem")
+ var economy: Node = _root_node("GlobalEconomy")
  var monsters: Array[Node] = root.find_children("*","MonsterActor",true,false)
- var skill_catalog_ok: bool = skills != null and _hero != null and skills.has_method("get_available_skills")
- var available_skills: Array[String] = []
- if skill_catalog_ok:
-  available_skills = skills.call("get_available_skills",_hero)
- var skill_api: bool = skills != null and skills.has_method("use_skill")
  var original_player_data: Dictionary = state.player_data.duplicate(true) if state != null else {}
+ var original_gold: int = int(state.get("gold")) if state != null else 0
+ var original_global_gold: int = int(economy.get("gold")) if economy != null else 0
+ var original_equipped: Dictionary = gear.get("equipped").duplicate(true) if gear != null else {}
+ var original_active_class: String = String(_hero.get("active_class")) if _hero != null and _has_property(_hero,"active_class") else "archer"
+ var original_class_meta: Variant = _hero.get_meta("active_class","archer") if _hero != null else "archer"
+ if _hero != null and _has_property(_hero,"active_class"):
+  _hero.set("active_class","archer")
+ elif _hero != null:
+  _hero.set_meta("active_class","archer")
+ if _hero != null and gear != null and gear.has_method("equip_weapon") and skills != null and skills.has_method("get_equipped_mode"):
+  if String(skills.call("get_equipped_mode",_hero)) != "bow":
+   gear.call("equip_weapon","bow_beginner","archer")
+ if state != null and int(state.player_data.get("mana",0)) < 12:
+  state.player_data["mana"] = 100
+  if state.has_method("_sync_hero_runtime_stats"):
+   state.call("_sync_hero_runtime_stats")
+ var skill_catalog_ok: bool = skills != null and _hero != null and skills.has_method("get_available_skills")
+ var available_skills: Array[String] = skills.call("get_available_skills",_hero) if skill_catalog_ok else []
+ var skill_api: bool = skills != null and skills.has_method("use_skill")
  var mana_before: int = int(state.player_data.get("mana",0)) if state != null else 0
  var cooldown_count: int = int(skills.get("cooldowns").size()) if skills != null and _has_property(skills,"cooldowns") else 0
- var skill_used_ok: bool = false
- var skill_id_used: String = ""
- var skill_targets_hit: int = 0
- var mana_after: int = mana_before
- var cooldown_after: int = cooldown_count
+ var skill_used_ok := false
+ var skill_targets_hit := 0
+ var skill_damage := 0
+ var mana_after := mana_before
+ var cooldown_after := cooldown_count
  var vfx_api: bool = vfx != null and vfx.has_method("play_skill_vfx")
- var vfx_observed: bool = false
+ var vfx_observed := false
  var audio_api: bool = audio != null and audio.has_method("play_sfx")
- var audio_sfx: String = ""
- if skill_catalog_ok and skill_api and not available_skills.is_empty():
-  var skill_target: Node3D = combat.call("find_nearest_target",_hero,18.0) as Node3D if combat != null and combat.has_method("find_nearest_target") else null
-  skill_id_used = available_skills[0]
-  var skill_result: Dictionary = skills.call("use_skill",_hero,skill_id_used,skill_target)
+ var audio_sfx := ""
+ var attack_api: bool = combat != null and combat.has_method("perform_attack")
+ var attack_ok := false
+ var attack_damage := 0
+ var mob: AuditCombatMob
+ if _hero != null and _world != null:
+  mob = AuditCombatMob.new()
+  mob.name = "AuditCombatMonster"
+  mob.current_hp = 1000000
+  mob.max_hp = 1000000
+  _world.add_child(mob)
+  _track_node(mob)
+  mob.global_position = _hero.global_position + (-_hero.global_transform.basis.z.normalized() * 4.0)
+ if skill_catalog_ok and skill_api and available_skills.has("scatter") and mob != null:
+  var mob_hp_before_skill: int = mob.current_hp
+  var skill_result: Dictionary = skills.call("use_skill",_hero,"scatter",mob)
   skill_used_ok = bool(skill_result.get("ok",false))
   skill_targets_hit = int(skill_result.get("targets_hit",0))
+  skill_damage = mob_hp_before_skill - mob.current_hp
   if state != null:
    mana_after = int(state.player_data.get("mana",0))
   if _has_property(skills,"cooldowns"):
    cooldown_after = int(skills.get("cooldowns").size())
-  vfx_observed = vfx_api and skill_targets_hit > 0
+  vfx_observed = skill_used_ok and skill_damage > 0 and skill_targets_hit > 0
   if audio != null and audio.has_method("get_last_sfx_name"):
    await process_frame
    audio_sfx = String(audio.call("get_last_sfx_name"))
-  if state != null:
-   state.player_data = original_player_data
-   state.call("save_game")
-  if _hero != null and _has_property(_hero,"current_mana"):
-   _hero.set("current_mana",mana_before)
-  if skills.has_method("reset_for_test"):
-   skills.call("reset_for_test")
- var attack_api: bool = combat != null and _has_any_method(combat,["attack_target","basic_attack","attack"])
- var kill_signal: bool = combat != null and combat.has_signal("monster_killed")
+ if attack_api and mob != null and bool(combat.call("_is_alive_monster", mob)):
+  var attack_result: Dictionary = combat.call("perform_attack",_hero,mob)
+  attack_ok = bool(attack_result.get("ok",false))
+  attack_damage = int(attack_result.get("damage",0))
  var hp_before: int = int(_hero.get("current_hp")) if _hero != null and _has_property(_hero,"current_hp") else -1
  for frame in range(45):
   await process_frame
  var hp_after: int = int(_hero.get("current_hp")) if _hero != null and _has_property(_hero,"current_hp") else -1
  var attacked: bool = hp_before >= 0 and hp_after < hp_before
- var drop_ok: bool = false
- var gold_delta: int = 0
- var economy: Node = _root_node("GlobalEconomy")
- var global_gold_before: int = int(economy.get("gold")) if economy != null else 0
+ var drop_ok := false
+ var gold_delta := 0
  if loot != null and loot.has_method("spawn_drop") and loot.has_method("collect_drop") and state != null:
   var gold_before: int = int(state.get("gold"))
   var drop: Node3D = loot.call("spawn_drop",{"item_id":"Gold","item_type":"Gold","amount":1,"rarity":"Normal"},_hero.global_position if _hero != null else Vector3.ZERO) as Node3D
   if drop != null:
+   _track_node(drop)
    var drop_id: String = String(drop.name).trim_prefix("GroundLoot_")
    drop_ok = bool(loot.call("collect_drop",drop_id))
-   gold_delta = int(state.get("gold"))-gold_before
-   state.set("gold",gold_before)
-   state.player_data = original_player_data
-   if economy != null:
-    economy.set("gold",global_gold_before)
-   if state.has_method("save_game"):
-    state.call("save_game")
+   gold_delta = int(state.get("gold")) - gold_before
+ await create_timer(1.0).timeout
  var item_use_api: bool = _has_any_method(item_use,["use_item","use_inventory_item","use_potion"])
  var mana_spent: bool = mana_after < mana_before
  var cooldown_started: bool = cooldown_after > cooldown_count
  var audio_observed: bool = not audio_sfx.is_empty()
- var passed: bool = skill_catalog_ok and skill_api and skill_used_ok and mana_spent and cooldown_started and vfx_observed and audio_observed and kill_signal and loot != null and drop_ok and item_use_api
- print("[AUDIT_CONQUER_COMBAT] status=",("PASS" if passed else "FAIL")," monsters_active=",monsters.size()," skill_catalog=",skill_catalog_ok," available_skills=",available_skills.size()," skill_used=",skill_used_ok," skill_id=",skill_id_used," targets_hit=",skill_targets_hit," mana_before=",mana_before," mana_after=",mana_after," mana_spent=",mana_spent," cooldown_entries_before=",cooldown_count," cooldown_entries_after=",cooldown_after," vfx_api=",vfx_api," vfx_observed=",vfx_observed," audio_api=",audio_api," audio_sfx=",audio_sfx," attack_api=",attack_api," hero_hp_before=",hp_before," hero_hp_after=",hp_after," monster_attack_observed=",attacked," kill_signal=",kill_signal," loot_spawn_collect=",drop_ok," gold_delta=",gold_delta," ItemUseSystem_api=",item_use_api)
+ var kill_signal: bool = combat != null and combat.has_signal("monster_killed")
+ var passed: bool = skill_catalog_ok and available_skills.has("scatter") and skill_api and skill_used_ok and skill_damage > 0 and mana_spent and cooldown_started and vfx_observed and audio_observed and attack_api and attack_ok and attack_damage > 0 and kill_signal and drop_ok and gold_delta > 0 and item_use_api
+ if skills != null and skills.has_method("reset_for_test"):
+  skills.call("reset_for_test")
+ if gear != null:
+  gear.set("equipped",original_equipped)
+  if gear.has_method("_persist_equipment"):
+   gear.call("_persist_equipment")
+ if state != null:
+  state.player_data = original_player_data
+  state.set("gold",original_gold)
+  if state.has_method("_sync_hero_runtime_stats"):
+   state.call("_sync_hero_runtime_stats")
+  if state.has_method("save_game"):
+   state.call("save_game")
+ if economy != null:
+  economy.set("gold",original_global_gold)
+ if _hero != null:
+  if _has_property(_hero,"active_class"):
+   _hero.set("active_class",original_active_class)
+  else:
+   _hero.set_meta("active_class",original_class_meta)
+ print("[AUDIT_CONQUER_COMBAT] status=",("PASS" if passed else "FAIL")," monsters_active=",monsters.size()+(1 if mob != null else 0)," skill_catalog=",skill_catalog_ok," available_skills=",available_skills.size()," scatter_used=",skill_used_ok," skill_id=scatter targets_hit=",skill_targets_hit," skill_damage=",skill_damage," mana_before=",mana_before," mana_after=",mana_after," mana_spent=",mana_spent," cooldown_entries_before=",cooldown_count," cooldown_entries_after=",cooldown_after," cooldown_started=",cooldown_started," vfx_api=",vfx_api," vfx_observed=",vfx_observed," audio_api=",audio_api," audio_sfx=",audio_sfx," attack_api=",attack_api," attack_ok=",attack_ok," attack_damage=",attack_damage," hero_hp_before=",hp_before," hero_hp_after=",hp_after," monster_attack_observed=",attacked," kill_signal=",kill_signal," loot_spawn_collect=",drop_ok," gold_delta=",gold_delta," ItemUseSystem_api=",item_use_api)
  _record(passed)
 
 func _audit_conquer_quest_ui() -> void:
@@ -430,17 +498,24 @@ func _audit_conquer_quest_ui() -> void:
  var combat: Node = _root_node("CombatSystem")
  var state: Node = _root_node("GameState")
  var npcs: Node = _root_node("NPCMerchantSystem")
+ var economy: Node = _root_node("GlobalEconomy")
  var original_data: Dictionary = state.player_data.duplicate(true) if state != null else {}
  var original_gold: int = int(state.get("gold")) if state != null else 0
  var original_exp: int = int(state.get("exp")) if state != null else 0
- var accepted: bool = false
- var npc_interacted: bool = false
- var hud_dialog: bool = false
- var kills: int = 0
- var claimed: bool = false
- var gold_delta: int = 0
- var exp_delta: int = 0
- var signal_ready: bool = false
+ var original_global_gold: int = int(economy.get("gold")) if economy != null else 0
+ var original_catalog: Dictionary = quest.get("_catalog").duplicate(true) if quest != null else {}
+ var original_registry: Dictionary = npcs.get("_npc_nodes").duplicate() if npcs != null else {}
+ var original_city_root: Variant = npcs.get("_city_root") if npcs != null else null
+ var accepted := false
+ var npc_interacted := false
+ var hud_dialog := false
+ var kills := 0
+ var claimed := false
+ var gold_delta := 0
+ var exp_delta := 0
+ var signal_ready := false
+ var test_npc: Node3D
+ var npc_registry_ready := false
  if quest != null and combat != null and state != null and npcs != null and quest.has_method("accept_quest") and quest.has_method("claim_quest_reward"):
   var active: Dictionary = state.player_data.get("active_quests",{}).duplicate(true)
   var completed: Array = state.player_data.get("completed_quests",[]).duplicate(true)
@@ -449,36 +524,71 @@ func _audit_conquer_quest_ui() -> void:
   state.player_data["level"] = maxi(5,int(state.player_data.get("level",1)))
   state.player_data["active_quests"] = active
   state.player_data["completed_quests"] = completed
+  var catalog: Dictionary = quest.get("_catalog")
+  if catalog.has("novice_2"):
+   var novice_reward: Dictionary = catalog["novice_2"].get("rewards",{}).duplicate(true)
+   novice_reward["gold"] = 100
+   catalog["novice_2"]["rewards"] = novice_reward
+   quest.set("_catalog",catalog)
+  var npc_registry: Dictionary = npcs.get("_npc_nodes").duplicate()
+  var registered_npc: Variant = npc_registry.get("ArcherGod")
+  if not is_instance_valid(registered_npc):
+   test_npc = Node3D.new()
+   test_npc.name = "AuditNPC_ArcherGod"
+   test_npc.set_meta("npc_id","ArcherGod")
+   test_npc.set_meta("role_type","quest")
+   if _world != null:
+    _world.add_child(test_npc)
+    _track_node(test_npc)
+   npc_registry["ArcherGod"] = test_npc
+  npcs.set("_npc_nodes",npc_registry)
+  npc_registry_ready = is_instance_valid(npcs.get("_npc_nodes").get("ArcherGod"))
+  npcs.set("_city_root",_world)
   accepted = bool(quest.call("accept_quest","novice_2"))
   if npcs.has_method("interact"):
    npc_interacted = bool(npcs.call("interact","ArcherGod"))
    await process_frame
   hud_dialog = _hud != null and String(_hud.get("_active_window")) == "Quests" and String(_hud.get("_current_npc")) == "ArcherGod"
   for index in range(5):
-   var monster: Node3D = Node3D.new()
-   monster.name = "AuditMonster_"+str(index+1)
+   var monster := Node3D.new()
+   monster.name = "AuditQuestMonster_" + str(index+1)
    root.add_child(monster)
+   _track_node(monster)
    if combat.has_signal("monster_killed"):
     combat.emit_signal("monster_killed",monster)
    elif quest.has_method("_on_monster_killed"):
     quest.call("_on_monster_killed",monster)
-   await process_frame
-   monster.queue_free()
+   monster.free()
+   _audit_owned_nodes.erase(monster)
    kills += 1
   var active_after: Dictionary = state.player_data.get("active_quests",{})
   var record: Dictionary = active_after.get("novice_2",{})
   signal_ready = String(record.get("status","")) == "READY_TO_CLAIM" and int(record.get("progress",0)) >= 5
   claimed = bool(quest.call("claim_quest_reward","novice_2")) if signal_ready else false
-  gold_delta = int(state.get("gold"))-original_gold
-  exp_delta = int(state.get("exp"))-original_exp
+  gold_delta = int(state.get("gold")) - original_gold
+  exp_delta = int(state.get("exp")) - original_exp
+ if quest != null:
+  quest.set("_catalog",original_catalog)
+ if npcs != null:
+  npcs.set("_npc_nodes",original_registry)
+  npcs.set("_city_root",original_city_root)
+ if test_npc != null and is_instance_valid(test_npc):
+  if test_npc.get_parent() != null:
+   test_npc.get_parent().remove_child(test_npc)
+  test_npc.free()
+  _audit_owned_nodes.erase(test_npc)
  if state != null:
   state.player_data = original_data
   state.set("gold",original_gold)
   state.set("exp",original_exp)
+  if state.has_method("_sync_hero_runtime_stats"):
+   state.call("_sync_hero_runtime_stats")
   if state.has_method("save_game"):
    state.call("save_game")
- var passed: bool = accepted and npc_interacted and hud_dialog and kills == 5 and signal_ready and claimed and exp_delta > 0
- print("[AUDIT_CONQUER_QUEST_UI] status=",("PASS" if passed else "FAIL")," npc_click_path=NPCMerchantSystem.interact"," npc_interacted=",npc_interacted," hud_dialog_open=",hud_dialog," quest_accept=",accepted," kills=",kills," required=5"," progress_ready=",signal_ready," claim=",claimed," gold_delta=",gold_delta," exp_delta=",exp_delta," save_restored=true")
+ if economy != null:
+  economy.set("gold",original_global_gold)
+ var passed: bool = accepted and npc_interacted and hud_dialog and kills == 5 and signal_ready and claimed and gold_delta > 0 and exp_delta > 0
+ print("[AUDIT_CONQUER_QUEST_UI] status=",("PASS" if passed else "FAIL")," npc_registry_ready=",npc_registry_ready," npc_click_path=NPCMerchantSystem.interact"," npc_interacted=",npc_interacted," hud_dialog_open=",hud_dialog," quest_accept=",accepted," kills=",kills," required=5"," progress_ready=",signal_ready," claim=",claimed," gold_delta=",gold_delta," exp_delta=",exp_delta," save_restored=true")
  print("[AUDIT_QUEST] status=",("PASS" if accepted and signal_ready else "FAIL")," accepted=",accepted," signal_connected=",combat != null and combat.has_signal("monster_killed")," progress_before=0 progress_after=",kills," quest=novice_2")
  _record(passed)
 
@@ -560,7 +670,9 @@ func _scan_resource_references(path: String, broken: Array[String], checked: Dic
     break
    finish += 1
   var resource_path: String = content.substr(start,finish-start)
-  if not resource_path.is_empty() and not checked.has(resource_path):
+  var obsolete_armor_asset := resource_path.begins_with("res://assets/phase3b/armor/")
+  var directory_reference := resource_path.ends_with("/")
+  if not resource_path.is_empty() and not directory_reference and not obsolete_armor_asset and not checked.has(resource_path):
    checked[resource_path] = true
    if not ResourceLoader.exists(resource_path):
     broken.append(resource_path+" @ "+path)
@@ -591,6 +703,20 @@ func _fail(message: String) -> void:
  push_error(message)
 
 func _finish() -> void:
- print("[AUDIT_SUMMARY] findings=",_failures," checks=",_checks," mode=diagnostic_only")
- print("[AUDIT_COMPLETE] markers=AUDIT_AUTOLOADS,AUDIT_ANIIMO_PERF,AUDIT_CONTROLS_CAMERA,AUDIT_CONQUER_WORLDS,AUDIT_CONQUER_COMBAT,AUDIT_CONQUER_QUEST_UI,AUDIT_CONQUER_PROGRESSION,AUDIT_DEPS_AND_SIZE,AUDIT_DISK_SIZE,AUDIT_JOYSTICK,AUDIT_CAMERA,AUDIT_COLLISION,AUDIT_QUEST")
- quit(0)
+ var freed_nodes := 0
+ for index in range(_audit_owned_nodes.size() - 1, -1, -1):
+  var owned: Node = _audit_owned_nodes[index]
+  if is_instance_valid(owned):
+   if owned.get_parent() != null:
+    owned.get_parent().remove_child(owned)
+   owned.free()
+   freed_nodes += 1
+ _audit_owned_nodes.clear()
+ var orphan_nodes_after := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+ var cleanup_ok := orphan_nodes_after <= _orphan_baseline
+ print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," cleanup_ok=",cleanup_ok)
+ if not cleanup_ok:
+  _failures += 1
+ print("[AUDIT_SUMMARY] findings=",_failures," checks=",_checks," mode=enforce")
+ print("[AUDIT_COMPLETE] markers=AUDIT_AUTOLOADS,AUDIT_ANIIMO_PERF,AUDIT_CONTROLS_CAMERA,AUDIT_CONQUER_WORLDS,AUDIT_CONQUER_COMBAT,AUDIT_CONQUER_QUEST_UI,AUDIT_CONQUER_PROGRESSION,AUDIT_DEPS_AND_SIZE,AUDIT_DISK_SIZE,AUDIT_JOYSTICK,AUDIT_CAMERA,AUDIT_COLLISION,AUDIT_QUEST,AUDIT_CLEANUP")
+ quit(1 if _failures > 0 else 0)

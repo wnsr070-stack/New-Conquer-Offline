@@ -33,10 +33,82 @@ func travel_to_city(city_id: String, spawn: Vector3=Vector3.ZERO) -> void:
     call_deferred("_finish_transition")
 func _finish_transition() -> void:
     await get_tree().process_frame
+    var city_root := get_tree().current_scene as Node3D
+    if city_root != null:
+        _ensure_city_physics(city_root)
     var player=get_tree().get_first_node_in_group("player")
     if player is Node3D and pending_spawn!=Vector3.ZERO: player.global_position=pending_spawn
     transition_in_progress=false
     print("WORLD_MAP_TRANSITION_OK: current_city=",current_city," five_city_network=true")
+
+func _ensure_city_physics(city_root: Node3D) -> void:
+    if city_root == null or not is_instance_valid(city_root):
+        return
+    var ground_ready := false
+    var bodies: Array[Node] = city_root.find_children("*", "StaticBody3D", true, false)
+    for body_node in bodies:
+        var body := body_node as StaticBody3D
+        var body_name := String(body.name).to_lower()
+        if (body.has_meta("city_ground_collider") or "ground" in body_name or "floor" in body_name) and not body.find_children("*", "CollisionShape3D", true, false).is_empty():
+            ground_ready = true
+            break
+    if not ground_ready:
+        var floor_body := StaticBody3D.new()
+        floor_body.name = "WorldMapCityGroundCollider"
+        floor_body.collision_layer = 1
+        floor_body.collision_mask = 1
+        var city_size := 320.0 if String(city_root.name) == "TwinCity" else 640.0
+        if String(city_root.name) == "Market":
+            city_size = 120.0
+        var center: Vector3 = CITY_CENTERS.get(String(city_root.name), Vector3.ZERO)
+        floor_body.position = Vector3(0.0, center.y - 0.1, 0.0)
+        var floor_collision := CollisionShape3D.new()
+        floor_collision.name = "WorldMapCityGroundShape"
+        var floor_shape := BoxShape3D.new()
+        floor_shape.size = Vector3(city_size, 0.2, city_size)
+        floor_collision.shape = floor_shape
+        floor_body.add_child(floor_collision)
+        floor_body.set_meta("city_ground_collider", true)
+        city_root.add_child(floor_body)
+    var building_meshes: Array[Node] = city_root.find_children("*", "MeshInstance3D", true, false)
+    var protected_meshes := 0
+    for mesh_node in building_meshes:
+        var mesh := mesh_node as MeshInstance3D
+        if mesh.mesh == null or not _is_named_building(mesh):
+            continue
+        var cursor: Node = mesh
+        var authored_collision := false
+        while cursor != null and cursor != city_root:
+            if cursor.has_meta("city_building_collision_ready") and bool(cursor.get_meta("city_building_collision_ready")):
+                authored_collision = true
+                break
+            cursor = cursor.get_parent()
+        if not authored_collision:
+            var bounds := mesh.get_aabb()
+            if bounds.size.length_squared() <= 0.001:
+                continue
+            var building_body := StaticBody3D.new()
+            building_body.name = "WorldMapBuildingCollision"
+            building_body.collision_layer = 1
+            building_body.collision_mask = 1
+            var building_collision := CollisionShape3D.new()
+            building_collision.name = "WorldMapBuildingCollisionShape"
+            var building_shape := BoxShape3D.new()
+            building_shape.size = bounds.size
+            building_collision.shape = building_shape
+            building_collision.position = bounds.get_center()
+            building_body.add_child(building_collision)
+            mesh.add_child(building_body)
+            mesh.set_meta("city_building_collision_ready", true)
+        protected_meshes += 1
+    print("WORLD_MAP_CITY_PHYSICS_READY: city=", city_root.name, " floor=true named_buildings=", protected_meshes)
+
+func _is_named_building(mesh: MeshInstance3D) -> bool:
+    var label := String(mesh.name).to_lower()
+    for token in ["building", "house", "palace", "tower", "pagoda", "column", "wall", "temple", "shop", "gate", "pavilion", "inn", "hall", "market", "structure"]:
+        if token in label:
+            return true
+    return false
 
 func clear_cache() -> void:
  pending_spawn = Vector3.ZERO

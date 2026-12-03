@@ -280,6 +280,18 @@ func _box(name: String, size: Vector3, pos: Vector3, material: Material) -> Mesh
     node.position = pos
     node.material_override = material
     add_child(node)
+    if name.begins_with("TwinCity_WallSegment_") or name.begins_with("TwinCity_GatePier_") or name == "TwinCity_CornerTower":
+        var wall_body := StaticBody3D.new()
+        wall_body.name = name + "_Collision"
+        wall_body.collision_layer = 1
+        wall_body.collision_mask = 1
+        var wall_collision := CollisionShape3D.new()
+        var wall_shape := BoxShape3D.new()
+        wall_shape.size = size
+        wall_collision.shape = wall_shape
+        wall_body.add_child(wall_collision)
+        node.add_child(wall_body)
+        node.set_meta("city_building_collision_ready", true)
     return node
 func _plane(name: String, size: Vector2, pos: Vector3, material: Material) -> MeshInstance3D:
     var node := MeshInstance3D.new()
@@ -478,6 +490,20 @@ func _build_dirt_ground() -> bool:
         source.queue_free()
         push_error("CHECKPOINT1_GROUND_NODE_OR_MATERIAL_INVALID")
         return false
+    var ground_body := StaticBody3D.new()
+    ground_body.name = "TwinCityGroundCollider"
+    ground_body.collision_layer = 1
+    ground_body.collision_mask = 1
+    ground_body.position = Vector3(0.0, -0.37, 0.0)
+    var ground_collision := CollisionShape3D.new()
+    ground_collision.name = "TwinCityGroundShape"
+    var ground_shape := BoxShape3D.new()
+    ground_shape.size = Vector3(CITY_SIZE, 0.2, CITY_SIZE)
+    ground_collision.shape = ground_shape
+    ground_body.add_child(ground_collision)
+    add_child(ground_body)
+    ground_body.set_meta("city_ground_collider", true)
+    print("TWIN_CITY_FULL_GROUND_COLLIDER_READY: size=320x0.2x320 top_y=-0.27 layer=1")
     print("CHECKPOINT1_GROUND_GREEN_MATERIAL_OVERRIDE_OK: Ground=leafy_grass_diffuse uv1_scale=65; preserved beneath road layers")
     _write_boot_trace("TC_3_2D_COLLECT_GLB_MESHES")
     var meshes: Array[Dictionary] = []
@@ -601,6 +627,20 @@ func _place_width(asset_id: String, position: Vector3, target_width: float, rota
     node.position += position
     node.rotation.y = rotation_y
     add_child(node)
+    var building_body := StaticBody3D.new()
+    building_body.name = "CityBuildingCollision"
+    building_body.collision_layer = 1
+    building_body.collision_mask = 1
+    building_body.scale = Vector3.ONE / factor
+    var building_collision := CollisionShape3D.new()
+    building_collision.name = "CityBuildingCollisionShape"
+    var building_shape := BoxShape3D.new()
+    building_shape.size = bounds.size * factor
+    building_collision.shape = building_shape
+    building_collision.position = bounds.position + bounds.size * 0.5
+    building_body.add_child(building_collision)
+    node.add_child(building_body)
+    node.set_meta("city_building_collision_ready", true)
     return node
 func _place_height(asset_id: String, position: Vector3, target_height: float, rotation_y: float = 0.0) -> Node3D:
     var node: Node3D = Assets.load_model(asset_id, "")

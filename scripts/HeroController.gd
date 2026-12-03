@@ -419,7 +419,7 @@ func _rotate_camera(relative: Vector2) -> void:
  var settings := get_node_or_null("/root/GameSettings")
  var sensitivity := float(settings.get_setting("camera_sensitivity", 1.0)) if settings != null else 1.0
  camera_pivot.rotation_degrees.y -= relative.x * 0.16 * sensitivity
- camera_pivot.rotation_degrees.x = clampf(camera_pivot.rotation_degrees.x - relative.y * 0.12 * sensitivity, -72.0, -8.0)
+ camera_pivot.rotation_degrees.x = clampf(camera_pivot.rotation_degrees.x - relative.y * 0.12 * sensitivity, -80.0, 45.0)
 
 func _process(delta: float) -> void:
  var trace_active := _phase5d_trace_before_world_ready()
@@ -428,7 +428,7 @@ func _process(delta: float) -> void:
  if trace_active: print("HERO_PROC_CAMERA_BEGIN: ticks_ms=", Time.get_ticks_msec())
  if is_instance_valid(camera_pivot):
   camera_pivot.global_position = camera_pivot.global_position.lerp(global_position + Vector3(0,1.0,0), clampf(delta*8.0,0.0,1.0))
- if is_instance_valid(camera) and camera.global_position.y < 1.2:
+ if is_instance_valid(camera) and camera.global_position.y < 0.35:
   var safe_camera_position := camera.global_position
   safe_camera_position.y = 1.2
   camera.global_position = safe_camera_position
