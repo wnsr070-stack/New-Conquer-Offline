@@ -200,6 +200,11 @@ func _boot_and_check_city() -> void:
 			break
 	var hud: Node = _find_named(city, "MobileHUD")
 	var spawner: Node = _find_named(city, "MonsterSpawner")
+	var world_ready := bool(city.get("is_world_ready")) if _has_property(city, "is_world_ready") else false
+	if world_ready and hero != null and spawner != null and spawner.has_method("update_active_monsters"):
+		spawner.call("update_active_monsters", hero.global_position)
+		for frame_index in range(15):
+			await process_frame
 	var active_monsters := 0
 	if spawner != null and spawner.has_method("get_spawn_summary"):
 		active_monsters = int(spawner.call("get_spawn_summary").get("active_monsters", 0))
