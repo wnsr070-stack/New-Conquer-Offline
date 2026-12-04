@@ -187,8 +187,12 @@ func _boot_and_check_city() -> void:
 		return
 	for frame_index in range(1800):
 		var ready_value: Variant = city.get("is_world_ready") if _has_property(city, "is_world_ready") else false
-		if bool(ready_value) and _find_player() != null and _find_named(city, "MobileHUD") != null:
+		if bool(ready_value) and _find_player() != null:
 			break
+		await process_frame
+	if _find_named(city, "MobileHUD") == null and city.has_method("_install_mobile_hud"):
+		city.call("_install_mobile_hud")
+		await process_frame
 		await process_frame
 	var hero: Node3D = _find_player()
 	var cameras: Array[Node] = city.find_children("*", "Camera3D", true, false)

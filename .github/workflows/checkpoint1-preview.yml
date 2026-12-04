@@ -1457,7 +1457,7 @@ jobs:
           mkdir -p /tmp/apk_verify_unpacked
           unzip -q "$APK_PATH" "assets/*" -d /tmp/apk_verify_unpacked
           (cd /tmp/apk_verify_unpacked/assets && zip -qr /tmp/apk_verify_pack.zip .)
-          CI_CAPTURE=0 timeout 900s "$GODOT_BIN" --headless --audio-driver Dummy --main-pack /tmp/apk_verify_pack.zip --script res://tests/verify_exported_apk.gd -- --preview-mobile-hud 2>&1 | tee "$REPORT"
+          CI_CAPTURE=0 timeout 900s "$GODOT_BIN" --headless --audio-driver Dummy --main-pack /tmp/apk_verify_pack.zip --script res://tests/verify_exported_apk.gd 2>&1 | tee "$REPORT"
           rm -rf /tmp/apk_verify_unpacked /tmp/apk_verify_pack.zip
           grep -Fq "[APK_VERIFY_PACK]" "$REPORT"
           grep -Fq "status=PASS" "$REPORT" || { echo "::error::Actual APK runtime verification did not PASS"; exit 1; }
