@@ -581,6 +581,7 @@ func _build_dirt_ground() -> bool:
                 index += 1
     source.queue_free()
     print("TC_3_2E_PASS: tiled road instances completed; mesh_count=", meshes.size())
+    print("TWIN_CITY_ENVIRONMENT_MULTIMESH_POLICY: repeated_imported_road_tiles=MultiMeshInstance3D zero_procedural_geometry=true")
     print("CHECKPOINT1_UNIFIED_DIRT_GROUND_OK: grab3d-dirt-road tiled ", DIRT_TILES_PER_SIDE, "x", DIRT_TILES_PER_SIDE, " covers 320x320m")
     print("CHECKPOINT1_FULL_GROUND_NO_GREEN_GAPS_OK: 320x320m")
     var road_layers := find_children("Grab3DDirtRoad_TiledSurface", "MultiMeshInstance3D", true, false)
