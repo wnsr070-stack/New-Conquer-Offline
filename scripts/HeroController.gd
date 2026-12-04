@@ -443,6 +443,13 @@ func _process(delta: float) -> void:
  if trace_active:
   print("HERO_PROC_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
 
+func set_navigation_target(destination: Vector3) -> void:
+ move_target = destination
+ move_target.y = global_position.y
+ has_move_target = global_position.distance_to(move_target) > 0.35
+ _virtual_joystick_input = Vector2.ZERO
+ print("HERO_GRADUAL_NAVIGATION_TARGET: destination=",move_target," active=",has_move_target)
+
 func set_virtual_joystick_input(value: Vector2) -> void:
  _virtual_joystick_input = value.limit_length(1.0)
 

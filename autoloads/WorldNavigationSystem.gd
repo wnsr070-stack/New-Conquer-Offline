@@ -44,7 +44,7 @@ func navigate_to_target(target_id: String) -> bool:
  var destination: Vector3 = directory[target_id].get("position",Vector3.ZERO)
  last_target_id = target_id
  if city_id == String(world_map.current_city):
-  _place_player(destination)
+  _navigate_player_gradually(destination)
   return true
  navigation_in_progress = true
  world_map.travel_to_city(city_id,destination)
@@ -70,6 +70,29 @@ func instant_teleport(destination_city_id: String, spawn_pos: Vector3) -> bool:
  print("WORLD_INSTANT_TELEPORT_OK: city=",destination_city_id," spawn=",spawn_pos)
  return true
 
+func _navigate_player_gradually(destination: Vector3) -> void:
+ var player := get_tree().get_first_node_in_group("player")
+ if player == null or not is_instance_valid(player):
+  push_warning("WORLD_NAVIGATION_PLAYER_NOT_FOUND")
+  return
+ if OS.get_environment("CI_CAPTURE") == "1":
+  _place_player(destination)
+  print("WORLD_NAVIGATION_QA_SNAP: destination=",destination)
+  return
+ if player.has_method("set_navigation_target"):
+  player.call("set_navigation_target",destination)
+  print("WORLD_NAVIGATION_WALK_TARGET_SET: destination=",destination)
+  return
+ var has_move_target := false
+ for property in player.get_property_list():
+  if String(property.name) == "move_target":
+   player.set("move_target",destination)
+  elif String(property.name) == "has_move_target":
+   player.set("has_move_target",true)
+   has_move_target = true
+ if not has_move_target:
+  push_warning("WORLD_NAVIGATION_PLAYER_MISSING_MOVE_TARGET")
+
 func _place_player(position: Vector3) -> void:
  var player := get_tree().get_first_node_in_group("player")
  if player is Node3D:
@@ -86,7 +109,7 @@ func navigate_to_position(city_id: String, destination: Vector3) -> bool:
  if world_map == null or not world_map.CITY_SCENES.has(city_id): return false
  if navigation_in_progress: return false
  if city_id == String(world_map.current_city):
-  _place_player(destination)
+  _navigate_player_gradually(destination)
   return true
  navigation_in_progress = true
  world_map.travel_to_city(city_id,destination)

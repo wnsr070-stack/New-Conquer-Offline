@@ -79,6 +79,47 @@ func get_available_skills(hero: Node3D) -> Array[String]:
   result.append(skill_id)
  return result
 
+func try_auto_cast(hero: Node3D, target: Node3D) -> Dictionary:
+ if hero == null or not is_instance_valid(hero) or target == null or not is_instance_valid(target):
+  return _fail("invalid_auto_cast_target")
+ var combat := get_node_or_null("/root/CombatSystem")
+ var state := get_node_or_null("/root/GameState")
+ if combat == null or state == null or not combat._is_alive_monster(target):
+  return _fail("auto_cast_dependencies_missing")
+ var learned_skills: Array = state.player_data.get("learned_skills",[])
+ var hotbar: Array = state.player_data.get("skill_hotbar",[])
+ var candidates: Array[String] = []
+ for value in hotbar:
+  var hotbar_skill := String(value)
+  if not hotbar_skill.is_empty() and learned_skills.has(hotbar_skill) and not candidates.has(hotbar_skill):
+   candidates.append(hotbar_skill)
+ for available_skill in get_available_skills(hero):
+  if learned_skills.has(available_skill) and not candidates.has(available_skill):
+   candidates.append(available_skill)
+ for skill_id in candidates:
+  if not SKILL_DATA.has(skill_id):
+   continue
+  var data: Dictionary = SKILL_DATA[skill_id]
+  if bool(data.get("xp",false)) or String(data.get("kind","single")) in ["heal","buff","fly"]:
+   continue
+  var resource := String(data.get("cost_type",""))
+  if resource not in ["mana","stamina"]:
+   continue
+  if float(cooldowns.get(skill_id,0.0)) > 0.0:
+   continue
+  var skill_range := float(data.get("range",0.0))
+  if skill_range <= 0.0 or hero.global_position.distance_to(target.global_position) > skill_range:
+   continue
+  var cost := int(data.get("cost",0))
+  var available_resource := float(hero.get("stamina")) if resource == "stamina" and _has_property(hero,"stamina") else float(state.player_data.get("stamina",100)) if resource == "stamina" else float(state.player_data.get("mana",100))
+  if available_resource < float(cost):
+   continue
+  var result: Dictionary = use_skill(hero,skill_id,target)
+  if bool(result.get("ok",false)):
+   print("AUTO_CAST_SKILL_USED: id=",skill_id," target=",target.name," resource=",resource," cost=",cost)
+   return result
+ return _fail("no_ready_learned_skill")
+
 func use_skill(hero: Node3D, skill_id: String, target: Node3D = null) -> Dictionary:
  if hero == null or not is_instance_valid(hero): return _fail("invalid_hero")
  if not SKILL_DATA.has(skill_id): return _fail("unknown_skill")
@@ -220,6 +261,14 @@ func _spend_resource(state: Node,resource: String,amount: int,hero: Node3D) -> b
  state._sync_hero_runtime_stats()
  state.stats_changed.emit(state.player_data.duplicate(true))
  return true
+
+func _has_property(object: Object, property_name: String) -> bool:
+ if object == null or not is_instance_valid(object):
+  return false
+ for property in object.get_property_list():
+  if String(property.name) == property_name:
+   return true
+ return false
 
 func _hero_class(hero: Node3D) -> String:
  for property in hero.get_property_list():

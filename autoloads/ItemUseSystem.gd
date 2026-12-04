@@ -11,8 +11,10 @@ func use_item(item_id: String, slot_index: int = -1) -> bool:
  elif state.get_item_count(item_id) <= 0: return false
  if POTION_VALUES.has(item_id):
   if not _consume(state,item_id,slot_index): return false
-  if item_id == "HPPotion": state.modify_hp(int(POTION_VALUES[item_id]))
-  else: state.modify_mp(int(POTION_VALUES[item_id]))
+  if item_id in ["HPPotion","Panacea"]: state.modify_hp(int(POTION_VALUES[item_id]))
+  if item_id in ["MPPotion","Panacea"]: state.modify_mp(int(POTION_VALUES[item_id]))
+  _sync_hero_vitals(state)
+  print("ITEM_USE_POTION_APPLIED: id=",item_id," hp=",state.player_data.get("hp",0)," mana=",state.player_data.get("mana",0))
   return true
  if CITY_SCROLLS.has(item_id):
   var navigation := get_node_or_null("/root/WorldNavigationSystem")
@@ -53,6 +55,21 @@ func use_item(item_id: String, slot_index: int = -1) -> bool:
   state.add_item(item_id,1)
   return false
  return false
+func _sync_hero_vitals(state: Node) -> void:
+ var hero := get_tree().get_first_node_in_group("player")
+ if hero == null or not is_instance_valid(hero):
+  hero = get_tree().root.find_child("PlayableHero",true,false)
+ if hero == null or not is_instance_valid(hero):
+  return
+ var data: Dictionary = state.player_data
+ for pair in [["current_hp","hp"],["max_hp","max_hp"],["current_mana","mana"],["max_mana","max_mana"]]:
+  var property_name := String(pair[0])
+  var data_key := String(pair[1])
+  for property in hero.get_property_list():
+   if String(property.name) == property_name:
+    hero.set(property_name,int(data.get(data_key,hero.get(property_name))))
+    break
+
 func _consume(state: Node,item_id: String,slot_index: int) -> bool:
  if slot_index >= 0: return state.remove_item_from_slot(slot_index,1)
  return state.remove_item(item_id,1)

@@ -36,9 +36,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
     if not bool(get_setting("auto_potion", true)):
+        _auto_potion_clock = 0.0
         return
     _auto_potion_clock += delta
-    if _auto_potion_clock < 0.45:
+    if _auto_potion_clock < 0.5:
         return
     _auto_potion_clock = 0.0
     _try_auto_potion()
@@ -206,37 +207,22 @@ func _set_visual_visibility(node: Node, enabled: bool) -> void:
 
 func _try_auto_potion() -> void:
     var state := get_node_or_null("/root/GameState")
-    if state == null:
+    var item_use := get_node_or_null("/root/ItemUseSystem")
+    if state == null or item_use == null or not item_use.has_method("use_item"):
         return
     var data: Dictionary = state.player_data
     var hero := _find_active_player_hero()
-
     var max_hp := maxi(1, int(hero.get("max_hp")) if hero != null and _has_property(hero, "max_hp") else int(data.get("max_hp", 100)))
     var hp := clampi(int(hero.get("current_hp")) if hero != null and _has_property(hero, "current_hp") else int(data.get("hp", max_hp)), 0, max_hp)
-    if float(hp) / float(max_hp) < 0.5 and _consume_first_potion(state, ["HPPotion", "HealthPotion", "Panacea"]):
-        hp = mini(max_hp, hp + 250)
-        data["max_hp"] = max_hp
-        data["hp"] = hp
-        if hero != null and _has_property(hero, "current_hp"):
-            hero.set("current_hp", hp)
-        if hero != null and _has_property(hero, "max_hp"):
-            hero.set("max_hp", max_hp)
-        state.save_game()
-        print("GAME_SETTINGS_AUTO_HP_POTION_USED: hp=", hp, "/", max_hp, " hero_synced=", hero != null)
-        return
-
+    if float(hp) / float(max_hp) < 0.5:
+        var hp_item := "HPPotion" if int(state.get_item_count("HPPotion")) > 0 else "Panacea" if int(state.get_item_count("Panacea")) > 0 else ""
+        if not hp_item.is_empty() and bool(item_use.call("use_item",hp_item)):
+            print("GAME_SETTINGS_AUTO_HP_POTION_USED: item=",hp_item," hp=",data.get("hp",0),"/",max_hp)
     var max_mp := maxi(1, int(hero.get("max_mana")) if hero != null and _has_property(hero, "max_mana") else int(data.get("max_mana", 100)))
-    var mp := clampi(int(hero.get("current_mana")) if hero != null and _has_property(hero, "current_mana") else int(data.get("mana", max_mp)), 0, max_mp)
-    if float(mp) / float(max_mp) < 0.5 and _consume_first_potion(state, ["MPPotion", "ManaPotion", "MPPOTION", "Panacea"]):
-        mp = mini(max_mp, mp + 250)
-        data["max_mana"] = max_mp
-        data["mana"] = mp
-        if hero != null and _has_property(hero, "current_mana"):
-            hero.set("current_mana", mp)
-        if hero != null and _has_property(hero, "max_mana"):
-            hero.set("max_mana", max_mp)
-        state.save_game()
-        print("GAME_SETTINGS_AUTO_MP_POTION_USED: mana=", mp, "/", max_mp, " hero_synced=", hero != null)
+    var mp := clampi(int(data.get("mana", max_mp)), 0, max_mp)
+    if float(mp) / float(max_mp) < 0.5 and int(state.get_item_count("MPPotion")) > 0:
+        if bool(item_use.call("use_item","MPPotion")):
+            print("GAME_SETTINGS_AUTO_MP_POTION_USED: mana=",data.get("mana",0),"/",max_mp)
 
 func _find_active_player_hero() -> Node:
     for candidate in get_tree().get_nodes_in_group("player"):

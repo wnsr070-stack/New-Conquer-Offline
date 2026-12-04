@@ -16,6 +16,7 @@ var _rng := RandomNumberGenerator.new()
 var _hero: Node3D
 var _active_damage_tweens: Array[Tween] = []
 var _auto_attack_cooldown := 0.0
+var _auto_skill_check_cooldown := 0.0
 
 func _ready() -> void:
  _rng.randomize()
@@ -30,6 +31,7 @@ func _process(delta: float) -> void:
  _hero = hero
  _sync_anima_stats(hero)
  _auto_attack_cooldown = maxf(0.0,_auto_attack_cooldown-delta)
+ _auto_skill_check_cooldown = maxf(0.0,_auto_skill_check_cooldown-delta)
  if combat_active:
   if not _is_alive_monster(current_target):
    current_target = find_nearest_target(hero,100.0)
@@ -40,6 +42,17 @@ func _process(delta: float) -> void:
     hero.call("set_virtual_joystick_input",Vector2.ZERO)
   else:
    var target := current_target as Node3D
+   if _auto_skill_check_cooldown <= 0.0:
+    var skill_system := get_node_or_null("/root/SkillSystem")
+    if skill_system != null and skill_system.has_method("try_auto_cast"):
+     skill_system.call("try_auto_cast",hero,target)
+    _auto_skill_check_cooldown = 0.25
+   if not _is_alive_monster(target):
+    current_target = find_nearest_target(hero,100.0)
+    target_changed.emit(current_target)
+    target = current_target as Node3D
+   if target == null:
+    return
    var distance := hero.global_position.distance_to(target.global_position)
    if distance > _weapon_range(hero):
     if _has_property(hero,"move_target"): hero.set("move_target",Vector3(target.global_position.x,hero.global_position.y,target.global_position.z))
