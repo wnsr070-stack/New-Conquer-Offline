@@ -6,6 +6,7 @@ var HERO_CONTROLLER_SCRIPT: Script
 var MONSTER_ACTOR_SCRIPT: Script
 var COMBAT_SYSTEM_SCRIPT: Script
 var LOOT_DROP_MANAGER_SCRIPT: Script
+var MOBILE_SELF_TEST_SCRIPT: Script
 
 var failures: Array[String] = []
 
@@ -47,8 +48,9 @@ func _run_functional_tests() -> void:
     MONSTER_ACTOR_SCRIPT = _timed_load_script("res://scripts/MonsterActor.gd", "MonsterActor")
     COMBAT_SYSTEM_SCRIPT = _timed_load_script("res://scripts/CombatSystem.gd", "CombatSystem")
     LOOT_DROP_MANAGER_SCRIPT = _timed_load_script("res://autoloads/LootDropManager.gd", "LootDropManager")
+    MOBILE_SELF_TEST_SCRIPT = _timed_load_script("res://scripts/MobileSelfTest.gd", "MobileSelfTest")
     print("SETTINGS_FUNCTIONAL_TEST_STARTED: budget_ms=", FUNCTIONAL_TEST_BUDGET_MS, " ticks_ms=", functional_test_started_ms)
-    var scripts := [MOBILE_HUD_SCRIPT, GAME_SETTINGS_SCRIPT, HERO_CONTROLLER_SCRIPT, MONSTER_ACTOR_SCRIPT, COMBAT_SYSTEM_SCRIPT, LOOT_DROP_MANAGER_SCRIPT]
+    var scripts := [MOBILE_HUD_SCRIPT, GAME_SETTINGS_SCRIPT, HERO_CONTROLLER_SCRIPT, MONSTER_ACTOR_SCRIPT, COMBAT_SYSTEM_SCRIPT, LOOT_DROP_MANAGER_SCRIPT, MOBILE_SELF_TEST_SCRIPT]
     for script in scripts:
         _check(script != null, "required script preload")
     if not failures.is_empty():
@@ -134,9 +136,25 @@ func _run_functional_tests() -> void:
                     unstuck_button = candidate_button
                     break
         var unstuck_wired: bool = is_instance_valid(unstuck_button) and unstuck_button.pressed.is_connected(Callable(mobile_hud, "_return_to_twin_city"))
+        var checkbox_wired := false
+        if not checkboxes.is_empty():
+            var first_checkbox := checkboxes[0] as CheckBox
+            var setting_key := String(first_checkbox.get_meta("settings_key", ""))
+            if not setting_key.is_empty():
+                var before_value := bool(settings.get_setting(setting_key, false))
+                var next_value := not before_value
+                first_checkbox.set_pressed_no_signal(next_value)
+                first_checkbox.toggled.emit(next_value)
+                checkbox_wired = bool(settings.get_setting(setting_key, false)) == next_value
+                first_checkbox.set_pressed_no_signal(before_value)
+                first_checkbox.toggled.emit(before_value)
         _check(settings_window_open and checkboxes.size() >= 6 and sliders.size() >= 3 and quality_pickers.size() >= 1, "System window exposes audio, graphics, gameplay toggles and sliders")
+        _check(checkbox_wired, "System window CheckBox is connected to GameSettings")
+        var self_test_button := mobile_hud.find_child("MobileSelfTestButton", true, false) as Button
+        var self_test_wired := is_instance_valid(self_test_button) and self_test_button.pressed.is_connected(Callable(mobile_hud, "_run_mobile_self_test"))
+        _check(self_test_wired, "HUD Self-Test button is visible and wired")
         _check(is_instance_valid(unstuck_button) and unstuck_wired, "System window Unstuck button is present and wired to unified handler")
-        print("SETTINGS_SYSTEM_WINDOW_CHECK: open=", settings_window_open, " checkboxes=", checkboxes.size(), " sliders=", sliders.size(), " quality_pickers=", quality_pickers.size(), " unstuck_button=", is_instance_valid(unstuck_button), " unstuck_wired=", unstuck_wired)
+        print("SETTINGS_SYSTEM_WINDOW_CHECK: open=", settings_window_open, " checkboxes=", checkboxes.size(), " sliders=", sliders.size(), " quality_pickers=", quality_pickers.size(), " checkbox_wired=", checkbox_wired, " self_test_button=", self_test_wired, " unstuck_button=", is_instance_valid(unstuck_button), " unstuck_wired=", unstuck_wired)
 
     settings.set_process(false)
     var original_settings: Dictionary = settings._values.duplicate(true)
@@ -442,6 +460,16 @@ func _run_functional_tests() -> void:
     original_player_data = {}
     original_inventory_slots = []
     original_inventory = {}
+
+    if mobile_hud != null:
+        var self_test_runner = MOBILE_SELF_TEST_SCRIPT.new()
+        var self_test_result: Dictionary = await self_test_runner.run(mobile_hud)
+        var self_test_report := String(self_test_result.get("report", ""))
+        var self_test_ready := self_test_report.begins_with("NCO_REPORT_V1:")
+        _check(self_test_ready, "on-device self-test creates compressed report")
+        if self_test_ready:
+            print("NCO_CI_REPORT_V1:" + self_test_report.trim_prefix("NCO_REPORT_V1:"))
+        print("MOBILE_SELF_TEST_CI_SIMULATION: linked=", self_test_result.get("systems_linked", 0), " passed=", self_test_result.get("passed", 0), " failed=", self_test_result.get("failed", 0))
 
     var functional_test_elapsed_ms: int = Time.get_ticks_msec() - functional_test_started_ms
     print("SETTINGS_FUNCTIONAL_TEST_TIMING: elapsed_ms=", functional_test_elapsed_ms, " budget_ms=", FUNCTIONAL_TEST_BUDGET_MS)

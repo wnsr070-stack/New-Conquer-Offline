@@ -7,6 +7,8 @@ const DEFAULTS := {
     "sfx_volume": 85.0,
     "sfx_muted": false,
     "graphics_quality": 1,
+    "show_shadows": true,
+    "show_fps": false,
     "show_names": true,
     "show_damage_numbers": true,
     "show_hp_bars": true,
@@ -67,7 +69,7 @@ func set_setting(key: String, value: Variant) -> void:
     save_settings()
     if key in ["music_volume", "music_muted", "sfx_volume", "sfx_muted"]:
         apply_audio_settings()
-    elif key == "graphics_quality" or key in ["show_names", "show_damage_numbers", "show_hp_bars", "hide_simulated_players"]:
+    elif key == "graphics_quality" or key in ["show_shadows", "show_names", "show_damage_numbers", "show_hp_bars", "hide_simulated_players"]:
         apply_world_settings()
     print("GAME_SETTING_CHANGED: ", key, "=", value)
 
@@ -173,8 +175,7 @@ func _apply_node_settings(node: Node) -> void:
         if world_environment.environment != null:
             world_environment.environment.glow_enabled = quality >= 2 and not is_ci_capture
     elif node is DirectionalLight3D:
-        var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
-        (node as DirectionalLight3D).shadow_enabled = quality >= 1 and not is_ci_capture and not is_mobile
+        (node as DirectionalLight3D).shadow_enabled = quality >= 1 and bool(get_setting("show_shadows", true)) and not is_ci_capture
 
     if node is Label3D:
         var label := node as Label3D

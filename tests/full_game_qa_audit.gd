@@ -216,6 +216,8 @@ func _audit_aniimo_perf() -> void:
   if not spawn_points.is_empty():
    var test_point: Node3D = spawn_points[0] as Node3D
    test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
+   test_point.set_meta("max_npc", 6)
+   live_spawner.set("_active_monster_cap", 6)
    live_spawner.set("hero",_hero)
    live_spawner.call("_update_distance_activation")
    for spawn_frame in range(8):
@@ -224,8 +226,10 @@ func _audit_aniimo_perf() -> void:
  if players != null and _hero != null and players.has_method("_sync_active_actors") and players.has_method("_spawn_pending_actors"):
   players.set("_scene_root",_world)
   players.set("_last_city","TwinCity")
+  players.set("active_player_limit",5)
+  players.set("_activation_radius_m",30.0)
   players.call("_sync_active_actors",_hero,"TwinCity")
-  for player_frame in range(3):
+  for player_frame in range(8):
    players.call("_spawn_pending_actors")
    await process_frame
  var live_mob_count: int = 0
@@ -235,9 +239,13 @@ func _audit_aniimo_perf() -> void:
    break
  if players != null and players.has_method("get_population_summary"):
   player_active = int(players.call("get_population_summary").get("active",0))
+  player_cap = int(players.get("active_player_limit"))
+ if live_spawner != null:
+  mob_cap = int(live_spawner.get("_active_monster_cap"))
  active_mobs = live_mob_count
- var passed: bool = camp_count >= 40 and live_mob_count >= 1 and player_total == 85 and player_active >= 1 and pooled_cache and sleeping_cull and spawn_throttle and player_pool and player_throttle and android_mob_contract and android_player_contract and instantiate_scoped
- print("[AUDIT_ANIIMO_PERF] status=",("PASS" if passed else "FAIL")," frame_avg_ms=",snappedf(average_ms,0.01)," frame_max_ms=",snappedf(max_frame_ms,0.01)," engine_process_ms=",snappedf(process_ms,0.01)," draw_calls=",draw_calls," orphan_nodes=",orphan_nodes," camps=",camp_count," mobs_active=",active_mobs," runtime_mob_cap=",mob_cap," runtime_mob_radius_m=",snappedf(mob_radius,1)," android_mob_cap=6 android_mob_radius_m=25 android_contract=",android_mob_contract," simulated_players=",player_total," players_active=",player_active," runtime_player_cap=",player_cap," runtime_player_radius_m=",snappedf(player_radius,1)," android_player_cap=5 android_player_radius_m=30 android_contract=",android_player_contract," monster_pool=",pooled_cache," monster_distance_cull=",sleeping_cull," player_pool=",player_pool," spawn_throttle=",spawn_throttle and player_throttle," instantiate_scoped_to_spawn_actor=",instantiate_scoped)
+ var ci_load_ok: bool = live_mob_count >= 6 and player_active >= 5
+ var passed: bool = camp_count >= 40 and ci_load_ok and player_total == 85 and pooled_cache and sleeping_cull and spawn_throttle and player_pool and player_throttle and android_mob_contract and android_player_contract and instantiate_scoped
+ print("[AUDIT_ANIIMO_PERF] measurement_mode=CI_simulation load_target_monsters=6 load_target_players=5 load_ok=",ci_load_ok," status=",("PASS" if passed else "FAIL")," frame_avg_ms=",snappedf(average_ms,0.01)," frame_max_ms=",snappedf(max_frame_ms,0.01)," engine_process_ms=",snappedf(process_ms,0.01)," draw_calls=",draw_calls," orphan_nodes=",orphan_nodes," camps=",camp_count," mobs_active=",active_mobs," runtime_mob_cap=",mob_cap," runtime_mob_radius_m=",snappedf(mob_radius,1)," android_mob_cap=6 android_mob_radius_m=25 android_contract=",android_mob_contract," simulated_players=",player_total," players_active=",player_active," runtime_player_cap=",player_cap," runtime_player_radius_m=",snappedf(player_radius,1)," android_player_cap=5 android_player_radius_m=30 android_contract=",android_player_contract," monster_pool=",pooled_cache," monster_distance_cull=",sleeping_cull," player_pool=",player_pool," spawn_throttle=",spawn_throttle and player_throttle," instantiate_scoped_to_spawn_actor=",instantiate_scoped)
  _record(passed)
 
 func _audit_controls_camera() -> void:

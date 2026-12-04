@@ -1,6 +1,7 @@
 extends Control
 ## Touch-first 2D HUD. All 3D presentation remains imported assets; this UI owns no 3D nodes.
 const ICON_SCRIPT = preload("res://scripts/ItemIconGenerator.gd")
+const MOBILE_SELF_TEST_SCRIPT = preload("res://scripts/MobileSelfTest.gd")
 const SKILL_ICON_FILES := {"bow":"bow.png","arrow":"arrow.png","fire":"fire.png","lightning":"lightning.png","speed":"speed.png","shield":"shield.png","sword":"sword.png","dagger":"dagger.png","heal":"heal.png","poison":"poison.png"}
 const GOLD_BUTTON_TEXTURE := "res://assets/ui/button_gold.svg"
 const GOLD_FRAME_TEXTURE := "res://assets/ui/frame_gold.svg"
@@ -62,6 +63,11 @@ var _skill_tooltip_cooldown_bar: ProgressBar
 var _skill_tooltip_id := ""
 var _skill_tooltip_duration := 0.0
 var _touch_notice_tween: Tween
+var _self_test_button: Button
+var _self_test_running := false
+var _last_self_test_report := ""
+var _self_test_feedback_label: Label
+var _fps_overlay_label: Label
 
 func _ready() -> void:
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -116,6 +122,7 @@ func _process(delta: float) -> void:
  _process_pending_npc_interaction()
  _refresh_status()
  _refresh_minimap()
+ _refresh_fps_overlay()
  if is_instance_valid(_character_preview_model) and not _character_preview_dragging:
   _character_preview_model.rotation.y += delta * 0.22
 
@@ -125,6 +132,16 @@ func _build_hud() -> void:
  root.layout_direction = Control.LAYOUT_DIRECTION_LTR
  root.mouse_filter = Control.MOUSE_FILTER_IGNORE
  add_child(root)
+ _fps_overlay_label = _label("")
+ _fps_overlay_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+ _fps_overlay_label.position = Vector2(-120, 8)
+ _fps_overlay_label.size = Vector2(240, 28)
+ _fps_overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ _fps_overlay_label.add_theme_color_override("font_color", Color(0.65, 1.0, 0.72))
+ _fps_overlay_label.add_theme_font_size_override("font_size", 13)
+ _fps_overlay_label.visible = false
+ _fps_overlay_label.z_index = 80
+ root.add_child(_fps_overlay_label)
  var hero:=_ornate_panel(root,Vector2(16,14),Vector2(365,164))
  var head:=HBoxContainer.new()
  head.position=Vector2(12,8)
@@ -257,6 +274,23 @@ func _build_hud() -> void:
  hunt_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  hunt_entry.add_child(hunt_caption)
  right_actions.add_child(hunt_entry)
+ var self_test_entry := VBoxContainer.new()
+ self_test_entry.name = "MobileSelfTestEntry"
+ self_test_entry.custom_minimum_size = Vector2(64, 72)
+ self_test_entry.add_theme_constant_override("separation", 2)
+ _self_test_button = _round_button("", _run_mobile_self_test)
+ _self_test_button.name = "MobileSelfTestButton"
+ _self_test_button.custom_minimum_size = Vector2(54, 54)
+ _self_test_button.size = Vector2(54, 54)
+ _self_test_button.text = "✓"
+ _self_test_button.add_theme_font_size_override("font_size", 25)
+ _apply_glass_round_style(_self_test_button, 14)
+ self_test_entry.add_child(_self_test_button)
+ var self_test_caption := _label("فحص / Self-Test")
+ self_test_caption.add_theme_font_size_override("font_size", 9)
+ self_test_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ self_test_entry.add_child(self_test_caption)
+ right_actions.add_child(self_test_entry)
  var mount_entry:=VBoxContainer.new()
  mount_entry.custom_minimum_size=Vector2(64,72)
  mount_entry.add_theme_constant_override("separation",2)
@@ -781,6 +815,8 @@ func _build_system_window(layout: VBoxContainer) -> void:
  quality_picker.item_selected.connect(_on_graphics_quality_selected)
  quality_row.add_child(quality_picker)
  graphics.add_child(quality_row)
+ _add_settings_toggle(graphics, "إظهار الظلال", "show_shadows")
+ _add_settings_toggle(graphics, "إظهار FPS وزمن الإطار", "show_fps")
  _add_settings_toggle(graphics, "إظهار أسماء الشخصيات والوحوش", "show_names")
  _add_settings_toggle(graphics, "إظهار أرقام الضرر", "show_damage_numbers")
  _add_settings_toggle(graphics, "إظهار أشرطة الحياة", "show_hp_bars")
@@ -861,11 +897,12 @@ func _on_settings_slider_changed(value: float, key: String, value_label: Label, 
 
 func _add_settings_toggle(parent: VBoxContainer, caption: String, key: String) -> void:
  var settings := _root_autoload("GameSettings")
- var button := Button.new()
+ var button := CheckBox.new()
  button.toggle_mode = true
  button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  button.custom_minimum_size = Vector2(0,38)
  button.set_meta("toggle_caption",caption)
+ button.set_meta("settings_key", key)
  var enabled := bool(settings.get_setting(key,true)) if settings != null else true
  _apply_toggle_button_state(button,caption,enabled)
  button.toggled.connect(_on_settings_toggle.bind(key,button))
@@ -893,10 +930,11 @@ func _on_settings_toggle(enabled: bool,key: String,button: Button = null) -> voi
 
 func _add_settings_mute_button(parent: VBoxContainer, caption: String, key: String) -> void:
  var settings := _root_autoload("GameSettings")
- var button := Button.new()
+ var button := CheckBox.new()
  button.toggle_mode = true
  var muted := bool(settings.get_setting(key, false)) if settings != null else false
  button.set_meta("toggle_caption",caption)
+ button.set_meta("settings_key", key)
  button.custom_minimum_size = Vector2(130, 32)
  _apply_toggle_button_state(button,caption,muted)
  button.toggled.connect(_on_settings_toggle.bind(key,button))
@@ -917,6 +955,72 @@ func _on_graphics_quality_selected(index: int) -> void:
  var settings := _root_autoload("GameSettings")
  if settings != null:
   settings.set_setting("graphics_quality", index)
+
+func _refresh_fps_overlay() -> void:
+ if not is_instance_valid(_fps_overlay_label): return
+ var settings := _root_autoload("GameSettings")
+ var enabled := bool(settings.get_setting("show_fps", false)) if settings != null else false
+ _fps_overlay_label.visible = enabled
+ if enabled:
+  var process_ms := float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0
+  _fps_overlay_label.text = "FPS: %d  •  Frame: %.1f ms" % [Engine.get_frames_per_second(), process_ms]
+
+func _run_mobile_self_test() -> void:
+ if _self_test_running: return
+ _self_test_running = true
+ if is_instance_valid(_self_test_button): _self_test_button.disabled = true
+ _show_touch_notice("جارٍ فحص أنظمة اللعبة وقياس أداء الجهاز...")
+ var runner = MOBILE_SELF_TEST_SCRIPT.new()
+ var result: Dictionary = await runner.run(self)
+ _last_self_test_report = String(result.get("report", ""))
+ _show_self_test_result(result)
+ if is_instance_valid(_self_test_button): _self_test_button.disabled = false
+ _self_test_running = false
+
+func _show_self_test_result(result: Dictionary) -> void:
+ if not is_instance_valid(_window_layer): return
+ for child in _window_layer.get_children():
+  if String(child.name) == "MobileSelfTestResult": child.queue_free()
+ var panel := PanelContainer.new()
+ panel.name = "MobileSelfTestResult"
+ panel.set_anchors_preset(Control.PRESET_CENTER)
+ panel.size = Vector2(minf(620.0, get_viewport_rect().size.x - 28.0), 330.0)
+ panel.position = -panel.size * 0.5
+ panel.z_index = 110
+ panel.add_theme_stylebox_override("panel", _gold_frame_style(Color(0.035, 0.029, 0.027, 0.99), Color(0.92, 0.70, 0.30), 3))
+ _window_layer.add_child(panel)
+ var margin := MarginContainer.new()
+ margin.add_theme_constant_override("margin_left", 18)
+ margin.add_theme_constant_override("margin_right", 18)
+ margin.add_theme_constant_override("margin_top", 18)
+ margin.add_theme_constant_override("margin_bottom", 18)
+ panel.add_child(margin)
+ var content := VBoxContainer.new()
+ content.add_theme_constant_override("separation", 14)
+ margin.add_child(content)
+ var heading := _label("تقرير الفحص الذاتي")
+ heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ heading.add_theme_font_size_override("font_size", 22)
+ content.add_child(heading)
+ var summary := _label(String(result.get("summary", "اكتمل الفحص")))
+ summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+ summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ summary.custom_minimum_size = Vector2(0, 92)
+ content.add_child(summary)
+ _self_test_feedback_label = _label("حزمة التقرير مضغوطة وجاهزة للنسخ")
+ _self_test_feedback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ content.add_child(_self_test_feedback_label)
+ var copy_button := _button("نسخ حزمة التقرير / Copy Report", _copy_mobile_self_test_report)
+ copy_button.custom_minimum_size = Vector2(0, 64)
+ copy_button.add_theme_font_size_override("font_size", 19)
+ content.add_child(copy_button)
+
+func _copy_mobile_self_test_report() -> void:
+ if _last_self_test_report.is_empty(): return
+ DisplayServer.clipboard_set(_last_self_test_report)
+ if is_instance_valid(_self_test_feedback_label):
+  _self_test_feedback_label.text = "تم نسخ حزمة NCO_REPORT_V1 إلى الحافظة ✓"
+ _show_touch_notice("تم نسخ التقرير المضغوط إلى الحافظة")
 
 func _save_game_now() -> void:
  var state := _root_autoload("GameState")
