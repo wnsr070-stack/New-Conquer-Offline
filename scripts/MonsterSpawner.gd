@@ -242,6 +242,14 @@ func _process(_delta: float) -> void:
 		_update_distance_activation()
 	_process_pending_spawns()
 
+func update_active_monsters(_hero_position: Vector3 = Vector3.ZERO) -> void:
+	if not is_instance_valid(hero):
+		hero = _find_hero()
+	if not is_instance_valid(hero):
+		return
+	_update_distance_activation()
+	_process_pending_spawns()
+
 func _update_distance_activation() -> void:
 	active_spawn_points = 0
 	if not _world_ready() or not is_instance_valid(hero):
