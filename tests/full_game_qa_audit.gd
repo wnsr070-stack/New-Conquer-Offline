@@ -557,20 +557,26 @@ func _audit_conquer_quest_ui() -> void:
  var original_catalog: Dictionary = quest.get("_catalog").duplicate(true) if quest != null else {}
  var original_registry: Dictionary = npcs.get("_npc_nodes").duplicate() if npcs != null else {}
  var original_city_root: Variant = npcs.get("_city_root") if npcs != null else null
- var accepted := false
+ var novice_1_accepted := false
+ var novice_1_ready := false
+ var novice_1_claimed := false
+ var novice_2_accepted := false
+ var early_novice_2_rejected := false
  var npc_interacted := false
  var hud_dialog := false
  var kills := 0
- var claimed := false
+ var novice_2_ready := false
+ var novice_2_claimed := false
  var gold_delta := 0
  var exp_delta := 0
- var signal_ready := false
  var test_npc: Node3D
  var npc_registry_ready := false
  if quest != null and combat != null and state != null and npcs != null and quest.has_method("accept_quest") and quest.has_method("claim_quest_reward"):
   var active: Dictionary = state.player_data.get("active_quests",{}).duplicate(true)
   var completed: Array = state.player_data.get("completed_quests",[]).duplicate(true)
+  active.erase("novice_1")
   active.erase("novice_2")
+  completed.erase("novice_1")
   completed.erase("novice_2")
   state.player_data["level"] = maxi(5,int(state.player_data.get("level",1)))
   state.player_data["active_quests"] = active
@@ -582,40 +588,51 @@ func _audit_conquer_quest_ui() -> void:
    catalog["novice_2"]["rewards"] = novice_reward
    quest.set("_catalog",catalog)
   var npc_registry: Dictionary = npcs.get("_npc_nodes").duplicate()
-  var registered_npc: Variant = npc_registry.get("ArcherGod")
+  var registered_npc: Variant = npc_registry.get("TCGuide")
   if not is_instance_valid(registered_npc):
    test_npc = Node3D.new()
-   test_npc.name = "AuditNPC_ArcherGod"
-   test_npc.set_meta("npc_id","ArcherGod")
+   test_npc.name = "AuditNPC_TCGuide"
+   test_npc.set_meta("npc_id","TCGuide")
    test_npc.set_meta("role_type","quest")
    if _world != null:
     _world.add_child(test_npc)
     _track_node(test_npc)
-   npc_registry["ArcherGod"] = test_npc
+   npc_registry["TCGuide"] = test_npc
   npcs.set("_npc_nodes",npc_registry)
-  npc_registry_ready = is_instance_valid(npcs.get("_npc_nodes").get("ArcherGod"))
+  npc_registry_ready = is_instance_valid(npcs.get("_npc_nodes").get("TCGuide"))
   npcs.set("_city_root",_world)
-  accepted = bool(quest.call("accept_quest","novice_2"))
+  early_novice_2_rejected = not bool(quest.call("accept_quest","novice_2"))
+  novice_1_accepted = bool(quest.call("accept_quest","novice_1"))
   if npcs.has_method("interact"):
-   npc_interacted = bool(npcs.call("interact","ArcherGod"))
+   npc_interacted = bool(npcs.call("interact","TCGuide"))
    await process_frame
-  hud_dialog = _hud != null and String(_hud.get("_active_window")) == "Quests" and String(_hud.get("_current_npc")) == "ArcherGod"
-  for index in range(5):
-   var monster := Node3D.new()
-   monster.name = "AuditQuestMonster_" + str(index+1)
-   root.add_child(monster)
-   _track_node(monster)
-   if combat.has_signal("monster_killed"):
-    combat.emit_signal("monster_killed",monster)
-   elif quest.has_method("_on_monster_killed"):
-    quest.call("_on_monster_killed",monster)
-   monster.free()
-   _audit_owned_nodes.erase(monster)
-   kills += 1
+  hud_dialog = _hud != null and String(_hud.get("_active_window")) == "Quests" and String(_hud.get("_current_npc")) == "TCGuide"
+  var novice_1_record: Dictionary = state.player_data.get("active_quests",{}).get("novice_1",{})
+  novice_1_ready = String(novice_1_record.get("status","")) == "READY_TO_CLAIM" and int(novice_1_record.get("progress",0)) >= 1
+  novice_1_claimed = bool(quest.call("claim_quest_reward","novice_1")) if novice_1_ready else false
+  novice_2_accepted = bool(quest.call("accept_quest","novice_2")) if novice_1_claimed else false
+  if npcs.has_method("interact"):
+   var second_interaction := bool(npcs.call("interact","TCGuide"))
+   npc_interacted = npc_interacted and second_interaction
+   await process_frame
+  hud_dialog = hud_dialog and _hud != null and String(_hud.get("_active_window")) == "Quests" and String(_hud.get("_current_npc")) == "TCGuide"
+  if novice_2_accepted:
+   for index in range(5):
+    var monster := Node3D.new()
+    monster.name = "AuditQuestMonster_" + str(index+1)
+    root.add_child(monster)
+    _track_node(monster)
+    if combat.has_signal("monster_killed"):
+     combat.emit_signal("monster_killed",monster)
+    elif quest.has_method("_on_monster_killed"):
+     quest.call("_on_monster_killed",monster)
+    monster.free()
+    _audit_owned_nodes.erase(monster)
+    kills += 1
   var active_after: Dictionary = state.player_data.get("active_quests",{})
-  var record: Dictionary = active_after.get("novice_2",{})
-  signal_ready = String(record.get("status","")) == "READY_TO_CLAIM" and int(record.get("progress",0)) >= 5
-  claimed = bool(quest.call("claim_quest_reward","novice_2")) if signal_ready else false
+  var novice_2_record: Dictionary = active_after.get("novice_2",{})
+  novice_2_ready = String(novice_2_record.get("status","")) == "READY_TO_CLAIM" and int(novice_2_record.get("progress",0)) >= 5
+  novice_2_claimed = bool(quest.call("claim_quest_reward","novice_2")) if novice_2_ready else false
   gold_delta = int(state.get("gold")) - original_gold
   exp_delta = int(state.get("exp")) - original_exp
  if quest != null:
@@ -638,9 +655,9 @@ func _audit_conquer_quest_ui() -> void:
    state.call("save_game")
  if economy != null:
   economy.set("gold",original_global_gold)
- var passed: bool = accepted and npc_interacted and hud_dialog and kills == 5 and signal_ready and claimed and gold_delta > 0 and exp_delta > 0
- print("[AUDIT_CONQUER_QUEST_UI] status=",("PASS" if passed else "FAIL")," npc_registry_ready=",npc_registry_ready," npc_click_path=NPCMerchantSystem.interact"," npc_interacted=",npc_interacted," hud_dialog_open=",hud_dialog," quest_accept=",accepted," kills=",kills," required=5"," progress_ready=",signal_ready," claim=",claimed," gold_delta=",gold_delta," exp_delta=",exp_delta," save_restored=true")
- print("[AUDIT_QUEST] status=",("PASS" if accepted and signal_ready else "FAIL")," accepted=",accepted," signal_connected=",combat != null and combat.has_signal("monster_killed")," progress_before=0 progress_after=",kills," quest=novice_2")
+ var passed: bool = npc_registry_ready and early_novice_2_rejected and novice_1_accepted and novice_1_ready and novice_1_claimed and novice_2_accepted and npc_interacted and hud_dialog and kills == 5 and novice_2_ready and novice_2_claimed and gold_delta > 0 and exp_delta > 0
+ print("[AUDIT_CONQUER_QUEST_UI] status=",("PASS" if passed else "FAIL")," npc_registry_ready=",npc_registry_ready," npc_id=TCGuide"," early_novice_2_rejected=",early_novice_2_rejected," novice_1_accept=",novice_1_accepted," novice_1_ready=",novice_1_ready," novice_1_claim=",novice_1_claimed," novice_2_accept=",novice_2_accepted," npc_interacted=",npc_interacted," hud_dialog_open=",hud_dialog," kills=",kills," required=5"," progress_ready=",novice_2_ready," claim=",novice_2_claimed," gold_delta=",gold_delta," exp_delta=",exp_delta," save_restored=true")
+ print("[AUDIT_QUEST] status=",("PASS" if early_novice_2_rejected and novice_1_claimed and novice_2_accepted and novice_2_ready else "FAIL")," early_accept_rejected=",early_novice_2_rejected," novice_1_claimed=",novice_1_claimed," novice_2_accepted=",novice_2_accepted," progress_after=",kills," quest_sequence=novice_1->novice_2")
  _record(passed)
 
 func _audit_conquer_progression() -> void:
