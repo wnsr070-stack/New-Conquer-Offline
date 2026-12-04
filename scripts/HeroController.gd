@@ -74,6 +74,9 @@ func _ready() -> void:
  if equipment_manager != null: equipment_manager.bind_hero(self)
  var mount_system := get_node_or_null("/root/MountSystem")
  if mount_system != null: mount_system.bind_hero(self)
+ var gear_system := get_node_or_null("/root/GearSystem")
+ if gear_system != null and gear_system.has_signal("equipment_changed") and not gear_system.equipment_changed.is_connected(_on_equipment_changed):
+  gear_system.equipment_changed.connect(_on_equipment_changed)
  set_process_unhandled_input(true)
  _activate_gameplay_camera()
  gameplay_camera_ready.emit(camera)
@@ -450,6 +453,18 @@ func set_navigation_target(destination: Vector3) -> void:
  _virtual_joystick_input = Vector2.ZERO
  print("HERO_GRADUAL_NAVIGATION_TARGET: destination=",move_target," active=",has_move_target)
 
+func get_camera_relative_move_direction(input_dir: Vector2) -> Vector3:
+ var cam_forward := -camera_pivot.global_basis.z if is_instance_valid(camera_pivot) else Vector3.FORWARD
+ var cam_right := camera_pivot.global_basis.x if is_instance_valid(camera_pivot) else Vector3.RIGHT
+ cam_forward.y = 0.0
+ cam_right.y = 0.0
+ cam_forward = cam_forward.normalized()
+ cam_right = cam_right.normalized()
+ return (cam_right * input_dir.x + cam_forward * -input_dir.y).normalized()
+
+func get_facing_yaw_for_direction(direction: Vector3) -> float:
+ return atan2(direction.x,direction.z)
+
 func set_virtual_joystick_input(value: Vector2) -> void:
  _virtual_joystick_input = value.limit_length(1.0)
 
@@ -508,15 +523,8 @@ func _physics_process(delta: float) -> void:
   print("HERO_PHYS_BEGIN: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
  if trace_active: print("HERO_PHYS_INPUT_BEGIN: ticks_ms=", Time.get_ticks_msec())
  var input_dir := (Input.get_vector("move_left","move_right","move_forward","move_back")+_virtual_joystick_input).limit_length(1.0)
- var direction := Vector3(input_dir.x,0,input_dir.y)
+ var direction := get_camera_relative_move_direction(input_dir)
  if direction.length_squared() > 0.001:
-  var cam_forward := -camera_pivot.global_basis.z if is_instance_valid(camera_pivot) else Vector3.FORWARD
-  var cam_right := camera_pivot.global_basis.x if is_instance_valid(camera_pivot) else Vector3.RIGHT
-  cam_forward.y = 0.0
-  cam_right.y = 0.0
-  cam_forward = cam_forward.normalized()
-  cam_right = cam_right.normalized()
-  direction = (cam_right * input_dir.x + cam_forward * -input_dir.y).normalized()
   velocity.x = direction.x * move_speed
   velocity.z = direction.z * move_speed
   move_target = global_position
@@ -536,7 +544,7 @@ func _physics_process(delta: float) -> void:
   velocity.x = move_toward(velocity.x,0,move_speed*delta*4)
   velocity.z = move_toward(velocity.z,0,move_speed*delta*4)
  if is_instance_valid(hero_model) and Vector2(velocity.x,velocity.z).length_squared() > 0.04:
-  var facing_yaw := atan2(velocity.x,velocity.z)
+  var facing_yaw := get_facing_yaw_for_direction(Vector3(velocity.x,0.0,velocity.z).normalized())
   hero_model.rotation.y = lerp_angle(hero_model.rotation.y,facing_yaw,minf(1.0,delta*12.0))
  if trace_active: print("HERO_PHYS_INPUT_END: ticks_ms=", Time.get_ticks_msec())
  if is_jumping:
@@ -633,6 +641,31 @@ func _switch_class(class_id: String) -> void:
  var equipment_manager := get_node_or_null("/root/EquipmentVisualManager")
  if equipment_manager != null: equipment_manager.set_active_class(active_class)
  print("HERO_CLASS_SWITCHED: ",active_class," weapon_mode=",("dual_knives" if active_class=="oriental_assassin" else "bow" if active_class=="archer" else active_class))
+
+func _on_equipment_changed(slot: String,item: Dictionary) -> void:
+ if slot == "weapon":
+  _clear_weapons()
+  if item.is_empty():
+   print("HERO_EQUIPMENT_WEAPON_VISUAL_CLEARED")
+   return
+  var family := String(item.get("family",item.get("id",""))).to_lower()
+  match family:
+   "bow": _attach_weapon("l","bow")
+   "dual_daggers","daggers": 
+    _attach_weapon("l","dual_knives")
+    _attach_weapon("r","dual_knives")
+   "dual_blades":
+    _attach_weapon("l","dual_blades")
+    _attach_weapon("r","dual_blades")
+   "shield":
+    _attach_weapon("l","shield")
+    _attach_weapon("r","greatsword")
+   "magic_staff","staff": _attach_weapon("r","magic_staff")
+   "spear","halberd","infernal_greatsword": _attach_weapon("r","greatsword")
+   _: _attach_class_weapons()
+  print("HERO_EQUIPMENT_WEAPON_VISUAL_REFRESHED: family=",family)
+ elif slot in ["armor","helmet"]:
+  print("HERO_EQUIPMENT_ARMOR_POLICY: slot=",slot," visual=authored_hood_only stats_updated=true")
 
 func _apply_approved_palette() -> void:
  if hero_model == null:

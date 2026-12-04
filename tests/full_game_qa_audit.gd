@@ -26,6 +26,8 @@ var _checks: int = 0
 var _audit_owned_nodes: Array[Node] = []
 var _orphan_baseline: int = 0
 var _previous_scene: Node
+var _touch_audit_passes := 0
+var _touch_audit_failures := 0
 
 func _initialize() -> void:
  _orphan_baseline = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
@@ -84,6 +86,7 @@ func _run_audit() -> void:
  await _audit_conquer_quest_ui()
  _audit_conquer_progression()
  _audit_deps_and_size()
+ await _audit_full_touch_behavior()
  await _finish()
 
 func _audit_autoloads() -> void:
@@ -774,6 +777,269 @@ func _fail(message: String) -> void:
  _failures += 1
  push_error(message)
 
+func _record_touch_audit(test_name: String,passed: bool,details: String = "") -> void:
+ if passed: _touch_audit_passes += 1
+ else: _touch_audit_failures += 1
+ print("FULL_TOUCH_BEHAVIOR_AUDIT: test=",test_name," result=",("PASS" if passed else "FAIL")," details=",details)
+ _record(passed)
+
+func _audit_full_touch_behavior() -> void:
+ print("FULL_TOUCH_BEHAVIOR_AUDIT: BEGIN mode=enforce")
+ var hud := _hud
+ var state := _root_node("GameState")
+ var settings := _root_node("GameSettings")
+ var gear := _root_node("GearSystem")
+ var skills := _root_node("SkillSystem")
+ var combat := _root_node("CombatSystem")
+ var nav := _root_node("WorldNavigationSystem")
+ var loot := _root_node("LootDropManager")
+ var npcs := _root_node("NPCMerchantSystem")
+ if hud == null or state == null or settings == null or gear == null or skills == null or combat == null or nav == null or loot == null or npcs == null or _hero == null:
+  _record_touch_audit("DEPENDENCIES",false,"required runtime system missing")
+  print("FULL_TOUCH_BEHAVIOR_AUDIT: SUMMARY pass=",_touch_audit_passes," fail=",_touch_audit_failures," mode=enforce")
+  return
+ var saved_data: Dictionary = state.player_data.duplicate(true)
+ var saved_inventory: Array = state.inventory_slots.duplicate(true)
+ var saved_gear: Dictionary = gear.equipped.duplicate(true)
+ var saved_settings: Dictionary = settings.get("_values").duplicate(true)
+ var saved_cooldowns: Dictionary = skills.cooldowns.duplicate(true)
+ var saved_npcs: Dictionary = npcs.get("_npc_nodes").duplicate()
+ var saved_gold := int(state.gold)
+ var saved_exp := int(state.exp)
+ var economy := _root_node("GlobalEconomy")
+ var saved_global_gold := int(economy.get("gold")) if economy != null else 0
+ var saved_combat := bool(combat.combat_active)
+ var saved_target: Node3D = combat.current_target
+ var saved_pos := _hero.global_position
+ var saved_active_class := String(_hero.get("active_class"))
+ var saved_window := String(hud.get("_active_window"))
+ var saved_vel := _hero.velocity
+ var saved_move_target: Vector3 = _hero.get("move_target")
+ var saved_has_move_target := bool(_hero.get("has_move_target"))
+ var saved_joystick: Vector2 = _hero.get("_virtual_joystick_input")
+ var saved_hero_rot := _hero.rotation
+ var model := _hero.get("hero_model") as Node3D
+ var saved_model_rot := model.rotation.y if is_instance_valid(model) else 0.0
+ var pivot := _hero.get("camera_pivot") as Node3D
+ var saved_pivot_rot := pivot.global_rotation if is_instance_valid(pivot) else Vector3.ZERO
+ var speed_ok: bool = is_equal_approx(float(_hero.get("move_speed")),7.0)
+ _record_touch_audit("MOVE_SPEED_7",speed_ok,"actual="+str(_hero.get("move_speed")))
+ if is_instance_valid(pivot): pivot.global_rotation = Vector3.ZERO
+ _hero.rotation = Vector3.ZERO
+ var directions: Array[Dictionary] = [{"name":"UP","v":Vector2(0,-1)},{"name":"DOWN","v":Vector2(0,1)},{"name":"RIGHT","v":Vector2(1,0)},{"name":"LEFT","v":Vector2(-1,0)},{"name":"DIAGONAL_45","v":Vector2(1,-1).normalized()}]
+ for item in directions:
+  _hero.global_position = saved_pos
+  _hero.velocity = Vector3.ZERO
+  _hero.call("set_virtual_joystick_input",item.v)
+  for frame in range(6): await physics_frame
+  var moved: Vector3 = _hero.global_position-saved_pos
+  moved.y = 0.0
+  var expected: Vector3 = _hero.call("get_camera_relative_move_direction",item.v)
+  var moved_ok: bool = moved.length() > 0.025 and moved.normalized().dot(expected) > 0.55
+  var yaw := float(_hero.call("get_facing_yaw_for_direction",expected))
+  var rotated_ok: bool = is_instance_valid(model) and absf(wrapf(model.rotation.y-yaw,-PI,PI)) < 0.85
+  _record_touch_audit("JOYSTICK_"+String(item.name),moved_ok and rotated_ok,"xz="+str(Vector2(moved.x,moved.z))+" expected="+str(expected)+" rotation_ok="+str(rotated_ok))
+  _hero.call("set_virtual_joystick_input",Vector2.ZERO)
+ if is_instance_valid(pivot): pivot.global_rotation = saved_pivot_rot
+ _hero.global_position = saved_pos
+ _hero.velocity = Vector3.ZERO
+ var mob := AuditCombatMob.new()
+ mob.name = "AuditFullTouchMonster"
+ _world.add_child(mob)
+ _track_node(mob)
+ mob.global_position = saved_pos+Vector3(0,0,-4)
+ combat.current_target = null
+ var monster_ok: bool = bool(hud.call("_handle_world_touch_candidate",mob)) and combat.current_target == mob and is_instance_valid(hud.get("_target_feedback_label")) and is_instance_valid(hud.get("_target_ground_marker")) and bool(hud.get("_target_health_hud").visible)
+ _record_touch_audit("WORLD_MONSTER_TARGET",monster_ok,"target_set="+str(combat.current_target==mob)+" marker="+str(is_instance_valid(hud.get("_target_ground_marker")))+" health_hud="+str(hud.get("_target_health_hud").visible))
+ var npc := Node3D.new()
+ npc.name = "AuditFullTouchNPC"
+ npc.set_meta("npc_id","TCGuide")
+ _world.add_child(npc)
+ _track_node(npc)
+ npc.global_position = saved_pos+Vector3(0,0,1)
+ var npc_registry: Dictionary = npcs.get("_npc_nodes").duplicate()
+ npc_registry["TCGuide"] = npc
+ npcs.set("_npc_nodes",npc_registry)
+ var npc_ok: bool = bool(hud.call("_handle_world_touch_candidate",npc)) and String(hud.get("_current_npc")) == "TCGuide"
+ _record_touch_audit("WORLD_NPC_INTERACTION",npc_ok,"npc="+String(hud.get("_current_npc"))+" window="+String(hud.get("_active_window")))
+ var gold_before := int(state.gold)
+ var potion_loot_before := int(state.get_item_count("HPPotion"))
+ var gold_drop := loot.call("spawn_drop",{"item_id":"Gold","item_type":"Gold","amount":2,"rarity":"Normal"},saved_pos) as Node3D
+ if is_instance_valid(gold_drop): _track_node(gold_drop)
+ var gold_loot_ok: bool = is_instance_valid(gold_drop) and bool(hud.call("_handle_world_touch_candidate",gold_drop)) and int(state.gold)==gold_before+2
+ var potion_drop := loot.call("spawn_drop",{"item_id":"HPPotion","item_type":"Potion","amount":1,"rarity":"Normal"},saved_pos) as Node3D
+ if is_instance_valid(potion_drop): _track_node(potion_drop)
+ var potion_loot_ok: bool = is_instance_valid(potion_drop) and bool(hud.call("_handle_world_touch_candidate",potion_drop)) and int(state.get_item_count("HPPotion"))==potion_loot_before+1
+ var loot_ok: bool = gold_loot_ok and potion_loot_ok and String(hud.get("_touch_notice").text).contains("HPPotion")
+ _record_touch_audit("WORLD_LOOT_PICKUP",loot_ok,"gold_delta="+str(int(state.gold)-gold_before)+" potion_delta="+str(int(state.get_item_count("HPPotion"))-potion_loot_before)+" notice="+String(hud.get("_touch_notice").text))
+ state.add_item("HPPotion",1)
+ var potion_index := -1
+ for i in range(state.inventory_slots.size()):
+  if String(state.inventory_slots[i].get("item_id",""))=="HPPotion": potion_index=i
+ if potion_index >= 0: hud.call("_show_item_tooltip","HPPotion",{"id":"HPPotion","name":"HPPotion","type":"Potion","description":"Restores HP."},{},1,potion_index,"")
+ var potion_tip: bool = is_instance_valid(hud.get("_tooltip_panel"))
+ var potion_before := int(state.get_item_count("HPPotion"))
+ if potion_index >= 0: hud.call("_tooltip_action_use",potion_index)
+ var potion_use: bool = potion_before > int(state.get_item_count("HPPotion"))
+ _record_touch_audit("TOOLTIP_POTION_USE",potion_tip and potion_use,"tooltip="+str(potion_tip)+" consumed="+str(potion_use))
+ settings.set_setting("auto_potion",true)
+ var hp_test_max := maxi(100,int(state.player_data.get("max_hp",100)))
+ state.player_data["max_hp"] = hp_test_max
+ state.player_data["hp"] = maxi(1,int(hp_test_max/4))
+ _hero.set("current_hp",int(state.player_data["hp"]))
+ state.add_item("HPPotion",1)
+ var hp_potions_before := int(state.get_item_count("HPPotion"))
+ settings.call("_try_auto_potion")
+ var auto_hp_ok: bool = int(state.get_item_count("HPPotion")) < hp_potions_before and int(state.player_data.get("hp",0)) > hp_test_max/2
+ state.player_data["max_mana"] = 100
+ state.player_data["mana"] = 20
+ _hero.set("current_mana",20)
+ state.add_item("MPPotion",1)
+ var mp_potions_before := int(state.get_item_count("MPPotion"))
+ settings.call("_try_auto_potion")
+ var auto_mp_ok: bool = int(state.get_item_count("MPPotion")) < mp_potions_before and int(state.player_data.get("mana",0)) > 50
+ _record_touch_audit("AUTO_POTION_HP_MP",auto_hp_ok and auto_mp_ok,"hp="+str(auto_hp_ok)+" mp="+str(auto_mp_ok))
+ state.add_item("Meteor",1)
+ var stone_index := -1
+ for i in range(state.inventory_slots.size()):
+  if String(state.inventory_slots[i].get("item_id",""))=="Meteor": stone_index=i
+ if stone_index >= 0: hud.call("_show_item_tooltip","Meteor",{"id":"Meteor","name":"Meteor","type":"UpgradeMaterial","description":"Upgrade stone."},{},1,stone_index,"")
+ var stone_tip: bool = is_instance_valid(hud.get("_tooltip_panel"))
+ if stone_tip: hud.call("_tooltip_action_upgrade","Meteor",stone_index)
+ var stone_action: bool = String(hud.get("_active_window"))=="ArtisanMaster" and String(hud.get("_selected_upgrade_item_id"))=="Meteor"
+ _record_touch_audit("TOOLTIP_STONE_UPGRADE",stone_tip and stone_action,"tooltip="+str(stone_tip)+" artisan="+str(stone_action))
+ var db := _root_node("GearDatabase")
+ state.player_data["class"] = "archer"
+ state.player_data["level"] = maxi(40,int(state.player_data.get("level",1)))
+ _hero.set("active_class","archer")
+ var original_weapon_id := String(saved_gear.get("weapon",{}).get("id",""))
+ var bow: Dictionary = db.get_item("bow_lv10_normal_p1") if db != null else {}
+ state.add_item("bow_lv10_normal_p1",1)
+ var bow_index := -1
+ for i in range(state.inventory_slots.size()):
+  if String(state.inventory_slots[i].get("item_id",""))=="bow_lv10_normal_p1": bow_index=i
+ if bow_index >= 0: hud.call("_show_item_tooltip","bow_lv10_normal_p1",bow,{},1,bow_index,"")
+ var gear_tip: bool = is_instance_valid(hud.get("_tooltip_panel"))
+ if gear_tip: hud.call("_tooltip_action_equip",bow_index)
+ var equip_ok: bool = String(gear.get_equipped("weapon").get("id",""))=="bow_lv10_normal_p1"
+ if equip_ok: hud.call("_tooltip_action_unequip","weapon")
+ var unequip_ok: bool = String(gear.get_equipped("weapon").get("id",""))==original_weapon_id
+ _record_touch_audit("TOOLTIP_EQUIP_UNEQUIP",gear_tip and equip_ok and unequip_ok,"tooltip="+str(gear_tip)+" equip="+str(equip_ok)+" unequip="+str(unequip_ok))
+ if bow.is_empty(): bow={"id":"bow_lv10_normal_p1","family":"bow","slot":"weapon","classes":["archer"]}
+ gear.equip_item("weapon",bow)
+ state.player_data["class"]="archer"
+ _hero.set("active_class","archer")
+ state.player_data["learned_skills"]=["scatter"]
+ state.player_data["mana"]=100
+ _hero.set("current_mana",100)
+ skills.cooldowns.erase("scatter")
+ hud.call("_show_skill_tooltip","scatter")
+ var skill_tip: bool = is_instance_valid(hud.get("_tooltip_panel"))
+ var mana_before := int(state.player_data.get("mana",0))
+ hud.call("_tooltip_action_cast","scatter")
+ var cast_ok: bool = int(state.player_data.get("mana",0))<mana_before and float(skills.cooldowns.get("scatter",0.0))>0.0 and mob.current_hp<mob.max_hp
+ var assign_ok: bool = bool(hud.call("_assign_skill_to_hotbar","scatter")) and state.player_data.get("skill_hotbar",[]).has("scatter")
+ hud.call("_refresh_hotbar_cooldowns")
+ var cooldown_ui_ok := false
+ var hotbar_buttons: Array = hud.get("_hotbar_skill_buttons")
+ for hotbar_index in range(hotbar_buttons.size()):
+  var hotbar_button := hotbar_buttons[hotbar_index] as Button
+  if String(hud.call("_get_hotbar_skill_id",hotbar_index)) == "scatter":
+   cooldown_ui_ok = hotbar_button.disabled and not hotbar_button.text.is_empty()
+ _record_touch_audit("TOOLTIP_SKILL_CAST_ASSIGN",skill_tip and cast_ok and assign_ok and cooldown_ui_ok,"tooltip="+str(skill_tip)+" cast="+str(cast_ok)+" assign="+str(assign_ok)+" cooldown_ui="+str(cooldown_ui_ok))
+ skills.cooldowns.erase("scatter")
+ state.player_data["mana"] = 100
+ _hero.set("current_mana",100)
+ settings.set_setting("auto_cast",true)
+ combat.combat_active = true
+ combat.current_target = mob
+ combat.set("_auto_skill_check_cooldown",0.0)
+ var mob_hp_before_auto := mob.current_hp
+ combat.call("_process",0.3)
+ var auto_cast_ok := int(state.player_data.get("mana",0)) < 100 and float(skills.cooldowns.get("scatter",0.0)) > 0.0 and mob.current_hp < mob_hp_before_auto
+ combat.combat_active = false
+ _record_touch_audit("AUTO_CAST_DURING_HUNT",auto_cast_ok,"mana="+str(state.player_data.get("mana",0))+" cooldown="+str(skills.cooldowns.get("scatter",0.0)))
+ var holder := VBoxContainer.new()
+ hud.add_child(holder)
+ var toggle_keys: Array[String] = ["auto_cast","auto_potion","auto_walk","auto_loot","show_names","show_damage_numbers","show_hp_bars","hide_simulated_players","music_muted","sfx_muted"]
+ var toggles_ok: bool = true
+ for key in toggle_keys:
+  var before := bool(settings.get_setting(key,false))
+  hud.call("_add_settings_toggle",holder,key,key)
+  var toggle := holder.get_child(holder.get_child_count()-1) as Button
+  var next_value := not before
+  hud.call("_on_settings_toggle",next_value,key,toggle)
+  var expected_color := Color(0.66,1.0,0.66) if next_value else Color(0.58,0.58,0.62)
+  toggles_ok = toggles_ok and bool(settings.get_setting(key,false))==next_value and toggle.button_pressed==next_value and toggle.modulate == expected_color
+  settings.set_setting(key,before)
+ _record_touch_audit("SETTINGS_TOGGLES",toggles_ok,"count="+str(toggle_keys.size()))
+ combat.combat_active = false
+ hud.call("_toggle_auto_combat")
+ var hunt_on: bool = combat.combat_active and bool(settings.get_setting("auto_hunt",false)) and String(hud.get("_auto_hunt_button").text)=="[ON]"
+ hud.call("_toggle_auto_combat")
+ var hunt_off: bool = not combat.combat_active and not bool(settings.get_setting("auto_hunt",true)) and String(hud.get("_auto_hunt_button").text)=="[OFF]"
+ _record_touch_audit("AUTO_HUNT_ON_OFF",hunt_on and hunt_off,"on="+str(hunt_on)+" off="+str(hunt_off))
+ var world_map := _root_node("WorldMapManager")
+ var city := String(world_map.get("current_city")) if world_map != null else "TwinCity"
+ settings.set_setting("auto_walk",true)
+ var destination := saved_pos+Vector3(10,0,0)
+ var walk_result: bool = await nav.navigate_to_position(city,destination)
+ var qa_snap_allowed := OS.get_environment("CI_CAPTURE") == "1"
+ var gradual: bool = walk_result and (bool(_hero.get("has_move_target")) and _hero.get("move_target").distance_to(destination)<0.1 and _hero.global_position.distance_to(saved_pos)<0.5 or qa_snap_allowed and _hero.global_position.distance_to(destination)<0.1)
+ settings.set_setting("auto_walk",false)
+ var blocked: bool = await nav.navigate_to_position(city,destination+Vector3(2,0,0))
+ _record_touch_audit("AUTO_WALK_PROGRESSIVE",gradual and not blocked,"gradual="+str(gradual)+" disabled_rejected="+str(not blocked))
+ var button := hud.call("_button","Touch",Callable(hud,"_toggle_window_menu")) as Button
+ hud.add_child(button)
+ hud.call("_on_button_touch_down",button)
+ var down_ok: bool = button.scale==Vector2(0.94,0.94)
+ hud.call("_on_button_touch_up",button)
+ _record_touch_audit("TOUCH_FEEDBACK",down_ok and button.scale==Vector2.ONE,"pressed="+str(down_ok))
+ settings.set("_values",saved_settings)
+ settings.save_settings()
+ settings.apply_audio_settings()
+ settings.apply_world_settings()
+ gear.equipped = saved_gear
+ for slot in saved_gear: gear.equipment_changed.emit(String(slot),saved_gear[slot])
+ state.player_data = saved_data
+ state.inventory_slots = saved_inventory
+ state.gold = saved_gold
+ state.exp = saved_exp
+ if economy != null: economy.set("gold",saved_global_gold)
+ state._sync_legacy_inventory()
+ state._sync_hero_runtime_stats()
+ state.save_game()
+ skills.cooldowns = saved_cooldowns
+ npcs.set("_npc_nodes",saved_npcs)
+ combat.combat_active = saved_combat
+ combat.current_target = saved_target
+ _hero.set("active_class",saved_active_class)
+ _hero.global_position = saved_pos
+ _hero.velocity = saved_vel
+ _hero.rotation = saved_hero_rot
+ _hero.set("move_target",saved_move_target)
+ _hero.set("has_move_target",saved_has_move_target)
+ _hero.call("set_virtual_joystick_input",saved_joystick)
+ if is_instance_valid(model): model.rotation.y = saved_model_rot
+ if is_instance_valid(pivot): pivot.global_rotation = saved_pivot_rot
+ hud.call("_close_tooltip")
+ hud.set("_pending_npc_interaction_id","")
+ hud.set("_pending_npc_node",null)
+ if is_instance_valid(holder): holder.queue_free()
+ if is_instance_valid(button): button.queue_free()
+ if is_instance_valid(mob): mob.queue_free()
+ if is_instance_valid(npc): npc.queue_free()
+ await process_frame
+ if not saved_window.is_empty(): hud.call("_open_window",saved_window)
+ else:
+  var layer := hud.get("_window_layer") as Control
+  if is_instance_valid(layer):
+   for child in layer.get_children(): child.queue_free()
+   hud.set("_active_window","")
+ print("FULL_TOUCH_BEHAVIOR_AUDIT: SUMMARY pass=",_touch_audit_passes," fail=",_touch_audit_failures," mode=enforce")
+ _touch_audit_passes = 0
+ _touch_audit_failures = 0
+
 func _finish() -> void:
  AssetLoader.clear_cached_prototypes()
  var players: Node = _root_node("SimulatedPlayersSystem")
@@ -803,5 +1069,5 @@ func _finish() -> void:
  if not cleanup_ok:
   _failures += 1
  print("[AUDIT_SUMMARY] findings=",_failures," checks=",_checks," mode=enforce")
- print("[AUDIT_COMPLETE] markers=AUDIT_AUTOLOADS,AUDIT_ANIIMO_PERF,AUDIT_CONTROLS_CAMERA,AUDIT_CONQUER_WORLDS,AUDIT_CONQUER_COMBAT,AUDIT_CONQUER_QUEST_UI,AUDIT_CONQUER_PROGRESSION,AUDIT_DEPS_AND_SIZE,AUDIT_DISK_SIZE,AUDIT_JOYSTICK,AUDIT_CAMERA,AUDIT_COLLISION,AUDIT_QUEST,AUDIT_CLEANUP")
+ print("[AUDIT_COMPLETE] markers=AUDIT_AUTOLOADS,AUDIT_ANIIMO_PERF,AUDIT_CONTROLS_CAMERA,AUDIT_CONQUER_WORLDS,AUDIT_CONQUER_COMBAT,AUDIT_CONQUER_QUEST_UI,AUDIT_CONQUER_PROGRESSION,AUDIT_DEPS_AND_SIZE,FULL_TOUCH_BEHAVIOR_AUDIT,AUDIT_DISK_SIZE,AUDIT_JOYSTICK,AUDIT_CAMERA,AUDIT_COLLISION,AUDIT_QUEST,AUDIT_CLEANUP")
  quit(1 if _failures > 0 else 0)

@@ -191,6 +191,7 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	data["rarity"]=rarity
 	data["drop_id"]=drop_id
 	data["lifetime"]=lifetime
+	model.set_meta("item_name",String(data.get("display_name",data.get("name",item_id))))
 	var vfx:=get_node_or_null("/root/AuraAndVFXManager")
 	if vfx!=null and vfx.has_method("attach_loot_aura"): vfx.attach_loot_aura(model,rarity,item_type)
 	_add_floating_name(model,data)

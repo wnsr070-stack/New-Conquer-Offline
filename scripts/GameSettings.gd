@@ -13,7 +13,10 @@ const DEFAULTS := {
     "hide_simulated_players": false,
     "camera_sensitivity": 1.0,
     "auto_loot": true,
-    "auto_potion": true
+    "auto_potion": true,
+    "auto_hunt": false,
+    "auto_cast": true,
+    "auto_walk": true
 }
 
 var _values: Dictionary = {}

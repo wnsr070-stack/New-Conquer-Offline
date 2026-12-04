@@ -44,6 +44,10 @@ func navigate_to_target(target_id: String) -> bool:
  var destination: Vector3 = directory[target_id].get("position",Vector3.ZERO)
  last_target_id = target_id
  if city_id == String(world_map.current_city):
+  var settings := get_node_or_null("/root/GameSettings")
+  if settings != null and not bool(settings.get_setting("auto_walk",true)):
+   print("WORLD_NAVIGATION_AUTO_WALK_DISABLED: target=",target_id)
+   return false
   _navigate_player_gradually(destination)
   return true
  navigation_in_progress = true
@@ -109,6 +113,10 @@ func navigate_to_position(city_id: String, destination: Vector3) -> bool:
  if world_map == null or not world_map.CITY_SCENES.has(city_id): return false
  if navigation_in_progress: return false
  if city_id == String(world_map.current_city):
+  var settings := get_node_or_null("/root/GameSettings")
+  if settings != null and not bool(settings.get_setting("auto_walk",true)):
+   print("WORLD_NAVIGATION_AUTO_WALK_DISABLED: city=",city_id)
+   return false
   _navigate_player_gradually(destination)
   return true
  navigation_in_progress = true

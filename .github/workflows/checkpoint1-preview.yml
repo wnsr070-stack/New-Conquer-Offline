@@ -1092,6 +1092,8 @@ jobs:
           grep -q "\\[AUDIT_DISK_SIZE\\]" artifacts/full_game_qa_audit.log
           grep -q "\\[AUDIT_CLEANUP\\].*cleanup_ok=true" artifacts/full_game_qa_audit.log
           grep -q "\\[AUDIT_SUMMARY\\] findings=0 .*mode=enforce" artifacts/full_game_qa_audit.log
+          grep -q "FULL_TOUCH_BEHAVIOR_AUDIT: SUMMARY .*fail=0 mode=enforce" artifacts/full_game_qa_audit.log
+          grep -q "FULL_TOUCH_BEHAVIOR_AUDIT: test=.* result=PASS" artifacts/full_game_qa_audit.log
           grep -q "\\[AUDIT_COMPLETE\\]" artifacts/full_game_qa_audit.log
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|ObjectDB instances leaked" artifacts/full_game_qa_audit.log
       - name: Upload full-game QA audit diagnostics

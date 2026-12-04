@@ -42,7 +42,9 @@ func _process(delta: float) -> void:
     hero.call("set_virtual_joystick_input",Vector2.ZERO)
   else:
    var target := current_target as Node3D
-   if _auto_skill_check_cooldown <= 0.0:
+   var game_settings := get_node_or_null("/root/GameSettings")
+   var auto_cast_enabled := game_settings == null or bool(game_settings.get_setting("auto_cast",true))
+   if auto_cast_enabled and _auto_skill_check_cooldown <= 0.0:
     var skill_system := get_node_or_null("/root/SkillSystem")
     if skill_system != null and skill_system.has_method("try_auto_cast"):
      skill_system.call("try_auto_cast",hero,target)

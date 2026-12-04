@@ -46,6 +46,17 @@ var _chat_channel := "world"
 var _selected_socket_index := 0
 var _selected_socket_gem := "DragonGem"
 var _simulated_chat_lines: Array[String] = []
+var _tooltip_overlay: Control
+var _tooltip_panel: PanelContainer
+var _touch_notice: Label
+var _target_health_hud: Label
+var _pending_npc_interaction_id := ""
+var _pending_npc_node: Node3D
+var _target_feedback_node: Node3D
+var _target_feedback_label: Label3D
+var _target_ground_marker: Label3D
+var _selected_upgrade_item_id := ""
+var _hotbar_skill_buttons: Array[Button] = []
 
 func _ready() -> void:
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -58,6 +69,11 @@ func _ready() -> void:
  var settings := _root_autoload("GameSettings")
  if settings != null and settings.has_method("apply_world_settings"):
   settings.apply_world_settings()
+ var combat := _root_autoload("CombatSystem")
+ if settings != null and bool(settings.get_setting("auto_hunt",false)) and combat != null:
+  combat.combat_active = true
+  _hero = _find_hero()
+  if _hero != null: combat.current_target = combat.find_nearest_target(_hero)
  _refresh_all()
  print("PHASE5A_MOBILE_HUD_READY: touch_ui=true inventory=40 warehouse=40 stack=100 character_slots=14 procedural_3d=false")
  if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
@@ -74,6 +90,7 @@ func _unhandled_input(event: InputEvent) -> void:
   screen_position = (event as InputEventMouseButton).position
  else:
   return
+ if is_instance_valid(_tooltip_overlay): return
  var camera := get_viewport().get_camera_3d()
  if camera == null: return
  var ray_origin := camera.project_ray_origin(screen_position)
@@ -81,17 +98,15 @@ func _unhandled_input(event: InputEvent) -> void:
  var query := PhysicsRayQueryParameters3D.create(ray_origin,ray_origin+ray_direction*250.0)
  query.collide_with_areas = true
  var hit := get_viewport().world_3d.direct_space_state.intersect_ray(query)
- if hit.is_empty(): return
- var candidate: Node = hit.get("collider") as Node
- while candidate != null:
-  if candidate.name == "MonsterActor" or candidate.has_method("is_dead"):
-   var combat := _root_autoload("CombatSystem")
-   if combat != null: combat.current_target = candidate
-   return
-  candidate = candidate.get_parent()
+ if not hit.is_empty() and _handle_world_touch_candidate(hit.get("collider") as Node):
+  get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
  _refresh_mount_button()
+ _refresh_auto_hunt_button()
+ _refresh_hotbar_cooldowns()
+ _refresh_world_target_feedback()
+ _process_pending_npc_interaction()
  _refresh_status()
  _refresh_minimap()
  if is_instance_valid(_character_preview_model) and not _character_preview_dragging:
@@ -348,13 +363,35 @@ func _build_hud() -> void:
  hp_orb.add_to_group("hud_orbs")
  bottom.add_child(hp_orb)
  for i in range(10):
-  var button:=_button("",_use_skill_at.bind(i))
+  var button:=_button("",_open_skill_tooltip_at.bind(i))
   button.custom_minimum_size=Vector2(skill_button_size,skill_button_size)
   button.size=Vector2(skill_button_size,skill_button_size)
   _apply_glass_round_style(button,8)
   _set_skill_button_icon(button,["bow","arrow","fire","lightning","speed","shield","sword","dagger","heal","poison"][i],"F%d"%(i+1))
+  button.set_meta("hotkey","F%d"%(i+1))
+  button.set_meta("hotbar_index",i)
+  _hotbar_skill_buttons.append(button)
   hot.add_child(button)
  bottom.add_child(hot)
+ _touch_notice = _label("")
+ _touch_notice.set_anchors_preset(Control.PRESET_CENTER_TOP)
+ _touch_notice.position = Vector2(-220,76)
+ _touch_notice.size = Vector2(440,42)
+ _touch_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ _touch_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+ _touch_notice.visible = false
+ _touch_notice.z_index = 90
+ _touch_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ root.add_child(_touch_notice)
+ _target_health_hud = _label("")
+ _target_health_hud.set_anchors_preset(Control.PRESET_CENTER_TOP)
+ _target_health_hud.position = Vector2(-220,122)
+ _target_health_hud.size = Vector2(440,34)
+ _target_health_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ _target_health_hud.visible = false
+ _target_health_hud.z_index = 89
+ _target_health_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ root.add_child(_target_health_hud)
  var mp_orb:=CrystalOrb.new()
  mp_orb.name="CrystalMPOrb"
  mp_orb.kind="MP"
@@ -602,6 +639,7 @@ func _open_artisan() -> void:
  _open_window("ArtisanMaster")
 
 func _open_window(window_name: String) -> void:
+ _close_tooltip()
  _active_window = window_name
  _cleanup_character_preview()
  for child in _window_layer.get_children(): child.queue_free()
@@ -699,15 +737,12 @@ func _build_skill_window(layout: VBoxContainer) -> void:
  var grid:=GridContainer.new()
  grid.columns=2
  layout.add_child(grid)
- var names: Array[String] =["Scatter","Fly","Arrow Rain","Rapid Fire","Cyclone","Superman","Shield","Dash","Poison","Meditation","Intensify","XP Skill","Fatal Strike","Revive"]
- for i in range(14):
-  var row:=VBoxContainer.new()
-  row.add_child(_label("%02d  %s" % [i+1,String(available[i]) if i<available.size() else names[i]]))
-  var xp:=ProgressBar.new()
-  xp.max_value=100
-  xp.custom_minimum_size=Vector2(260,10)
-  row.add_child(xp)
-  grid.add_child(row)
+ for skill_value in available:
+  var skill_id := String(skill_value)
+  var button := _button("✦ " + skill_id.replace("_"," ").capitalize(),_show_skill_tooltip.bind(skill_id))
+  button.custom_minimum_size = Vector2(250,48)
+  button.tooltip_text = "اضغط لعرض شرح المهارة واستخدامها أو تعيينها"
+  grid.add_child(button)
  layout.add_child(_label("Weapon & Skill Proficiency"))
 
 func _build_system_window(layout: VBoxContainer) -> void:
@@ -748,6 +783,9 @@ func _build_system_window(layout: VBoxContainer) -> void:
  _add_settings_slider(gameplay, "حساسية دوران الكاميرا", "camera_sensitivity", 0.2, 3.0, 0.1, "×")
  _add_settings_toggle(gameplay, "الالتقاط التلقائي للذهب والأغراض", "auto_loot")
  _add_settings_toggle(gameplay, "الجرعة التلقائية عند انخفاض الحياة أو الطاقة عن 50٪", "auto_potion")
+ _add_settings_toggle(gameplay, "إطلاق المهارات تلقائيًا أثناء الصيد", "auto_cast")
+ _add_settings_toggle(gameplay, "المشي التدريجي إلى الأهداف", "auto_walk")
+ _add_settings_toggle(gameplay, "الصيد التلقائي", "auto_hunt")
 
  var system := _settings_group(content, "إجراءات النظام")
  var return_button := _button("فك التعليق — العودة إلى مدينة التوأم", _return_to_twin_city)
@@ -816,24 +854,46 @@ func _on_settings_slider_changed(value: float, key: String, value_label: Label, 
 
 func _add_settings_toggle(parent: VBoxContainer, caption: String, key: String) -> void:
  var settings := _root_autoload("GameSettings")
- var check := CheckBox.new()
- check.text = caption
- check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- check.button_pressed = bool(settings.get_setting(key, true)) if settings != null else true
- check.toggled.connect(_on_settings_toggle.bind(key))
- parent.add_child(check)
+ var button := Button.new()
+ button.toggle_mode = true
+ button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ button.custom_minimum_size = Vector2(0,38)
+ button.set_meta("toggle_caption",caption)
+ var enabled := bool(settings.get_setting(key,true)) if settings != null else true
+ _apply_toggle_button_state(button,caption,enabled)
+ button.toggled.connect(_on_settings_toggle.bind(key,button))
+ _apply_touch_feedback(button)
+ parent.add_child(button)
 
-func _on_settings_toggle(enabled: bool, key: String) -> void:
+func _apply_toggle_button_state(button: Button,caption: String,enabled: bool) -> void:
+ if not is_instance_valid(button): return
+ button.set_pressed_no_signal(enabled)
+ button.text = caption + ("  [ON]" if enabled else "  [OFF]")
+ button.modulate = Color(0.66,1.0,0.66) if enabled else Color(0.58,0.58,0.62)
+
+func _on_settings_toggle(enabled: bool,key: String,button: Button = null) -> void:
  var settings := _root_autoload("GameSettings")
- if settings != null:
-  settings.set_setting(key, enabled)
+ if settings != null: settings.set_setting(key,enabled)
+ if key == "auto_hunt":
+  var combat := _root_autoload("CombatSystem")
+  if combat != null:
+   _hero = _find_hero()
+   combat.combat_active = enabled
+   if enabled and _hero != null: combat.current_target = combat.find_nearest_target(_hero)
+  _refresh_auto_hunt_button()
+ if is_instance_valid(button):
+  _apply_toggle_button_state(button,String(button.get_meta("toggle_caption",key)),enabled)
 
 func _add_settings_mute_button(parent: VBoxContainer, caption: String, key: String) -> void:
  var settings := _root_autoload("GameSettings")
- var button := _button("", _toggle_audio_mute.bind(key))
+ var button := Button.new()
+ button.toggle_mode = true
  var muted := bool(settings.get_setting(key, false)) if settings != null else false
- button.text = "إلغاء الكتم" if muted else "كتم"
+ button.set_meta("toggle_caption",caption)
  button.custom_minimum_size = Vector2(130, 32)
+ _apply_toggle_button_state(button,caption,muted)
+ button.toggled.connect(_on_settings_toggle.bind(key,button))
+ _apply_touch_feedback(button)
  var row := HBoxContainer.new()
  row.add_child(_label(caption))
  row.add_spacer(false)
@@ -842,12 +902,9 @@ func _add_settings_mute_button(parent: VBoxContainer, caption: String, key: Stri
 
 func _toggle_audio_mute(key: String) -> void:
  var settings := _root_autoload("GameSettings")
- if settings == null:
-  return
- var muted := not bool(settings.get_setting(key, false))
- settings.set_setting(key, muted)
- if _active_window == "System":
-  call_deferred("_open_window", "System")
+ if settings == null: return
+ settings.set_setting(key,not bool(settings.get_setting(key,false)))
+ if _active_window == "System": call_deferred("_open_window","System")
 
 func _on_graphics_quality_selected(index: int) -> void:
  var settings := _root_autoload("GameSettings")
@@ -911,7 +968,11 @@ func _select_inventory_item(index: int) -> void:
  var state := _root_autoload("GameState")
  if state == null or index < 0 or index >= state.inventory_slots.size(): return
  _selected_inventory_slot = index
+ var entry: Dictionary = state.inventory_slots[index]
+ var item_id := String(entry.get("item_id",""))
  _open_window("Inventory")
+ if not item_id.is_empty():
+  _show_item_tooltip(item_id,_get_item_data(item_id),entry.get("instance_data",{}),int(entry.get("count",1)),index,"")
 
 func _is_equipment_item(data: Dictionary) -> bool:
  var slot := String(data.get("slot",data.get("equipment_slot",""))).to_lower()
@@ -1017,6 +1078,7 @@ func _build_inventory(layout: VBoxContainer) -> void:
    quantity.add_theme_font_size_override("font_size",11)
    cell.add_child(quantity)
    cell.pressed.connect(_select_inventory_item.bind(index))
+  _apply_touch_feedback(cell)
   grid.add_child(cell)
  layout.add_child(_label("الحقيبة: %d / 40   |   الحد الأقصى للتكديس: ×100" % slots.size()))
  var details := VBoxContainer.new()
@@ -1268,6 +1330,7 @@ func _add_character_equipment_slot(column: VBoxContainer,slot: String,caption: S
   plus_label.add_theme_color_override("font_color",_rank_color_for_plus(int(item.get("plus",0))))
   cell.add_child(plus_label)
  cell.pressed.connect(_select_character_slot.bind(slot))
+ _apply_touch_feedback(cell)
  var caption_label := Label.new()
  caption_label.text = caption
  caption_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1313,7 +1376,14 @@ func _refresh_mount_button() -> void:
 
 func _select_character_slot(slot: String) -> void:
  _selected_equipment_slot = slot
+ var gear := _root_autoload("GearSystem")
+ var item: Dictionary = gear.get_equipped(slot) if gear != null else {}
  _open_window("Character")
+ if item.is_empty():
+  _show_item_tooltip(slot,{"id":slot,"name":slot.capitalize(),"slot":slot,"type":"Equipment","description":"خانة عتاد فارغة."},{},0,-1,slot)
+ else:
+  var item_id := String(item.get("id",item.get("item_id",slot)))
+  _show_item_tooltip(item_id,item,item,1,-1,slot)
 
 func _unequip_character_slot(slot: String) -> void:
  var gear := _root_autoload("GearSystem")
@@ -1448,6 +1518,8 @@ func _build_artisan(layout: VBoxContainer) -> void:
  layout.add_child(tabs)
  for tab in FORGE_TABS: tabs.add_child(_button(tab,_select_forge_tab.bind(tab)))
  layout.add_child(_label("ArtisanMaster — choose an equipped slot, then select an operation."))
+ if not _selected_upgrade_item_id.is_empty():
+  layout.add_child(_label("مادة التطوير المحددة: " + _selected_upgrade_item_id))
  for slot in ["weapon","armor","helmet","ring","necklace","boots","fan","tower","wing","crop","steed"]:
   layout.add_child(_button("Upgrade " + slot,_forge_operation.bind(slot)))
  layout.add_child(_label("Socket selection"))
@@ -1508,7 +1580,10 @@ func _forge_operation(slot: String) -> void:
    if sockets.size() > _selected_socket_index: forge.socket_gem(_selected_socket_gem,_selected_socket_index,slot)
   "Refinery": forge.refine_equipment(slot)
   "Anima": forge.upgrade_anima()
-  _: forge.compose_plus(slot,"Plus1Stone")
+  _:
+   var material_id := _selected_upgrade_item_id if not _selected_upgrade_item_id.is_empty() else "Plus1Stone"
+   var result: Dictionary = forge.compose_plus(slot,material_id)
+   if bool(result.get("ok",false)): _selected_upgrade_item_id = ""
  _open_window("ArtisanMaster")
 
 func _refine_selected_slot() -> void:
@@ -1814,15 +1889,40 @@ func _use_primary_skill() -> void:
 func _use_secondary_skill() -> void:
  _use_skill_at(1)
 
-func _use_skill_at(index: int) -> void:
+func _get_hotbar_skill_id(index: int) -> String:
+ var state := _root_autoload("GameState")
+ var hotbar: Array = state.player_data.get("skill_hotbar",[]) if state != null else []
+ if index >= 0 and index < hotbar.size() and hotbar[index] != null and not String(hotbar[index]).is_empty():
+  return String(hotbar[index])
  var skills := _root_autoload("SkillSystem")
  _hero = _find_hero()
- if skills == null or _hero == null: return
- var available: Array = skills.get_available_skills(_hero)
- if index < available.size():
-  var combat := _root_autoload("CombatSystem")
-  var target: Node3D = combat.find_nearest_target(_hero) if combat != null else null
-  skills.use_skill(_hero,String(available[index]),target)
+ var available: Array = skills.get_available_skills(_hero) if skills != null and _hero != null else []
+ return String(available[index]) if index >= 0 and index < available.size() else ""
+
+func _open_skill_tooltip_at(index: int) -> void:
+ var skill_id := _get_hotbar_skill_id(index)
+ if skill_id.is_empty(): return
+ _cast_skill(skill_id)
+ _show_skill_tooltip(skill_id)
+
+func _use_skill_at(index: int) -> void:
+ var skill_id := _get_hotbar_skill_id(index)
+ if not skill_id.is_empty(): _cast_skill(skill_id)
+
+func _cast_skill(skill_id: String) -> bool:
+ var skills := _root_autoload("SkillSystem")
+ _hero = _find_hero()
+ if skills == null or _hero == null: return false
+ var combat := _root_autoload("CombatSystem")
+ var target: Node3D = combat.current_target if combat != null and is_instance_valid(combat.current_target) else combat.find_nearest_target(_hero) if combat != null else null
+ var result: Dictionary = skills.use_skill(_hero,skill_id,target)
+ if bool(result.get("ok",false)):
+  _refresh_status()
+  _show_touch_notice("تم إطلاق " + skill_id.replace("_"," "))
+  _refresh_hotbar_cooldowns()
+  return true
+ _show_touch_notice("تعذر إطلاق المهارة: " + String(result.get("reason","غير جاهزة")))
+ return false
 
 func _jump() -> void:
  _hero = _find_hero()
@@ -1832,9 +1932,11 @@ func _jump() -> void:
 
 func _toggle_auto_combat() -> void:
  var combat := _root_autoload("CombatSystem")
+ var settings := _root_autoload("GameSettings")
  _hero = _find_hero()
  if combat == null or _hero == null: return
  combat.combat_active = not combat.combat_active
+ if settings != null: settings.set_setting("auto_hunt",combat.combat_active)
  if combat.combat_active: combat.current_target = combat.find_nearest_target(_hero)
  _refresh_auto_hunt_button()
 
@@ -1842,9 +1944,10 @@ func _refresh_auto_hunt_button() -> void:
  if not is_instance_valid(_auto_hunt_button): return
  var combat:=_root_autoload("CombatSystem")
  var active:=combat!=null and bool(combat.combat_active)
+ _auto_hunt_button.text = "[ON]" if active else "[OFF]"
  _apply_glass_round_style(_auto_hunt_button,14)
- _auto_hunt_button.modulate=Color(0.82,1.0,0.68) if active else Color.WHITE
- _auto_hunt_button.tooltip_text="صيد تلقائي: يعمل" if active else "صيد تلقائي: متوقف"
+ _auto_hunt_button.modulate=Color(0.62,1.0,0.62) if active else Color(0.55,0.55,0.58)
+ _auto_hunt_button.tooltip_text="Auto-Hunt [ON]" if active else "Auto-Hunt [OFF]"
 
 func _on_joystick_input(event: InputEvent) -> void:
  var joystick := get_tree().root.find_child("VirtualJoystick",true,false) as Control
@@ -2056,11 +2159,368 @@ func _button(caption: String,callback: Callable) -> Button:
  button.custom_minimum_size = Vector2(70,34)
  _apply_button_skin(button,false)
  button.pressed.connect(callback)
+ _apply_touch_feedback(button)
  return button
+
+func _apply_touch_feedback(button: Button) -> void:
+ if not is_instance_valid(button): return
+ button.button_down.connect(_on_button_touch_down.bind(button))
+ button.button_up.connect(_on_button_touch_up.bind(button))
+
+func _on_button_touch_down(button: Button) -> void:
+ if is_instance_valid(button):
+  button.scale = Vector2(0.94,0.94)
+  button.modulate = Color(1.0,0.82,0.48)
+
+func _on_button_touch_up(button: Button) -> void:
+ if is_instance_valid(button):
+  button.scale = Vector2.ONE
+  button.modulate = Color.WHITE
 func _label(caption: String) -> Label:
  var label := Label.new()
  label.text = _arabic(caption)
  return label
+
+func _is_upgrade_material(item_id: String) -> bool:
+ var key := item_id.to_lower()
+ return key in ["meteor","dragonball"] or key.begins_with("plus") or key.contains("gem") or key.contains("stone")
+
+func _quality_color(quality: String) -> Color:
+ match quality.to_lower():
+  "refined": return Color(0.28,0.66,1.0)
+  "unique": return Color(0.30,1.0,0.45)
+  "elite": return Color(1.0,0.28,0.22)
+  "super": return Color(1.0,0.78,0.18)
+  _: return Color(0.88,0.88,0.88)
+
+func _close_tooltip() -> void:
+ if is_instance_valid(_tooltip_overlay): _tooltip_overlay.queue_free()
+ _tooltip_overlay = null
+ _tooltip_panel = null
+
+func _on_tooltip_overlay_input(event: InputEvent) -> void:
+ var pressed := event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed
+ pressed = pressed or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT)
+ var touch_position := Vector2.ZERO
+ if event is InputEventScreenTouch: touch_position = (event as InputEventScreenTouch).position
+ elif event is InputEventMouseButton: touch_position = (event as InputEventMouseButton).position
+ if pressed and is_instance_valid(_tooltip_panel) and not _tooltip_panel.get_global_rect().has_point(touch_position):
+  _close_tooltip()
+
+func _tooltip_line(parent: VBoxContainer,text_value: String,color_value: Color = Color(0.88,0.88,0.88)) -> void:
+ var label := _label(text_value)
+ label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+ label.add_theme_color_override("font_color",color_value)
+ parent.add_child(label)
+
+func _show_item_tooltip(item_id: String,data: Dictionary,instance_data: Dictionary = {},quantity: int = 1,slot_index: int = -1,equipped_slot: String = "") -> void:
+ _close_tooltip()
+ var merged := data.duplicate(true)
+ for key in instance_data: merged[key] = instance_data[key]
+ var quality := String(merged.get("quality","Normal"))
+ var plus := int(merged.get("plus",0))
+ var overlay := Control.new()
+ overlay.name = "TouchTooltipOverlay"
+ overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+ overlay.z_index = 110
+ overlay.gui_input.connect(_on_tooltip_overlay_input)
+ add_child(overlay)
+ _tooltip_overlay = overlay
+ var shade := ColorRect.new()
+ shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ shade.color = Color(0.0,0.0,0.0,0.62)
+ shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ overlay.add_child(shade)
+ var panel := PanelContainer.new()
+ panel.name = "TouchTooltipPanel"
+ panel.set_anchors_preset(Control.PRESET_CENTER)
+ panel.position = Vector2(-235.0,-270.0)
+ panel.size = Vector2(470.0,540.0)
+ panel.custom_minimum_size = Vector2(470.0,540.0)
+ panel.mouse_filter = Control.MOUSE_FILTER_STOP
+ panel.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.035,0.028,0.022,0.99),_quality_color(quality),3))
+ overlay.add_child(panel)
+ _tooltip_panel = panel
+ var content := VBoxContainer.new()
+ content.add_theme_constant_override("separation",8)
+ panel.add_child(content)
+ var heading := HBoxContainer.new()
+ content.add_child(heading)
+ heading.add_child(_make_item_icon(merged,plus,Vector2(58,58)))
+ var title_column := VBoxContainer.new()
+ title_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ heading.add_child(title_column)
+ _tooltip_line(title_column,String(merged.get("display_name",merged.get("name",_item_display_name(item_id)))),_quality_color(quality))
+ _tooltip_line(title_column,"الجودة: %s  |  التطوير: +%d" % [quality,plus],_quality_color(quality))
+ _tooltip_line(content,"النوع: %s  |  الكمية: %d" % [String(merged.get("type",merged.get("slot","Item"))),quantity])
+ _tooltip_line(content,"المستوى المطلوب: %d" % int(merged.get("level_min",merged.get("level",1))))
+ var sockets: Array = merged.get("sockets",[])
+ for socket_index in range(2):
+  var socket_value: Variant = sockets[socket_index] if socket_index < sockets.size() else {}
+  var gem_name := String(socket_value.get("gem_id",socket_value.get("id","فارغ"))) if socket_value is Dictionary else String(socket_value) if not String(socket_value).is_empty() else "فارغ"
+  _tooltip_line(content,"Socket %d: %s" % [socket_index+1,gem_name])
+ var gem_bonuses: Dictionary = merged.get("gem_bonuses",{})
+ var physical_attack := int(merged.get("attack_bonus",merged.get("base_attack",0))) + int(gem_bonuses.get("attack",0))
+ var magical_attack := int(merged.get("magic_attack",merged.get("magic_attack_bonus",0))) + int(gem_bonuses.get("magic_attack",0))
+ var physical_defense := int(merged.get("defense_bonus",merged.get("base_defense",0))) + int(gem_bonuses.get("defense",0))
+ var magical_defense := int(merged.get("magic_defense",merged.get("magic_defense_bonus",0))) + int(gem_bonuses.get("magic_defense",0))
+ var hp_stat := int(merged.get("max_hp_bonus",merged.get("hp_bonus",0))) + int(gem_bonuses.get("max_hp",0))
+ var mp_stat := int(merged.get("max_mana_bonus",merged.get("max_mp_bonus",merged.get("mp_bonus",0)))) + int(gem_bonuses.get("max_mana",0))
+ _tooltip_line(content,"P-Atk: %d  |  M-Atk: %d" % [physical_attack,magical_attack])
+ _tooltip_line(content,"P-Def: %d  |  M-Def: %d" % [physical_defense,magical_defense])
+ _tooltip_line(content,"HP: +%d  |  MP: +%d" % [hp_stat,mp_stat])
+ _tooltip_line(content,String(merged.get("description","لا يوجد وصف إضافي لهذا العنصر.")))
+ var actions := HBoxContainer.new()
+ content.add_child(actions)
+ if not equipped_slot.is_empty():
+  if gear_item_is_equipped(equipped_slot): actions.add_child(_button("خلع / Unequip",_tooltip_action_unequip.bind(equipped_slot)))
+ elif _is_equipment_item(merged):
+  if slot_index >= 0: actions.add_child(_button("ارتداء / Equip",_tooltip_action_equip.bind(slot_index)))
+ elif item_id in ["HPPotion","MPPotion","Panacea"]:
+  if slot_index >= 0: actions.add_child(_button("استخدام / Use",_tooltip_action_use.bind(slot_index)))
+ elif _is_upgrade_material(item_id):
+  actions.add_child(_button("تطوير / Upgrade",_tooltip_action_upgrade.bind(item_id,slot_index)))
+ actions.add_child(_button("إغلاق",_close_tooltip))
+ print("TOUCH_TOOLTIP_OPENED: item=",item_id," quality=",quality," plus=",plus," sockets=",sockets.size()," quantity=",quantity)
+
+func gear_item_is_equipped(slot: String) -> bool:
+ var gear := _root_autoload("GearSystem")
+ return gear != null and not gear.get_equipped(slot).is_empty()
+
+func _tooltip_action_equip(index: int) -> void:
+ _close_tooltip()
+ _equip_inventory_item(index)
+
+func _tooltip_action_unequip(slot: String) -> void:
+ _close_tooltip()
+ _unequip_character_slot(slot)
+
+func _tooltip_action_use(index: int) -> void:
+ _close_tooltip()
+ _use_inventory_item(index)
+
+func _tooltip_action_upgrade(item_id: String,index: int) -> void:
+ _selected_inventory_slot = index
+ _selected_upgrade_item_id = item_id
+ if item_id == "Meteor": _current_role = "Level"
+ elif item_id == "DragonBall": _current_role = "Quality"
+ elif item_id.to_lower().contains("gem"):
+  _current_role = "Sockets"
+  _selected_socket_gem = item_id
+ else: _current_role = "Plus +1…+12"
+ _close_tooltip()
+ _open_window("ArtisanMaster")
+ _show_touch_notice("تم تحديد مادة التطوير: " + item_id)
+
+func _skill_description(skill_id: String,data: Dictionary) -> String:
+ var descriptions := {"scatter":"إطلاق مجموعة سهام تصيب عدة أهداف أمام البطل.","rapid_fire":"إطلاق عدة سهام متتابعة على الهدف المحدد.","blade_tempest":"هجوم دائري سريع بالخناجر حول الهدف.","kinetic_spark":"ضربة خنجر مركزة ذات ضرر مرتفع.","thunder":"صاعقة سحرية تصيب هدفًا واحدًا.","tornado":"عاصفة سحرية تصيب مجموعة من الأعداء.","cure":"استعادة جزء من نقاط الحياة.","arrow_rain":"مطر من السهام يغطي منطقة محددة."}
+ return String(data.get("description",descriptions.get(skill_id,"تأثير قتالي خاص بهذه المهارة.")))
+
+func _show_skill_tooltip(skill_id: String) -> void:
+ var skills := _root_autoload("SkillSystem")
+ if skills == null or not skills.SKILL_DATA.has(skill_id): return
+ _close_tooltip()
+ var data: Dictionary = skills.SKILL_DATA[skill_id]
+ var state := _root_autoload("GameState")
+ var levels: Dictionary = state.player_data.get("skill_levels",{}) if state != null else {}
+ var skill_level := int(levels.get(skill_id,1))
+ var cost_type := String(data.get("cost_type","none")).to_upper()
+ var cost := int(data.get("cost",0))
+ var cooldown := float(data.get("cooldown",0.0))
+ var overlay := Control.new()
+ overlay.name = "TouchTooltipOverlay"
+ overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+ overlay.z_index = 110
+ overlay.gui_input.connect(_on_tooltip_overlay_input)
+ add_child(overlay)
+ _tooltip_overlay = overlay
+ var shade := ColorRect.new()
+ shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ shade.color = Color(0.0,0.0,0.0,0.62)
+ shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ overlay.add_child(shade)
+ var panel := PanelContainer.new()
+ panel.name = "TouchTooltipPanel"
+ panel.set_anchors_preset(Control.PRESET_CENTER)
+ panel.position = Vector2(-235.0,-210.0)
+ panel.size = Vector2(470.0,420.0)
+ panel.custom_minimum_size = Vector2(470.0,420.0)
+ panel.mouse_filter = Control.MOUSE_FILTER_STOP
+ panel.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.035,0.028,0.022,0.99),Color(0.88,0.67,0.27),3))
+ overlay.add_child(panel)
+ _tooltip_panel = panel
+ var content := VBoxContainer.new()
+ content.add_theme_constant_override("separation",10)
+ panel.add_child(content)
+ _tooltip_line(content,"✦ " + skill_id.replace("_"," ").capitalize(),Color(1.0,0.82,0.38))
+ _tooltip_line(content,"المستوى: %d  |  النوع: %s" % [skill_level,"Passive" if bool(data.get("passive",false)) else "Active"])
+ _tooltip_line(content,"التأثير: %s" % String(data.get("kind","active")))
+ _tooltip_line(content,"استهلاك %s: %d" % [cost_type,cost])
+ _tooltip_line(content,"زمن إعادة الاستخدام: %.1f ثانية" % cooldown)
+ _tooltip_line(content,_skill_description(skill_id,data))
+ var actions := HBoxContainer.new()
+ content.add_child(actions)
+ var cast_button := _button("إطلاق / Cast",_tooltip_action_cast.bind(skill_id))
+ var current_cooldown := float(skills.cooldowns.get(skill_id,0.0))
+ cast_button.disabled = current_cooldown > 0.0
+ if current_cooldown > 0.0: cast_button.text = "Cooldown %.1fs" % current_cooldown
+ actions.add_child(cast_button)
+ actions.add_child(_button("تعيين في الشريط",_tooltip_action_assign.bind(skill_id)))
+ actions.add_child(_button("إغلاق",_close_tooltip))
+ print("TOUCH_SKILL_TOOLTIP_OPENED: id=",skill_id," level=",skill_level," cost=",cost," cooldown=",cooldown)
+
+func _tooltip_action_cast(skill_id: String) -> void:
+ _close_tooltip()
+ _cast_skill(skill_id)
+
+func _tooltip_action_assign(skill_id: String) -> void:
+ _assign_skill_to_hotbar(skill_id)
+ _show_touch_notice("تم تعيين المهارة في الشريط: " + skill_id)
+ _close_tooltip()
+
+func _assign_skill_to_hotbar(skill_id: String) -> bool:
+ var state := _root_autoload("GameState")
+ if state == null: return false
+ var hotbar: Array = state.player_data.get("skill_hotbar",[]).duplicate()
+ if hotbar.size() < 10: hotbar.resize(10)
+ var index := -1
+ for slot_index in range(hotbar.size()):
+  if hotbar[slot_index] == null or String(hotbar[slot_index]).is_empty():
+   index = slot_index
+   break
+ if index < 0: index = 0
+ hotbar[index] = skill_id
+ state.player_data["skill_hotbar"] = hotbar
+ state.save_game()
+ _refresh_hotbar_cooldowns()
+ return true
+
+func _refresh_hotbar_cooldowns() -> void:
+ var skills := _root_autoload("SkillSystem")
+ for index in range(_hotbar_skill_buttons.size()):
+  var button := _hotbar_skill_buttons[index]
+  if not is_instance_valid(button): continue
+  var skill_id := _get_hotbar_skill_id(index)
+  var remaining := float(skills.cooldowns.get(skill_id,0.0)) if skills != null and not skill_id.is_empty() else 0.0
+  button.text = ("%.0f" % ceilf(remaining)) if remaining > 0.0 else String(button.get_meta("hotkey",""))
+  button.modulate = Color(0.55,0.55,0.58) if remaining > 0.0 else Color.WHITE
+  button.tooltip_text = skill_id + ("  %.1fs" % remaining if remaining > 0.0 else " — اضغط للشرح")
+
+func _show_touch_notice(message: String) -> void:
+ if not is_instance_valid(_touch_notice): return
+ _touch_notice.text = message
+ _touch_notice.visible = true
+ await get_tree().create_timer(1.6).timeout
+ if is_instance_valid(_touch_notice): _touch_notice.visible = false
+
+func _node_has_property(node: Object,property_name: String) -> bool:
+ if node == null or not is_instance_valid(node): return false
+ for property in node.get_property_list():
+  if String(property.name) == property_name: return true
+ return false
+
+func _handle_world_touch_candidate(candidate: Node) -> bool:
+ var cursor := candidate
+ while cursor != null:
+  if cursor.has_meta("loot_drop_id"):
+   var loot := _root_autoload("LootDropManager")
+   var drop_id := String(cursor.get_meta("loot_drop_id"))
+   if loot != null and loot.has_method("collect_drop") and bool(loot.collect_drop(drop_id)):
+    _show_touch_notice("تم التقاط الغنيمة: " + String(cursor.get_meta("item_name",drop_id)))
+    return true
+  if cursor.has_meta("npc_id") and cursor is Node3D:
+   var npc_id := String(cursor.get_meta("npc_id"))
+   var hero := _find_hero()
+   var npc := cursor as Node3D
+   var npcs := _root_autoload("NPCMerchantSystem")
+   var world := _root_autoload("WorldMapManager")
+   if hero != null and npcs != null:
+    if hero.global_position.distance_to(npc.global_position) <= float(npcs.INTERACTION_RADIUS):
+     return bool(npcs.interact(npc_id))
+    var nav := _root_autoload("WorldNavigationSystem")
+    if nav != null and world != null:
+     _pending_npc_interaction_id = npc_id
+     _pending_npc_node = npc
+     var nav_started := bool(nav.navigate_to_position(String(world.current_city),npc.global_position))
+     if not nav_started:
+      _pending_npc_interaction_id = ""
+      _pending_npc_node = null
+     return nav_started
+  if cursor.has_method("is_dead") and cursor is Node3D:
+   var combat := _root_autoload("CombatSystem")
+   if combat != null and combat.has_method("_is_alive_monster") and bool(combat.call("_is_alive_monster",cursor)):
+    combat.current_target = cursor
+    if combat.has_signal("target_changed"): combat.target_changed.emit(cursor)
+    _show_world_target_feedback(cursor as Node3D)
+    _show_touch_notice("الهدف المحدد: " + String(cursor.name))
+    return true
+  cursor = cursor.get_parent()
+ return false
+
+func _show_world_target_feedback(target: Node3D) -> void:
+ if is_instance_valid(_target_feedback_node) and _target_feedback_node != target:
+  if is_instance_valid(_target_feedback_label): _target_feedback_label.queue_free()
+  if is_instance_valid(_target_ground_marker): _target_ground_marker.queue_free()
+ _target_feedback_node = target
+ if not is_instance_valid(_target_feedback_label) or _target_feedback_label.get_parent() != target:
+  _target_feedback_label = Label3D.new()
+  _target_feedback_label.name = "TouchTargetHealthMarker"
+  _target_feedback_label.position = Vector3(0.0,3.1,0.0)
+  _target_feedback_label.font_size = 28
+  _target_feedback_label.outline_size = 8
+  _target_feedback_label.modulate = Color(1.0,0.35,0.22)
+  target.add_child(_target_feedback_label)
+ if not is_instance_valid(_target_ground_marker) or _target_ground_marker.get_parent() != target:
+  _target_ground_marker = Label3D.new()
+  _target_ground_marker.name = "TouchTargetGroundMarker"
+  _target_ground_marker.text = "◎"
+  _target_ground_marker.position = Vector3(0.0,0.18,0.0)
+  _target_ground_marker.font_size = 52
+  _target_ground_marker.pixel_size = 0.008
+  _target_ground_marker.outline_size = 6
+  _target_ground_marker.modulate = Color(1.0,0.78,0.20)
+  target.add_child(_target_ground_marker)
+ _refresh_world_target_feedback()
+
+func _refresh_world_target_feedback() -> void:
+ if not is_instance_valid(_target_feedback_node):
+  _target_feedback_node = null
+  _target_feedback_label = null
+  _target_ground_marker = null
+  if is_instance_valid(_target_health_hud): _target_health_hud.visible = false
+  return
+ var combat := _root_autoload("CombatSystem")
+ if combat == null or combat.current_target != _target_feedback_node:
+  if is_instance_valid(_target_feedback_label): _target_feedback_label.queue_free()
+  if is_instance_valid(_target_ground_marker): _target_ground_marker.queue_free()
+  _target_feedback_label = null
+  _target_ground_marker = null
+  _target_feedback_node = null
+  if is_instance_valid(_target_health_hud): _target_health_hud.visible = false
+  return
+ if is_instance_valid(_target_feedback_label):
+  var hp := int(_target_feedback_node.get("current_hp")) if _node_has_property(_target_feedback_node,"current_hp") else 0
+  var max_hp := int(_target_feedback_node.get("max_hp")) if _node_has_property(_target_feedback_node,"max_hp") else 0
+  _target_feedback_label.text = "◆ TARGET  %s  %d/%d" % [_target_feedback_node.name,hp,max_hp]
+  if is_instance_valid(_target_health_hud):
+   _target_health_hud.text = "%s   HP %d / %d" % [_target_feedback_node.name,hp,max_hp]
+   _target_health_hud.visible = true
+
+func _process_pending_npc_interaction() -> void:
+ if _pending_npc_interaction_id.is_empty(): return
+ if not is_instance_valid(_pending_npc_node):
+  _pending_npc_interaction_id = ""
+  _pending_npc_node = null
+  return
+ var hero := _find_hero()
+ var npcs := _root_autoload("NPCMerchantSystem")
+ if hero != null and npcs != null and hero.global_position.distance_to(_pending_npc_node.global_position) <= float(npcs.INTERACTION_RADIUS):
+  var npc_id := _pending_npc_interaction_id
+  _pending_npc_interaction_id = ""
+  _pending_npc_node = null
+  npcs.interact(npc_id)
 
 func _run_mobile_hud_preview() -> void:
  await get_tree().process_frame
