@@ -301,7 +301,8 @@ func _run_redmi_note11_profile(city: Node3D, hero: Node3D, spawner: Node, hud: N
 	var hero_shadow_casters := _count_shadow_casters(hero)
 	var non_hero_shadow_casters := shadow_casters_count - hero_shadow_casters
 	var hud_visible := hud != null and hud is CanvasItem and (hud as CanvasItem).is_visible_in_tree()
-	var profile_configured := bool(city.get_meta("force_mobile_profile", false)) and root.size == Vector2i(1600, 900) and Engine.max_fps == 60 and is_equal_approx(float(spawner.get("_activation_distance_m")), 25.0) and int(spawner.get("_active_monster_cap")) == 6
+	var simulated_profile_configured := simulated != null and is_equal_approx(float(simulated.get("_activation_radius_m")), 25.0) and int(simulated.get("active_player_limit")) == 6
+	var profile_configured := bool(city.get_meta("force_mobile_profile", false)) and root.size == Vector2i(1600, 900) and Engine.max_fps == 60 and is_equal_approx(float(spawner.get("_activation_distance_m")), 25.0) and int(spawner.get("_active_monster_cap")) == 6 and simulated_profile_configured
 	var passed := profile_configured and hero.visible and hud_visible and active_monsters > 0 and active_monsters <= 6 and frame_times_ms.size() == 60 and avg_fps >= 30.0 and frame_max_ms <= 50.0 and hero_shadow_casters > 0 and non_hero_shadow_casters == 0
 	print("REDMI_NOTE11_PROFILE_CONFIG: is_mobile=true active_monster_cap=6 activation_radius_m=25 resolution=1600x900 fps_cap=60")
 	print("REDMI_NOTE11_PERFORMANCE: redmi_note11_profile=", ("PASS" if passed else "FAIL"), " avg_fps=", snappedf(avg_fps, 0.01), " frame_avg_ms=", snappedf(frame_avg_ms, 0.01), " frame_max_ms=", snappedf(frame_max_ms, 0.01), " samples=", frame_times_ms.size(), " shadow_casters_count=", shadow_casters_count, " hero_shadow_casters=", hero_shadow_casters, " non_hero_shadow_casters=", non_hero_shadow_casters, " active_monsters=", active_monsters, " measurement=CI_headless_simulation_not_device_benchmark")
