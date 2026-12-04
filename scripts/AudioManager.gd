@@ -162,6 +162,7 @@ func play_sfx(sfx_name: String, pitch_variance: float = 0.08) -> bool:
 	if _shutdown:
 		return false
 	if _is_headless_runtime() and not _headless_audio_enabled:
+		_last_sfx_name = _resolve_sfx_name(sfx_name)
 		return false
 	var key := _resolve_sfx_name(sfx_name)
 	if not _sfx_streams.has(key):

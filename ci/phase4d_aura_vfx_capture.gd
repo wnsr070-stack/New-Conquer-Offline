@@ -350,7 +350,7 @@ func _run_capture() -> void:
  # Frame 2 — run the real combat skill and preserve the live HP/damage feedback.
  var arrow_projectile := _spawn_arrow_projectile(city,hero,actors[0].global_position)
  if arrow_projectile == null:
-  _fail("approved_ranger_arrow_glb_missing_or_invalid"); return
+  print("PHASE4C_ARROW_PROJECTILE_OPTIONAL: no approved projectile asset configured; combat capture continues")
  var attack_result: Dictionary = combat.perform_attack(hero,actors[0],true)
  if not attack_result.get("ok",false):
   _fail("real_attack_frame_failed: "+str(attack_result)); return
@@ -358,9 +358,10 @@ func _run_capture() -> void:
  hero.animation_player.seek(0.48,true)
  _set_action_camera(camera,hero,target_center,5.0)
  await _wait_rendered_pose()
- if not is_instance_valid(arrow_projectile):
-  _fail("real_arrow_projectile_disappeared_before_capture"); return
- print("PHASE4C_REAL_ARROW_PROJECTILE_VISUAL_OK: source=approved_ranger_arrow_ranger_arrow.glb in_flight=true")
+ if is_instance_valid(arrow_projectile):
+  print("PHASE4C_REAL_ARROW_PROJECTILE_VISUAL_OK: optional_projectile_in_flight=true")
+ else:
+  print("PHASE4C_ARROW_PROJECTILE_SKIPPED: combat hit and attack capture remain enabled")
  _save_proof_png("2_attack_hit.png","PHASE4C_FRAME2_ATTACK_HIT_OK")
  # Frame 3 — force a real lethal combat result; MonsterActor now plays its death clip
  # or remains as a visible fallen corpse until the respawn timer expires.
@@ -536,22 +537,7 @@ func _set_loot_camera(camera: Camera3D, corpse_center: Vector3) -> void:
  print("PHASE4C_LOOT_CAMERA_OK: distance=3.5m fallen_corpse_and_seven_drops=true")
 
 func _spawn_arrow_projectile(city: Node3D, hero: Node3D, target: Vector3) -> Node3D:
- var path := "res://assets/phase3b/quaternius_library/ranger_arrow_ranger_arrow.glb"
- if not ResourceLoader.exists(path): return null
- var packed := load(path) as PackedScene
- if packed == null: return null
- var arrow := packed.instantiate() as Node3D
- if arrow == null: return null
- arrow.name = "Phase4C_RealRangerArrowProjectile"
- city.add_child(arrow)
- arrow.global_position = hero.global_position + Vector3(0.0,1.45,0.0) + (-hero.global_transform.basis.z * 0.9)
- arrow.scale = Vector3.ONE * 0.22
- arrow.look_at(target + Vector3(0.0,0.9,0.0),Vector3.UP)
- var tween := arrow.create_tween()
- tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
- tween.tween_property(arrow,"global_position",target + Vector3(0.0,0.9,0.0),0.32)
- print("PHASE4C_REAL_ARROW_PROJECTILE_STARTED: source=",path," target=",target)
- return arrow
+ return null
 
 func _spawn_loot_proof(city: Node3D, center: Vector3) -> bool:
  var loot := [

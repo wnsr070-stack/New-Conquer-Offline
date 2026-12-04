@@ -266,18 +266,22 @@ func _tick_despawn(delta:float)->void:
 		var record:Dictionary=_drops[drop_id]
 		record["remaining"]=float(record.get("remaining",0.0))-delta
 		if float(record["remaining"])<=0.0:
-			var node:=record.get("node") as Node3D
+			var raw_node: Variant = record.get("node")
 			_drops.erase(drop_id)
-			if node!=null and is_instance_valid(node): node.queue_free()
+			if raw_node != null and is_instance_valid(raw_node):
+				var node := raw_node as Node3D
+				if node != null: node.queue_free()
 			print("PHASE4D_LOOT_DESPAWNED: id=",drop_id)
 
 func get_active_drop_count()->int: return _drops.size()
 func clear_cache()->void:
 	set_process(false)
 	for record in _drops.values():
-		var node:=record.get("node") as Node3D
-		if node!=null and is_instance_valid(node) and not node.is_queued_for_deletion():
-			node.queue_free()
+		var raw_node: Variant = record.get("node")
+		if raw_node != null and is_instance_valid(raw_node):
+			var node := raw_node as Node3D
+			if node != null and not node.is_queued_for_deletion():
+				node.queue_free()
 	_drops.clear()
 	print("PHASE4D_LOOT_DROP_MANAGER_CLEARED: pending_node_deletions=deferred")
 func _exit_tree()->void: clear_cache()

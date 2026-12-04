@@ -233,17 +233,18 @@ func _has_property(object: Object, property_name: String) -> bool:
 	return false
 
 func _cleanup_and_quit(exit_code: int) -> void:
+	var loot_manager := root.get_node_or_null("LootDropManager")
+	if loot_manager != null and loot_manager.has_method("clear_cache"):
+		loot_manager.call("clear_cache")
 	var city := current_scene
-	if city != null and is_instance_valid(city):
-		if city.get_parent() != null:
-			city.get_parent().remove_child(city)
-		city.free()
+	if city != null and is_instance_valid(city) and not city.is_queued_for_deletion():
+		city.queue_free()
 	current_scene = null
 	for child in root.get_children():
 		if child is Node and not REQUIRED_SYSTEMS.has(String(child.name)):
-			if is_instance_valid(child):
-				root.remove_child(child)
-				child.free()
+			if is_instance_valid(child) and not child.is_queued_for_deletion():
+				child.queue_free()
+	await process_frame
 	await process_frame
 	print("[APK_VERIFY_CLEANUP] scene_nodes_freed=true")
 	quit(exit_code)
