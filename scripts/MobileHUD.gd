@@ -278,12 +278,12 @@ func _build_hud() -> void:
  self_test_entry.name = "MobileSelfTestEntry"
  self_test_entry.custom_minimum_size = Vector2(64, 72)
  self_test_entry.add_theme_constant_override("separation", 2)
- _self_test_button = _round_button("", _run_mobile_self_test)
+ _self_test_button = _round_button("✓", _run_mobile_self_test)
  _self_test_button.name = "MobileSelfTestButton"
  _self_test_button.custom_minimum_size = Vector2(54, 54)
  _self_test_button.size = Vector2(54, 54)
  _self_test_button.text = "✓"
- _self_test_button.add_theme_font_size_override("font_size", 25)
+ _self_test_button.add_theme_font_size_override("font_size", 24)
  _apply_glass_round_style(_self_test_button, 14)
  self_test_entry.add_child(_self_test_button)
  var self_test_caption := _label("فحص / Self-Test")

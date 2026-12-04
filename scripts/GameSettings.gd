@@ -69,7 +69,7 @@ func set_setting(key: String, value: Variant) -> void:
     save_settings()
     if key in ["music_volume", "music_muted", "sfx_volume", "sfx_muted"]:
         apply_audio_settings()
-    elif key == "graphics_quality" or key in ["show_shadows", "show_names", "show_damage_numbers", "show_hp_bars", "hide_simulated_players"]:
+    elif key == "graphics_quality" or key in ["show_shadows", "show_fps", "show_names", "show_damage_numbers", "show_hp_bars", "hide_simulated_players"]:
         apply_world_settings()
     print("GAME_SETTING_CHANGED: ", key, "=", value)
 

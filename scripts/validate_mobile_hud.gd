@@ -137,24 +137,34 @@ func _run_functional_tests() -> void:
                     break
         var unstuck_wired: bool = is_instance_valid(unstuck_button) and unstuck_button.pressed.is_connected(Callable(mobile_hud, "_return_to_twin_city"))
         var checkbox_wired := false
+        var checkbox_keys: Array[String] = []
+        var required_checkbox_keys := ["music_muted", "sfx_muted", "show_shadows", "show_fps", "auto_loot", "auto_potion", "auto_cast"]
+        for checkbox_node in checkboxes:
+            var checkbox := checkbox_node as CheckBox
+            var setting_key := String(checkbox.get_meta("settings_key", ""))
+            if not setting_key.is_empty(): checkbox_keys.append(setting_key)
+        var required_keys_present := true
+        for required_key in required_checkbox_keys:
+            if required_key not in checkbox_keys: required_keys_present = false
         if not checkboxes.is_empty():
             var first_checkbox := checkboxes[0] as CheckBox
-            var setting_key := String(first_checkbox.get_meta("settings_key", ""))
-            if not setting_key.is_empty():
-                var before_value := bool(settings.get_setting(setting_key, false))
+            var first_key := String(first_checkbox.get_meta("settings_key", ""))
+            if not first_key.is_empty():
+                var before_value := bool(settings.get_setting(first_key, false))
                 var next_value := not before_value
                 first_checkbox.set_pressed_no_signal(next_value)
                 first_checkbox.toggled.emit(next_value)
-                checkbox_wired = bool(settings.get_setting(setting_key, false)) == next_value
+                checkbox_wired = bool(settings.get_setting(first_key, false)) == next_value
                 first_checkbox.set_pressed_no_signal(before_value)
                 first_checkbox.toggled.emit(before_value)
+        checkbox_wired = checkbox_wired and required_keys_present
         _check(settings_window_open and checkboxes.size() >= 6 and sliders.size() >= 3 and quality_pickers.size() >= 1, "System window exposes audio, graphics, gameplay toggles and sliders")
         _check(checkbox_wired, "System window CheckBox is connected to GameSettings")
         var self_test_button := mobile_hud.find_child("MobileSelfTestButton", true, false) as Button
         var self_test_wired := is_instance_valid(self_test_button) and self_test_button.pressed.is_connected(Callable(mobile_hud, "_run_mobile_self_test"))
         _check(self_test_wired, "HUD Self-Test button is visible and wired")
         _check(is_instance_valid(unstuck_button) and unstuck_wired, "System window Unstuck button is present and wired to unified handler")
-        print("SETTINGS_SYSTEM_WINDOW_CHECK: open=", settings_window_open, " checkboxes=", checkboxes.size(), " sliders=", sliders.size(), " quality_pickers=", quality_pickers.size(), " checkbox_wired=", checkbox_wired, " self_test_button=", self_test_wired, " unstuck_button=", is_instance_valid(unstuck_button), " unstuck_wired=", unstuck_wired)
+        print("SETTINGS_SYSTEM_WINDOW_CHECK: open=", settings_window_open, " checkboxes=", checkboxes.size(), " checkbox_keys=", checkbox_keys, " sliders=", sliders.size(), " quality_pickers=", quality_pickers.size(), " checkbox_wired=", checkbox_wired, " self_test_button=", self_test_wired, " unstuck_button=", is_instance_valid(unstuck_button), " unstuck_wired=", unstuck_wired)
 
     settings.set_process(false)
     var original_settings: Dictionary = settings._values.duplicate(true)

@@ -1,193 +1,217 @@
 extends RefCounted
-## On-device diagnostics for the 20 linked New Conquer Offline runtime systems.
-const REQUIRED_SYSTEMS := {
- "GameSettings": ["get_setting", "set_setting", "apply_world_settings"],
- "GlobalEconomy": ["add_gold", "spend_gold"],
- "GameState": ["save_game", "add_item", "remove_item"],
- "GearDatabase": ["get_item"],
- "ClassSystem": ["get_available_classes", "select_class", "promote"],
- "GearSystem": ["equip_item", "unequip_item", "get_equipped"],
- "EquipmentVisualManager": ["get_visual_status", "get_visual_model"],
- "CombatSystem": ["perform_attack", "apply_skill_damage"],
- "SkillSystem": ["get_available_skills", "use_skill", "try_auto_cast"],
- "ForgingSystem": ["compose_plus", "open_socket", "socket_gem"],
- "MountSystem": ["mount", "dismount", "upgrade_steed"],
- "QuestSystem": ["get_quest_catalog", "accept_quest", "perform_rebirth"],
- "NPCMerchantSystem": ["get_npc_definition", "interact", "buy_item"],
- "LootDropManager": ["spawn_drop", "collect_drop", "try_auto_loot"],
- "WorldNavigationSystem": ["navigate_to_position", "travel_via_conductress"],
- "WorldMapManager": ["get_city_center", "travel_to_city"],
- "AuraAndVFXManager": ["get_slot_enhancement_aura", "play_skill_vfx"],
- "AudioManager": ["play_sfx", "play_world_music"],
- "SimulatedPlayersSystem": ["get_population_summary", "validate_phase5b_contract"],
- "ItemUseSystem": ["use_item"]
-}
-func _record(checks: Array, errors: Array, name: String, passed: bool, details: String) -> void:
- checks.append({"name": name, "status": "PASS" if passed else "FAIL", "details": details})
- if not passed: errors.append({"test": name, "details": details, "stack": get_stack()})
-func _has_property(object: Object, property_name: String) -> bool:
+## Transactional live-player journey diagnostics. Restores player data and the exact save file after probing.
+const SAVE_PATH := "user://conquer_save_v6.cfg"
+const SYSTEM_NAMES := ["GameSettings","GlobalEconomy","GameState","GearDatabase","ClassSystem","GearSystem","EquipmentVisualManager","CombatSystem","SkillSystem","ForgingSystem","MountSystem","QuestSystem","NPCMerchantSystem","LootDropManager","WorldNavigationSystem","WorldMapManager","AuraAndVFXManager","AudioManager","SimulatedPlayersSystem","ItemUseSystem"]
+var _checks: Array = []
+var _errors: Array = []
+func _record(name: String, passed: bool, details: String = "") -> void:
+ _checks.append({"name":name,"status":"PASS" if passed else "FAIL","details":details})
+ if not passed: _errors.append({"test":name,"details":details,"stack":get_stack()})
+func _has_property(object: Object, key: String) -> bool:
  if object == null or not is_instance_valid(object): return false
  for property in object.get_property_list():
-  if String(property.get("name", "")) == property_name: return true
+  if String(property.get("name","")) == key: return true
  return false
+func _restore_snapshot(state: Node, gear: Node, economy: Node, classes: Node, skills: Node, hero: Node3D, snapshot: Dictionary, save_bytes: PackedByteArray, save_existed: bool) -> void:
+ if hero != null and is_instance_valid(hero):
+  if hero.has_method("set_virtual_joystick_input"): hero.call("set_virtual_joystick_input",Vector2.ZERO)
+  if snapshot.has("hero_transform"): hero.global_transform = snapshot.hero_transform
+  for key in ["velocity","current_hp","max_hp","current_mana","max_mana"]:
+   if snapshot.hero_properties.has(key) and _has_property(hero,key): hero.set(key,snapshot.hero_properties[key])
+ state.player_data = snapshot.player_data.duplicate(true)
+ state.inventory_slots = snapshot.inventory_slots.duplicate(true)
+ state.warehouse_slots = snapshot.warehouse_slots.duplicate(true)
+ state.inventory = snapshot.inventory.duplicate(true)
+ state.gold = int(snapshot.gold)
+ state.exp = int(snapshot.exp)
+ state.xp = float(snapshot.xp)
+ state.xp_ready_time_left = float(snapshot.xp_ready_time_left)
+ state.anima_phase = int(snapshot.anima_phase)
+ state.weapon_proficiency = snapshot.weapon_proficiency.duplicate(true)
+ state.skill_proficiency = snapshot.skill_proficiency.duplicate(true)
+ state._save_dirty = false
+ state._save_elapsed = 0.0
+ if gear != null: gear.equipped = snapshot.equipped.duplicate(true)
+ if economy != null: economy.gold = int(snapshot.economy_gold)
+ if classes != null:
+  classes.active_class = String(snapshot.active_class)
+  classes.player_level = int(snapshot.class_level)
+  classes.rebirth_count = int(snapshot.class_rebirth_count)
+ if skills != null: skills.cooldowns = snapshot.cooldowns.duplicate(true)
+ state._sync_legacy_inventory()
+ state.player_data["equipped"] = snapshot.equipped.duplicate(true)
+ if save_existed:
+  var backup := FileAccess.open(SAVE_PATH,FileAccess.WRITE)
+  if backup != null:
+   backup.store_buffer(save_bytes)
+   backup.close()
+ else:
+  DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 func run(hud: Node) -> Dictionary:
+ _checks.clear()
+ _errors.clear()
  var started_usec := Time.get_ticks_usec()
  var tree: SceneTree = hud.get_tree()
  var root: Node = tree.root
- var checks: Array = []
- var errors: Array = []
- var linked := 0
- for system_name in REQUIRED_SYSTEMS.keys():
-  var system := root.get_node_or_null(NodePath("/root/" + String(system_name)))
-  var missing: Array[String] = []
-  if system != null:
-   linked += 1
-   for method_name in REQUIRED_SYSTEMS[system_name]:
-    if not system.has_method(String(method_name)): missing.append(String(method_name))
-  _record(checks, errors, "SYSTEM_" + String(system_name), system != null and missing.is_empty(), "present=" + str(system != null) + " missing_methods=" + str(missing))
- var hero: Node3D = hud.call("_find_hero") as Node3D if hud.has_method("_find_hero") else null
- var move_speed_ok := hero != null and _has_property(hero, "move_speed") and is_equal_approx(float(hero.get("move_speed")), 7.0)
- _record(checks, errors, "HERO_MOVE_SPEED", move_speed_ok, "hero=" + str(is_instance_valid(hero)) + " move_speed=" + str(hero.get("move_speed") if hero != null else -1.0))
- var movement_ok := false
- var movement_distance := 0.0
- if hero != null and hero.has_method("set_virtual_joystick_input"):
-  var saved_position := hero.global_position
-  var saved_velocity: Variant = hero.get("velocity") if _has_property(hero, "velocity") else Vector3.ZERO
-  hero.call("set_virtual_joystick_input", Vector2(1.0, 0.0))
-  for frame_index in range(10): await tree.physics_frame
-  movement_distance = hero.global_position.distance_to(saved_position)
-  movement_ok = movement_distance > 0.025
-  hero.call("set_virtual_joystick_input", Vector2.ZERO)
-  hero.global_position = saved_position
-  if _has_property(hero, "velocity"): hero.set("velocity", saved_velocity)
- _record(checks, errors, "LIVE_MOVEMENT_PROBE", movement_ok, "displacement_m=" + str(snappedf(movement_distance, 0.001)))
- var rotation_ok := false
- if hero != null:
-  var model := hero.get("hero_model") as Node3D if _has_property(hero, "hero_model") else null
-  var rotation_target: Node3D = model if is_instance_valid(model) else hero
-  var saved_rotation := rotation_target.rotation
-  for turn_step in range(36):
-   rotation_target.rotation.y = saved_rotation.y + TAU * float(turn_step + 1) / 36.0
-   await tree.process_frame
-  rotation_ok = absf(wrapf(rotation_target.rotation.y - saved_rotation.y, -PI, PI)) < 0.05
-  rotation_target.rotation = saved_rotation
- _record(checks, errors, "VISIBLE_360_DEGREE_TURN", rotation_ok, "full_turn=" + str(rotation_ok))
- var npcs := root.get_node_or_null("NPCMerchantSystem")
- var guide_definition: Dictionary = npcs.call("get_npc_definition", "TCGuide") if npcs != null and npcs.has_method("get_npc_definition") else {}
- var guide_registry: Dictionary = npcs.get("_npc_nodes") if npcs != null and _has_property(npcs, "_npc_nodes") else {}
- var guide_interacted := npcs != null and npcs.has_method("interact") and guide_registry.has("TCGuide") and bool(npcs.call("interact", "TCGuide"))
- _record(checks, errors, "TCGUIDE_INTERACTION", guide_interacted, "definition_ready=" + str(not guide_definition.is_empty()) + " registered=" + str(guide_registry.has("TCGuide")))
- var quests := root.get_node_or_null("QuestSystem")
- var quest_catalog: Array = quests.call("get_quest_catalog") if quests != null and quests.has_method("get_quest_catalog") else []
- _record(checks, errors, "QUEST_CATALOG", not quest_catalog.is_empty(), "quest_count=" + str(quest_catalog.size()))
- var gear_db := root.get_node_or_null("GearDatabase")
- var weapon_ids := ["bow_lv10_normal_p1", "dual_daggers_lv10_normal_p1", "dual_blades_lv10_normal_p1"]
- var weapon_catalog_ok := gear_db != null and gear_db.has_method("get_item")
- var weapon_slots: Array[String] = []
- if weapon_catalog_ok:
-  for item_id in weapon_ids:
-   var item: Dictionary = gear_db.call("get_item", item_id)
-   if String(item.get("slot", "")) == "weapon": weapon_slots.append(item_id)
- weapon_catalog_ok = weapon_catalog_ok and weapon_slots.size() == weapon_ids.size()
- _record(checks, errors, "BOW_DAGGER_SWORD_CATALOG", weapon_catalog_ok, "weapon_definitions=" + str(weapon_slots))
- var gear := root.get_node_or_null("GearSystem")
- var original_equipped: Dictionary = gear.get("equipped").duplicate(true) if gear != null else {}
- var weapon_cycle_ok := gear != null and gear_db != null and gear.has_method("equip_item") and gear.has_method("unequip_item")
- var weapon_cycle_results: Array[String] = []
- if weapon_cycle_ok:
-  for item_id in weapon_ids:
-   var weapon_item: Dictionary = gear_db.call("get_item", item_id)
-   var equipped_ok := not weapon_item.is_empty() and bool(gear.call("equip_item", "weapon", weapon_item))
-   var current_weapon: Dictionary = gear.call("get_equipped", "weapon")
-   var unequipped_ok: bool = equipped_ok and String(current_weapon.get("id", "")) == item_id and bool(gear.call("unequip_item", "weapon"))
-   weapon_cycle_ok = weapon_cycle_ok and equipped_ok and unequipped_ok and gear.call("get_equipped", "weapon").is_empty()
-   weapon_cycle_results.append(item_id + ":equip=" + str(equipped_ok) + ",unequip=" + str(unequipped_ok))
-  gear.set("equipped", original_equipped)
-  if gear.has_method("_persist_equipment"): gear.call("_persist_equipment")
-  if gear.has_method("_apply_runtime_aura"): gear.call("_apply_runtime_aura")
- _record(checks, errors, "BOW_DAGGER_SWORD_EQUIP_UNEQUIP", weapon_cycle_ok, str(weapon_cycle_results))
- var forging := root.get_node_or_null("ForgingSystem")
- var forging_ready := forging != null and forging.has_method("compose_plus") and forging.has_method("open_socket") and forging.has_method("socket_gem")
- _record(checks, errors, "METEOR_DRAGONBALL_PLUSSTONE_GEM_API", forging_ready, "compose_plus=" + str(forging != null and forging.has_method("compose_plus")) + " socket_gem=" + str(forging != null and forging.has_method("socket_gem")))
- var skills := root.get_node_or_null("SkillSystem")
- var available_skills: Array = skills.call("get_available_skills", hero) if skills != null and hero != null and skills.has_method("get_available_skills") else []
- var skill_ready := skills != null and skills.has_method("use_skill") and _has_property(skills, "cooldowns")
- _record(checks, errors, "SKILL_AND_COOLDOWN", skill_ready and not available_skills.is_empty(), "available_skills=" + str(available_skills.size()) + " cooldown_dictionary=" + str(_has_property(skills, "cooldowns")))
- var combat := root.get_node_or_null("CombatSystem")
- _record(checks, errors, "AUTO_COMBAT", combat != null and combat.has_method("perform_attack") and _has_property(combat, "combat_active"), "combat_api_ready=" + str(combat != null))
- var loot := root.get_node_or_null("LootDropManager")
- _record(checks, errors, "LOOT_PICKUP_AND_AUTO_LOOT", loot != null and loot.has_method("spawn_drop") and loot.has_method("collect_drop") and loot.has_method("try_auto_loot"), "loot_api_ready=" + str(loot != null))
- var item_use := root.get_node_or_null("ItemUseSystem")
  var state := root.get_node_or_null("GameState")
- _record(checks, errors, "POTIONS", item_use != null and item_use.has_method("use_item") and state != null and state.has_method("get_item_count"), "potion_api_ready=" + str(item_use != null))
- var merchants := root.get_node_or_null("NPCMerchantSystem")
- var stock: Array = merchants.call("get_shop_inventory", "Pharmacist") if merchants != null and merchants.has_method("get_shop_inventory") else []
+ var gear := root.get_node_or_null("GearSystem")
+ var database := root.get_node_or_null("GearDatabase")
  var economy := root.get_node_or_null("GlobalEconomy")
- _record(checks, errors, "GOLD_MERCHANT", not stock.is_empty() and economy != null and economy.has_method("spend_gold"), "pharmacist_stock=" + str(stock.size()))
  var classes := root.get_node_or_null("ClassSystem")
- var available_classes: Array = classes.call("get_available_classes") if classes != null and classes.has_method("get_available_classes") else []
- _record(checks, errors, "CLASS_AND_REBIRTH", classes != null and classes.has_method("select_class") and quests != null and quests.has_method("perform_rebirth"), "available_classes=" + str(available_classes.size()) + " rebirth_api=" + str(quests != null and quests.has_method("perform_rebirth")))
- var navigation := root.get_node_or_null("WorldNavigationSystem")
- var world_map := root.get_node_or_null("WorldMapManager")
- var twin_center: Variant = world_map.call("get_city_center", "TwinCity") if world_map != null and world_map.has_method("get_city_center") else null
- _record(checks, errors, "WORLD_NAVIGATION", navigation != null and navigation.has_method("navigate_to_position") and twin_center is Vector3, "twin_city_center=" + str(twin_center))
- var save_ok := state != null and state.has_method("save_game")
- _record(checks, errors, "SAVE_RESTORE_API", save_ok, "save_api_ready=" + str(save_ok) + " save_path=user://conquer_offline_save.dat")
- var mount := root.get_node_or_null("MountSystem")
- _record(checks, errors, "MOUNTS", mount != null and mount.has_method("mount") and mount.has_method("dismount") and mount.has_method("upgrade_steed"), "mount_api_ready=" + str(mount != null))
- var visual := root.get_node_or_null("EquipmentVisualManager")
- var aura := root.get_node_or_null("AuraAndVFXManager")
- _record(checks, errors, "VISUALS_AND_AURAS", visual != null and visual.has_method("get_visual_status") and aura != null and aura.has_method("get_slot_enhancement_aura"), "visuals=" + str(visual != null) + " aura=" + str(aura != null))
- var audio := root.get_node_or_null("AudioManager")
- _record(checks, errors, "AUDIO", audio != null and audio.has_method("play_sfx") and audio.has_method("play_world_music"), "audio_api_ready=" + str(audio != null))
- var population := root.get_node_or_null("SimulatedPlayersSystem")
- var population_summary: Dictionary = population.call("get_population_summary") if population != null and population.has_method("get_population_summary") else {}
- _record(checks, errors, "SIMULATED_POPULATION", population != null and population.has_method("get_population_summary"), "total=" + str(population_summary.get("total", 0)) + " active=" + str(population_summary.get("active", 0)))
+ var skills := root.get_node_or_null("SkillSystem")
+ var hero: Node3D = hud.call("_find_hero") as Node3D if hud.has_method("_find_hero") else null
+ var save_existed := FileAccess.file_exists(SAVE_PATH)
+ var save_bytes := FileAccess.get_file_as_bytes(SAVE_PATH) if save_existed else PackedByteArray()
+ var snapshot := {}
+ if state != null:
+  var hero_properties := {}
+  if hero != null:
+   for key in ["velocity","current_hp","max_hp","current_mana","max_mana"]:
+    if _has_property(hero,key): hero_properties[key] = hero.get(key)
+  snapshot = {"player_data":state.player_data.duplicate(true),"inventory_slots":state.inventory_slots.duplicate(true),"warehouse_slots":state.warehouse_slots.duplicate(true),"inventory":state.inventory.duplicate(true),"gold":state.gold,"exp":state.exp,"xp":state.xp,"xp_ready_time_left":state.xp_ready_time_left,"anima_phase":state.anima_phase,"weapon_proficiency":state.weapon_proficiency.duplicate(true),"skill_proficiency":state.skill_proficiency.duplicate(true),"equipped":gear.equipped.duplicate(true) if gear != null else {},"economy_gold":economy.gold if economy != null else 0,"active_class":classes.active_class if classes != null else "archer","class_level":classes.player_level if classes != null else 1,"class_rebirth_count":classes.rebirth_count if classes != null else 0,"cooldowns":skills.cooldowns.duplicate(true) if skills != null else {},"hero_transform":hero.global_transform if hero != null else Transform3D.IDENTITY,"hero_properties":hero_properties}
+ var linked := 0
+ for system_name in SYSTEM_NAMES:
+  var system := root.get_node_or_null(NodePath("/root/"+system_name))
+  if system != null: linked += 1
+  _record("SYSTEM_"+system_name,system != null,"autoload_present="+str(system != null))
+ var speed_ok := hero != null and _has_property(hero,"move_speed") and is_equal_approx(float(hero.get("move_speed")),7.0)
+ _record("HERO_MOVE_SPEED_7",speed_ok,"move_speed="+str(hero.get("move_speed") if hero != null else -1.0))
+ if state != null and gear != null and database != null:
+  # Run every mutating gameplay probe against disposable state, then restore the original save bytes.
+  state.player_data["class"] = "archer"
+  state.player_data["level"] = 120
+  state.player_data["rebirth_count"] = 0
+  state.player_data["active_quests"] = {}
+  state.player_data["completed_quests"] = []
+  state.inventory_slots.clear()
+  state.inventory.clear()
+  state.gold = 500000
+  if economy != null: economy.gold = 500000
+  var bow := database.get_item("bow_lv10_normal_p1")
+  var dagger := database.get_item("dual_daggers_lv10_normal_p1")
+  var bow_equipped := not bow.is_empty() and gear.equip_item("weapon",bow) and String(gear.get_equipped("weapon").get("family","")) == "bow"
+  _record("EQUIP_BOW",bow_equipped,"equipped="+str(gear.get_equipped("weapon").get("id","")))
+  var dagger_equipped := not dagger.is_empty() and gear.equip_item("weapon",dagger) and String(gear.get_equipped("weapon").get("family","")) == "dual_daggers"
+  _record("EQUIP_DAGGER",dagger_equipped,"equipped="+str(gear.get_equipped("weapon").get("id","")))
+  var dagger_removed := gear.unequip_item("weapon") and gear.get_equipped("weapon").is_empty()
+  _record("UNEQUIP_DAGGER",dagger_removed)
+  var bow_restored := gear.equip_item("weapon",bow)
+  _record("RE_EQUIP_BOW",bow_restored)
+  var forge := root.get_node_or_null("ForgingSystem")
+  state.add_item("Meteor",1)
+  var meteor_result: Dictionary = forge.call("upgrade_level","weapon") if forge != null and forge.has_method("upgrade_level") else {"ok":false,"reason":"forge_upgrade_level_missing"}
+  _record("METEOR_LEVEL_UPGRADE",bool(meteor_result.get("ok",false)),"result="+str(meteor_result))
+  state.add_item("Plus1Stone",1)
+  var plus_result: Dictionary = forge.call("compose_plus","weapon","Plus1Stone") if forge != null and forge.has_method("compose_plus") else {"ok":false,"reason":"forge_compose_plus_missing"}
+  _record("PLUS_STONE_UPGRADE",bool(plus_result.get("ok",false)),"result="+str(plus_result))
+  var npc := root.get_node_or_null("NPCMerchantSystem")
+  var guide_definition: Dictionary = npc.call("get_npc_definition","TCGuide") if npc != null and npc.has_method("get_npc_definition") else {}
+  var guide_registry: Dictionary = npc.get("_npc_nodes") if npc != null and _has_property(npc,"_npc_nodes") else {}
+  var npc_interacted := npc != null and npc.has_method("interact") and guide_registry.has("TCGuide") and bool(npc.call("interact","TCGuide"))
+  _record("TCGUIDE_INTERACTION",npc_interacted,"definition="+str(not guide_definition.is_empty())+" spawned="+str(guide_registry.has("TCGuide")))
+  var quests := root.get_node_or_null("QuestSystem")
+  var quest_catalog: Array = quests.call("get_quest_catalog") if quests != null and quests.has_method("get_quest_catalog") else []
+  var quest_accepted := quests != null and quests.has_method("accept_quest") and bool(quests.call("accept_quest","novice_1"))
+  _record("QUEST_ACCEPTANCE",quest_accepted,"catalog_entries="+str(quest_catalog.size()))
+  var merchant_purchase: Dictionary = npc.call("buy_item","Pharmacist","HPPotion",1) if npc != null and npc.has_method("buy_item") else {"ok":false,"reason":"merchant_missing"}
+  _record("GOLD_MERCHANT_PURCHASE",bool(merchant_purchase.get("ok",false)),"result="+str(merchant_purchase))
+  var potion_ready := state.add_item("HPPotion",1)
+  var item_use := root.get_node_or_null("ItemUseSystem")
+  var potion_ok := false
+  if potion_ready and item_use != null and item_use.has_method("use_item"):
+   state.player_data["hp"] = 1
+   if hero != null and _has_property(hero,"current_hp"): hero.set("current_hp",1)
+   potion_ok = bool(item_use.call("use_item","HPPotion")) and int(state.player_data.get("hp",0)) > 1
+  _record("POTION_CONSUMPTION_AND_HEAL",potion_ok,"hp_after="+str(state.player_data.get("hp",0)))
+  if classes != null and classes.has_method("select_class"):
+   var class_selected := bool(classes.call("select_class","oriental_assassin",40))
+   _record("CLASS_PROMOTION_SELECTION",class_selected,"active_class="+str(classes.get("active_class")))
+  else:
+   _record("CLASS_PROMOTION_SELECTION",false,"ClassSystem API missing")
+  if classes != null:
+   classes.active_class = "archer"
+   classes.player_level = 120
+   classes.rebirth_count = 0
+  state.player_data["class"] = "archer"
+  state.player_data["level"] = 120
+  state.player_data["rebirth_count"] = 0
+  state.add_item("CelestialStone",1)
+  var rebirth_result: Dictionary = quests.call("perform_rebirth","RebirthMaster") if quests != null and quests.has_method("perform_rebirth") else {"ok":false,"reason":"rebirth_api_missing"}
+  _record("REBIRTH_TRANSACTION",bool(rebirth_result.get("ok",false)),"result="+str(rebirth_result))
+  # Save/load round trip is performed against the disposable state and original save bytes are restored afterwards.
+  state.gold = 43210
+  state.save_game()
+  var save_written := bool(state.call("_write_save_now"))
+  if save_written: state.call("_load_save")
+  _record("SAVE_LOAD_ROUNDTRIP",save_written and int(state.gold) == 43210,"write_ok="+str(save_written)+" loaded_gold="+str(state.gold))
+  if hero != null and hero.has_method("set_virtual_joystick_input"):
+   var origin := hero.global_position
+   var saved_velocity: Variant = hero.get("velocity") if _has_property(hero,"velocity") else Vector3.ZERO
+   hero.call("set_virtual_joystick_input",Vector2(1.0,0.0))
+   for frame in range(12): await tree.physics_frame
+   var moved_distance := hero.global_position.distance_to(origin)
+   hero.call("set_virtual_joystick_input",Vector2.ZERO)
+   hero.global_position = origin
+   if _has_property(hero,"velocity"): hero.set("velocity",saved_velocity)
+   _record("LIVE_MOVEMENT",moved_distance > 0.02,"displacement_m="+str(snappedf(moved_distance,0.001)))
+  else:
+   _record("LIVE_MOVEMENT",false,"hero joystick API unavailable")
+  if hero != null:
+   var original_transform := hero.global_transform
+   var start_forward := -hero.global_transform.basis.z
+   var halfway_forward := start_forward
+   for step in range(36):
+    hero.rotate_y(TAU/36.0)
+    if step == 17: halfway_forward = -hero.global_transform.basis.z
+    await tree.process_frame
+   var final_forward := -hero.global_transform.basis.z
+   var rotation_ok := start_forward.dot(halfway_forward) < -0.90 and start_forward.dot(final_forward) > 0.99
+   hero.global_transform = original_transform
+   _record("VISIBLE_360_ROTATION",rotation_ok,"half_turn_dot="+str(snappedf(start_forward.dot(halfway_forward),0.001))+" full_turn_dot="+str(snappedf(start_forward.dot(final_forward),0.001)))
+  else:
+   _record("VISIBLE_360_ROTATION",false,"hero missing")
+  var combat := root.get_node_or_null("CombatSystem")
+  var target: Node3D = combat.call("find_nearest_target",hero,18.0) as Node3D if combat != null and hero != null and combat.has_method("find_nearest_target") else null
+  if skills != null and hero != null and target != null and skills.has_method("use_skill"):
+   var skill_result: Dictionary = skills.call("use_skill",hero,"scatter",target)
+   var cooldown_value := float(skills.cooldowns.get("scatter",0.0)) if _has_property(skills,"cooldowns") else 0.0
+   _record("SKILL_CAST_AND_COOLDOWN",bool(skill_result.get("ok",false)) and cooldown_value > 0.0,"cast="+str(skill_result)+" cooldown_s="+str(cooldown_value))
+  else:
+   _record("SKILL_CAST_AND_COOLDOWN",false,"live monster target or skill API unavailable")
+ else:
+  _record("TRANSACTIONAL_GAMEPLAY_JOURNEY",false,"GameState, GearSystem or GearDatabase unavailable")
+ # Restore player save, inventory, equipment, class, cooldowns and hero transform before measuring steady-state FPS.
+ if state != null and not snapshot.is_empty():
+  _restore_snapshot(state,gear,economy,classes,skills,hero,snapshot,save_bytes,save_existed)
  var fps_samples: Array[float] = []
- var frame_times: Array[float] = []
+ var frame_samples_ms: Array[float] = []
  var previous_usec := Time.get_ticks_usec()
- for frame_index in range(90):
+ for index in range(120):
   await tree.process_frame
   var now_usec := Time.get_ticks_usec()
-  var frame_ms := maxf(0.001, float(now_usec - previous_usec) / 1000.0)
+  var frame_ms := maxf(0.001,float(now_usec-previous_usec)/1000.0)
   previous_usec = now_usec
-  frame_times.append(frame_ms)
-  fps_samples.append(1000.0 / frame_ms)
- var fps_total := 0.0
- var frame_total := 0.0
+  frame_samples_ms.append(frame_ms)
+  fps_samples.append(1000.0/frame_ms)
+ var fps_sum := 0.0
+ var frame_sum := 0.0
  var fps_min := INF
  var fps_max := 0.0
  var frame_max := 0.0
- for index in range(frame_times.size()):
-  fps_total += fps_samples[index]
-  frame_total += frame_times[index]
-  fps_min = minf(fps_min, fps_samples[index])
-  fps_max = maxf(fps_max, fps_samples[index])
-  frame_max = maxf(frame_max, frame_times[index])
- var fps_avg := fps_total / float(maxi(1, fps_samples.size()))
- var frame_avg := frame_total / float(maxi(1, frame_times.size()))
- var duration_ms := float(Time.get_ticks_usec() - started_usec) / 1000.0
- var is_android := OS.get_name() == "Android" or OS.has_feature("android")
- var passed_count := 0
- for entry in checks:
-  if String(entry.get("status", "")) == "PASS": passed_count += 1
- var report := {
-  "schema": "NCO_REPORT_V1",
-  "device": {"os": OS.get_name(), "model": OS.get_model_name(), "real_device": is_android},
-  "measurement_mode": "REAL_DEVICE" if is_android else "CI_simulation" if OS.get_environment("CI") == "true" else "LOCAL_RUNTIME",
-  "duration_ms": snappedf(duration_ms, 0.1),
-  "systems_linked": linked,
-  "systems_expected": REQUIRED_SYSTEMS.size(),
-  "checks": checks,
-  "passed": passed_count,
-  "failed": errors.size(),
-  "performance": {"fps_avg": snappedf(fps_avg, 0.1), "fps_min": snappedf(fps_min, 0.1), "fps_max": snappedf(fps_max, 0.1), "frame_avg_ms": snappedf(frame_avg, 0.01), "frame_max_ms": snappedf(frame_max, 0.01), "sampled_frames": frame_times.size()},
-  "errors": errors,
-  "error_capture": "Self-test failures include GDScript stack source and line; engine-global errors require Android logcat or CI logs"
- }
- var json_text := JSON.stringify(report)
- var compressed: PackedByteArray = json_text.to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)
- var encoded := Marshalls.raw_to_base64(compressed)
- var envelope := "NCO_REPORT_V1:" + encoded
- var summary := "الأنظمة المرتبطة: %d/20\nالاختبارات الناجحة: %d\nالإخفاقات: %d\nFPS متوسط: %.1f | Frame Time: %.2f ms\nوضع القياس: %s" % [linked, passed_count, errors.size(), fps_avg, frame_avg, String(report.measurement_mode)]
- return {"report": envelope, "summary": summary, "report_bytes": envelope.to_utf8_buffer().size(), "systems_linked": linked, "passed": passed_count, "failed": errors.size()}
+ for index in range(frame_samples_ms.size()):
+  fps_sum += fps_samples[index]
+  frame_sum += frame_samples_ms[index]
+  fps_min = minf(fps_min,fps_samples[index])
+  fps_max = maxf(fps_max,fps_samples[index])
+  frame_max = maxf(frame_max,frame_samples_ms[index])
+ var fps_avg := fps_sum/float(maxi(1,fps_samples.size()))
+ var frame_avg := frame_sum/float(maxi(1,frame_samples_ms.size()))
+ var passed := 0
+ for check in _checks:
+  if String(check.get("status","")) == "PASS": passed += 1
+ var android := OS.get_name() == "Android" or OS.has_feature("android")
+ var report := {"schema":"NCO_REPORT_V1","device":{"os":OS.get_name(),"model":OS.get_model_name(),"real_device":android},"measurement_mode":"REAL_DEVICE" if android else "CI_simulation" if OS.get_environment("CI") == "true" else "LOCAL_RUNTIME","duration_ms":snappedf(float(Time.get_ticks_usec()-started_usec)/1000.0,0.1),"systems_expected":20,"systems_linked":linked,"checks":_checks,"passed":passed,"failed":_errors.size(),"performance":{"fps_avg":snappedf(fps_avg,0.1),"fps_min":snappedf(fps_min,0.1),"fps_max":snappedf(fps_max,0.1),"frame_avg_ms":snappedf(frame_avg,0.01),"frame_max_ms":snappedf(frame_max,0.01),"sampled_frames":frame_samples_ms.size(),"engine_fps_last":Engine.get_frames_per_second(),"process_ms":snappedf(float(Performance.get_monitor(Performance.TIME_PROCESS))*1000.0,0.01)},"errors":_errors,"save_restored":not snapshot.is_empty(),"error_line_capture":"get_stack() is stored per failed probe; engine-global errors require logcat or CI logs"}
+ var compressed: PackedByteArray = JSON.stringify(report).to_utf8_buffer().compress(FileAccess.COMPRESSION_GZIP)
+ var envelope := "NCO_REPORT_V1:"+Marshalls.raw_to_base64(compressed)
+ var summary := "الأنظمة المرتبطة: %d/20\nالاختبارات الناجحة: %d/%d\nالإخفاقات: %d\nFPS متوسط: %.1f | Frame Time: %.2f ms\nالجهاز: %s — %s" % [linked,passed,_checks.size(),_errors.size(),fps_avg,frame_avg,OS.get_name(),OS.get_model_name()]
+ return {"report":envelope,"summary":summary,"systems_linked":linked,"passed":passed,"failed":_errors.size(),"report_bytes":envelope.to_utf8_buffer().size()}

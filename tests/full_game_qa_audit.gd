@@ -216,7 +216,6 @@ func _audit_aniimo_perf() -> void:
   if not spawn_points.is_empty():
    var test_point: Node3D = spawn_points[0] as Node3D
    test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
-   test_point.set_meta("max_npc", 6)
    live_spawner.set("_active_monster_cap", 6)
    live_spawner.set("hero",_hero)
    live_spawner.call("_update_distance_activation")
