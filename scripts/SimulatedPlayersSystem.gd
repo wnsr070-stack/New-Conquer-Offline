@@ -12,6 +12,7 @@ const TOTAL_PLAYERS := 85
 const HUNTER_COUNT := 15
 const VISIBLE_HUNTERS := 4
 const MAX_SPAWNS_PER_FRAME := 1
+const MAX_AI_UPDATES_PER_FRAME := 10
 const CITY_COUNTS := {
 	"TwinCity": 30,
 	"PhoenixCastle": 10,
@@ -64,6 +65,7 @@ var _hero_scene: PackedScene
 var _mount_scenes: Dictionary = {}
 var _pending_actor_spawns: Array[Dictionary] = []
 var _last_spawn_frame: int = -1
+var _ai_update_cursor: int = 0
 var _spawns_this_frame: int = 0
 var ci_spawn_batch_limit: int = 1
 var _last_chat_channel_index := 0
@@ -73,8 +75,8 @@ func _ready() -> void:
 	set_physics_process(false)
 	_rng.randomize()
 	if OS.has_feature("android"):
-		active_player_limit = 5
-		_activation_radius_m = 30.0
+		active_player_limit = 6
+		_activation_radius_m = 25.0
 	elif OS.has_feature("mobile"):
 		active_player_limit = 12
 	build_roster()
@@ -144,6 +146,7 @@ func _add_player(city: String, role: String, spawn: Vector3, index: int, mounted
 	})
 
 func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
 	var hero := _find_hero()
 	if hero == null or not _world_ready():
 		return
@@ -153,11 +156,6 @@ func _process(delta: float) -> void:
 	if _chat_clock >= _rng.randf_range(5.0, 9.0):
 		_chat_clock = 0.0
 		post_simulated_chat_message(["world", "trade", "team"][_rng.randi_range(0, 2)])
-	if _sync_clock < 0.35:
-		_spawn_pending_actors()
-		return
-	var accumulated_delta := _sync_clock
-	_sync_clock = 0.0
 	var current_scene := get_tree().current_scene as Node3D
 	var manager := get_node_or_null("/root/WorldMapManager")
 	var city := String(manager.get("current_city")) if manager != null else "TwinCity"
@@ -167,9 +165,13 @@ func _process(delta: float) -> void:
 		_clear_runtime_actors()
 		_scene_root = current_scene
 		_last_city = city
-	_sync_active_actors(hero, city)
+		_sync_clock = 0.0
+		_sync_active_actors(hero, city)
+	elif _sync_clock >= 0.35:
+		_sync_clock = 0.0
+		_sync_active_actors(hero, city)
 	_spawn_pending_actors()
-	_update_active_actors(accumulated_delta, hero)
+	_update_active_actors(delta, hero)
 
 func set_world_simulation_enabled(enabled: bool) -> void:
 	var ready_to_run := enabled and _world_ready() and _find_hero() != null
@@ -212,7 +214,7 @@ func select_active_entries(city: String, hero_position: Vector3) -> Array[Dictio
 			if is_instance_valid(_scene_root):
 				city_position = _scene_root.to_global(city_position)
 			entry.current_position = city_position
-			if hero_position.distance_to(city_position) <= _activation_radius_m:
+			if hero_position.distance_squared_to(city_position) <= _activation_radius_m * _activation_radius_m:
 				city_candidates.append(entry)
 	for i in range(HUNTER_COUNT):
 		var hunter: Dictionary = _roster[_roster.size() - HUNTER_COUNT + i]
@@ -285,7 +287,7 @@ func _spawn_pending_actors() -> void:
 		var hero := _find_hero()
 		if hero == null:
 			return
-		if hero.global_position.distance_to(entry.current_position) > _activation_radius_m:
+		if hero.global_position.distance_squared_to(entry.current_position) > _activation_radius_m * _activation_radius_m:
 			continue
 		_spawn_actor(entry)
 		spawned_this_frame += 1
@@ -304,6 +306,7 @@ func _spawn_actor(entry: Dictionary) -> void:
 			pooled.set_process(true)
 			pooled.set_physics_process(true)
 			pooled.global_position = entry.current_position
+			_apply_simulated_render_policy(pooled)
 			_active_actors[actor_id] = pooled
 			entry.actor = pooled
 			entry.active = true
@@ -328,6 +331,7 @@ func _spawn_actor(entry: Dictionary) -> void:
 		return
 	model.name = "OrientalAssassinRig"
 	actor.add_child(model)
+	_apply_simulated_render_policy(actor)
 	AssetLoader.fit_height(model, 1.75)
 	var animation_nodes := model.find_children("*", "AnimationPlayer", true, false)
 	if not animation_nodes.is_empty():
@@ -349,6 +353,14 @@ func _spawn_actor(entry: Dictionary) -> void:
 	entry.active = true
 	entry.wander_target = actor.global_position
 	print("PHASE5B_SIMULATED_PLAYER_SPAWNED: id=", entry.id, " name=", entry.display_name, " plus=+", entry.plus_level, " mounted=", entry.mounted)
+
+func _apply_simulated_render_policy(node: Node) -> void:
+	for child in node.get_children():
+		if child is GeometryInstance3D:
+			var geometry := child as GeometryInstance3D
+			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			geometry.visibility_range_end = 45.0
+		_apply_simulated_render_policy(child)
 
 func _attach_mount(actor: Node3D, mount_type: String) -> void:
 	var path := String(MOUNT_MODELS.get(mount_type, ""))
@@ -449,29 +461,35 @@ func _exit_tree() -> void:
 func _update_active_actors(delta: float, hero: Node3D) -> void:
 	var trace_enabled := OS.get_environment("CI_CAPTURE") == "1"
 	var trace_started_ms: int = Time.get_ticks_msec()
+	var actor_ids: Array = _active_actors.keys()
+	var actor_count := actor_ids.size()
+	if actor_count == 0:
+		_ai_update_cursor = 0
+		return
+	var batch_count := mini(MAX_AI_UPDATES_PER_FRAME, actor_count)
+	var actor_delta := minf(delta * float(ceili(float(actor_count) / float(MAX_AI_UPDATES_PER_FRAME))), 0.05)
+	var start_index := _ai_update_cursor % actor_count
 	if trace_enabled:
-		print("SPS_TRACE_UPDATE_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " actors=", _active_actors.size())
-	for actor_id in _active_actors.keys().duplicate():
-		var actor := _active_actors[actor_id] as Node3D
+		print("SPS_TRACE_UPDATE_BEGIN: ticks_ms=", trace_started_ms, " frame=", Engine.get_process_frames(), " actors=", actor_count, " batch=", batch_count)
+	for batch_index in range(batch_count):
+		var actor_id := String(actor_ids[(start_index + batch_index) % actor_count])
+		var actor := _active_actors.get(actor_id) as Node3D
 		if not is_instance_valid(actor):
 			_active_actors.erase(actor_id)
 			continue
-		if actor.global_position.distance_to(hero.global_position) > _activation_radius_m:
-			_release_actor(String(actor_id))
+		if actor.global_position.distance_squared_to(hero.global_position) > _activation_radius_m * _activation_radius_m:
+			_release_actor(actor_id)
 			continue
-		var entry: Dictionary = _find_entry(String(actor_id))
+		var entry: Dictionary = _find_entry(actor_id)
 		if entry.is_empty():
 			continue
-		if trace_enabled: print("SPS_TRACE_ACTOR_STEP: id=", actor_id, " hunter=", bool(entry.hunter), " ticks_ms=", Time.get_ticks_msec())
 		if bool(entry.hunter):
-			if trace_enabled: print("SPS_TRACE_HUNTER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
-			_update_hunter(entry, actor, delta, hero)
-			if trace_enabled: print("SPS_TRACE_HUNTER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
+			_update_hunter(entry, actor, actor_delta, hero)
 		else:
-			if trace_enabled: print("SPS_TRACE_CITY_PLAYER_BEGIN: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
-			_update_city_player(entry, actor, delta)
-			if trace_enabled: print("SPS_TRACE_CITY_PLAYER_END: id=", actor_id, " ticks_ms=", Time.get_ticks_msec())
-	if trace_enabled: print("SPS_TRACE_UPDATE_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " actors=", _active_actors.size())
+			_update_city_player(entry, actor, actor_delta)
+	_ai_update_cursor = (_ai_update_cursor + batch_count) % maxi(1, _active_actors.size())
+	if trace_enabled:
+		print("SPS_TRACE_UPDATE_END: ticks_ms=", Time.get_ticks_msec(), " elapsed_ms=", Time.get_ticks_msec() - trace_started_ms, " actors=", _active_actors.size())
 
 func _find_entry(actor_id: String) -> Dictionary:
 	for entry in _roster:
@@ -489,7 +507,7 @@ func _update_city_player(entry: Dictionary, actor: Node3D, delta: float) -> void
 		if _rng.randf() < 0.28:
 			entry.pause_clock = _rng.randf_range(1.5, 3.5)
 	var target: Vector3 = entry.wander_target
-	var moving := float(entry.pause_clock) <= 0.0 and actor.global_position.distance_to(target) > 0.18
+	var moving := float(entry.pause_clock) <= 0.0 and actor.global_position.distance_squared_to(target) > 0.0324
 	if moving:
 		actor.global_position = step_towards(actor.global_position,target,1.25,delta)
 	var hop := 0.12 * absf(sin(_simulation_clock * 3.6 + float(entry.hop_phase)))
@@ -503,7 +521,7 @@ func _update_hunter(entry: Dictionary, actor: Node3D, delta: float, hero: Node3D
 	var hunter_index := int(String(entry.id).trim_prefix("sim_")) - (_roster.size() - HUNTER_COUNT)
 	var angle := float(hunter_index % HUNTER_COUNT) * TAU / float(HUNTER_COUNT) + _simulation_clock * 0.045
 	var target := hero.global_position + Vector3(cos(angle) * (10.0 + float(hunter_index % 4) * 2.3), 0.0, sin(angle) * (10.0 + float(hunter_index % 4) * 2.3))
-	var hunter_moving := actor.global_position.distance_to(target) > 0.3
+	var hunter_moving := actor.global_position.distance_squared_to(target) > 0.09
 	actor.global_position = step_towards(actor.global_position,target,2.0,delta)
 	_set_simulated_animation(actor,hunter_moving)
 	entry.attack_clock = float(entry.attack_clock) - delta
@@ -542,15 +560,15 @@ func _play_visual_hunter_attack(actor: Node3D) -> void:
 					animation_player.play(String(clip))
 					break
 	var nearest: Node3D
-	var nearest_distance := 14.0
+	var nearest_distance_squared := 196.0
 	for candidate in get_tree().root.find_children("*", "MonsterActor", true, false):
 		if not candidate is Node3D:
 			continue
 		var monster := candidate as Node3D
-		var distance := actor.global_position.distance_to(monster.global_position)
-		if distance < nearest_distance and int(monster.get("current_hp")) > 0:
+		var distance_squared := actor.global_position.distance_squared_to(monster.global_position)
+		if distance_squared < nearest_distance_squared and int(monster.get("current_hp")) > 0:
 			nearest = monster
-			nearest_distance = distance
+			nearest_distance_squared = distance_squared
 	if nearest == null:
 		return
 	var vfx := get_node_or_null("/root/AuraAndVFXManager")
@@ -603,6 +621,7 @@ func make_wander_target(origin: Vector3, radius: float = 5.0) -> Vector3:
 	return origin + Vector3(_rng.randf_range(-radius, radius), 0.0, _rng.randf_range(-radius, radius))
 
 func step_towards(origin: Vector3, target: Vector3, speed: float, delta: float) -> Vector3:
+	delta = minf(delta, 0.05)
 	return origin.move_toward(target, maxf(0.0, speed) * maxf(0.0, delta))
 
 func validate_phase5b_contract() -> Dictionary:
