@@ -229,7 +229,8 @@ func _find_hero() -> Node3D:
 		return named_hero as Node3D
 	return null
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.05)
 	if not _world_ready():
 		return
 	if not is_instance_valid(hero):
@@ -257,7 +258,7 @@ func _update_distance_activation() -> void:
 	for point in spawn_points:
 		if not is_instance_valid(point):
 			continue
-		var enabled := hero.global_position.distance_to(point.global_position) <= _activation_distance_m
+		var enabled := hero.global_position.distance_squared_to(point.global_position) <= _activation_distance_m * _activation_distance_m
 		point.visible = enabled
 		point.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
 		point.set_process(false)
@@ -275,6 +276,7 @@ func _update_distance_activation() -> void:
 func _wake_point_population(point: Node3D) -> void:
 	for child in point.get_children():
 		if child is MonsterActor:
+			child.process_mode = Node.PROCESS_MODE_INHERIT
 			(child as MonsterActor).set_sleeping(false)
 	point.set_meta("sleeping", false)
 
@@ -388,9 +390,9 @@ func _release_point_population(point: Node3D) -> void:
 	for child in point.get_children():
 		if child is MonsterActor:
 			(child as MonsterActor).set_sleeping(true)
+			child.process_mode = Node.PROCESS_MODE_DISABLED
 	point.set_meta("sleeping", true)
-	# Keep partial populations and their queued job for reuse on re-entry.
-	# Inactive jobs do not reserve the live Android monster cap.
+	# Retain sleeping actors and partial spawn jobs for allocation-free re-entry.
 
 func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool, center: Vector3) -> bool:
 	var monster_id := String(definition.get("id", ""))
@@ -410,6 +412,7 @@ func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool,
 		_model_cache[monster_id] = packed
 	var actor := MonsterActorScript.new() as MonsterActor
 	actor.name = ("King_" if king else ("Boss_" if boss else "Mob_")) + monster_id.replace(" ", "")
+	actor.process_mode = Node.PROCESS_MODE_INHERIT
 	point.add_child(actor)
 	var actor_data := definition.duplicate(true)
 	var packed_scene := _model_cache.get(monster_id) as PackedScene
@@ -418,7 +421,16 @@ func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool,
 		return false
 	actor.camp_half_extent = Vector2.ZERO if boss else TABLE.CAMP_SIZE_M * 0.5
 	actor.global_position = center if boss else center + Vector3(_rng_offset(), 0.0, _rng_offset())
+	_apply_monster_render_policy(actor)
 	return true
+
+func _apply_monster_render_policy(node: Node) -> void:
+	for child in node.get_children():
+		if child is GeometryInstance3D:
+			var geometry := child as GeometryInstance3D
+			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			geometry.visibility_range_end = 45.0
+		_apply_monster_render_policy(child)
 
 func _rng_offset() -> float:
 	return randf_range(-18.0, 18.0)

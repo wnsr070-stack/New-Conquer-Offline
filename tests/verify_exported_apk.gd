@@ -22,6 +22,7 @@ var _city_ok: bool = false
 var _systems_linked: int = 0
 var _pros: Array[String] = []
 var _cons: Array[String] = []
+var _redmi_note11_profile_pass: bool = false
 
 func _initialize() -> void:
 	call_deferred("_run_verification")
@@ -32,8 +33,9 @@ func _run_verification() -> void:
 	await _boot_and_check_city()
 	_check_systems_and_data_flow()
 	var missing_count := _missing_resources.size()
-	var pass_all := _failures.is_empty() and missing_count == 0 and _systems_linked == 20 and _boot_ok and _city_ok
+	var pass_all := _failures.is_empty() and missing_count == 0 and _systems_linked == 20 and _boot_ok and _city_ok and _redmi_note11_profile_pass
 	print("[APK_VERIFY_PACK] systems_linked=", _systems_linked, "/20 main_scene_boot=", _boot_ok, " twin_city_boot=", _city_ok, " missing_packed_resources=", missing_count)
+	print("redmi_note11_profile=", ("PASS" if _redmi_note11_profile_pass else "FAIL"))
 	if pass_all:
 		_pros = ["20_autoloads_loaded", "cross_system_data_exchange", "boot_scene_loaded", "twin_city_loaded", "hero_camera_mobile_hud", "monster_spawner", "npc_registry"]
 	else:
@@ -207,25 +209,11 @@ func _boot_and_check_city() -> void:
 	var world_ready := bool(city.get("is_world_ready")) if _has_property(city, "is_world_ready") else false
 	var active_monsters := 0
 	if world_ready and hero != null and spawner != null and spawner.has_method("update_active_monsters"):
-		var original_pos := hero.global_position
-		var spawn_points: Variant = spawner.get("spawn_points")
-		var nearest_spawn: Node3D = null
-		var nearest_distance := INF
-		if spawn_points is Array:
-			for spawn_point in spawn_points:
-				if spawn_point is Node3D and is_instance_valid(spawn_point):
-					var distance := original_pos.distance_to(spawn_point.global_position)
-					if distance < nearest_distance:
-						nearest_distance = distance
-						nearest_spawn = spawn_point
-		if nearest_spawn != null:
-			hero.global_position = nearest_spawn.global_position + Vector3(5, 0, 5)
-			spawner.call("update_active_monsters", hero.global_position)
-			for frame_index in range(15):
-				await process_frame
-			if spawner.has_method("get_spawn_summary"):
-				active_monsters = int(spawner.call("get_spawn_summary").get("active_monsters", 0))
-			hero.global_position = original_pos
+		var profile_report := await _run_redmi_note11_profile(city, hero, spawner, hud)
+		active_monsters = int(profile_report.get("active_monsters", 0))
+		_redmi_note11_profile_pass = bool(profile_report.get("passed", false))
+		if not _redmi_note11_profile_pass:
+			_failures.append("redmi_note11_profile_failed")
 	var npc_nodes: Array[Node] = city.find_children("*", "Node3D", true, false)
 	var npc_count := 0
 	for npc in npc_nodes:
@@ -246,6 +234,87 @@ func _boot_and_check_city() -> void:
 		_failures.append("npc_registry_empty")
 	if _city_ok:
 		_pros.append("twin_city_runtime_content_verified")
+
+func _count_shadow_casters(node: Node) -> int:
+	var total := 0
+	for child in node.get_children():
+		if child is GeometryInstance3D and (child as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			total += 1
+		total += _count_shadow_casters(child)
+	return total
+
+func _run_redmi_note11_profile(city: Node3D, hero: Node3D, spawner: Node, hud: Node) -> Dictionary:
+	var original_position := hero.global_position
+	var original_window_size := root.size
+	var original_max_fps := Engine.max_fps
+	var original_radius := float(spawner.get("_activation_distance_m"))
+	var original_monster_cap := int(spawner.get("_active_monster_cap"))
+	var simulated := _root_system("SimulatedPlayersSystem")
+	var original_player_radius := float(simulated.get("_activation_radius_m")) if simulated != null else 0.0
+	var original_player_cap := int(simulated.get("active_player_limit")) if simulated != null else 0
+	Engine.max_fps = 60
+	root.size = Vector2i(1600, 900)
+	if city.has_method("apply_redmi_note11_profile"):
+		city.call("apply_redmi_note11_profile")
+	spawner.set("_activation_distance_m", 25.0)
+	spawner.set("_active_monster_cap", 6)
+	if simulated != null:
+		simulated.set("_activation_radius_m", 25.0)
+		simulated.set("active_player_limit", 6)
+		if simulated.has_method("set_world_simulation_enabled"):
+			simulated.call("set_world_simulation_enabled", true)
+	if hud is CanvasItem:
+		(hud as CanvasItem).visible = true
+	var spawn_points: Variant = spawner.get("spawn_points")
+	var nearest_spawn: Node3D = null
+	var nearest_distance_squared := INF
+	if spawn_points is Array:
+		for spawn_point in spawn_points:
+			if spawn_point is Node3D and is_instance_valid(spawn_point):
+				var distance_squared := hero.global_position.distance_squared_to(spawn_point.global_position)
+				if distance_squared < nearest_distance_squared:
+					nearest_distance_squared = distance_squared
+					nearest_spawn = spawn_point
+	if nearest_spawn != null:
+		hero.global_position = nearest_spawn.global_position + Vector3(5.0, 0.0, 5.0)
+		if spawner.has_method("set_world_simulation_enabled"):
+			spawner.call("set_world_simulation_enabled", true)
+		spawner.call("update_active_monsters", hero.global_position)
+	for warmup_frame in range(30):
+		await process_frame
+	var frame_times_ms: Array[float] = []
+	var previous_usec := Time.get_ticks_usec()
+	for sample_index in range(60):
+		await process_frame
+		var current_usec := Time.get_ticks_usec()
+		frame_times_ms.append(maxf(0.001, float(current_usec - previous_usec) / 1000.0))
+		previous_usec = current_usec
+	var frame_total_ms := 0.0
+	var frame_max_ms := 0.0
+	for frame_ms in frame_times_ms:
+		frame_total_ms += frame_ms
+		frame_max_ms = maxf(frame_max_ms, frame_ms)
+	var frame_avg_ms := frame_total_ms / float(maxi(1, frame_times_ms.size()))
+	var avg_fps := 1000.0 / maxf(0.001, frame_avg_ms)
+	var active_monsters := int(spawner.call("get_spawn_summary").get("active_monsters", 0)) if spawner.has_method("get_spawn_summary") else 0
+	var shadow_casters_count := _count_shadow_casters(city)
+	var hero_shadow_casters := _count_shadow_casters(hero)
+	var non_hero_shadow_casters := shadow_casters_count - hero_shadow_casters
+	var hud_visible := hud != null and hud is CanvasItem and (hud as CanvasItem).is_visible_in_tree()
+	var simulated_profile_configured := simulated != null and is_equal_approx(float(simulated.get("_activation_radius_m")), 25.0) and int(simulated.get("active_player_limit")) == 6
+	var profile_configured := bool(city.get_meta("force_mobile_profile", false)) and root.size == Vector2i(1600, 900) and Engine.max_fps == 60 and is_equal_approx(float(spawner.get("_activation_distance_m")), 25.0) and int(spawner.get("_active_monster_cap")) == 6 and simulated_profile_configured
+	var passed := profile_configured and hero.visible and hud_visible and active_monsters > 0 and active_monsters <= 6 and frame_times_ms.size() == 60 and avg_fps >= 30.0 and frame_max_ms <= 50.0 and hero_shadow_casters > 0 and non_hero_shadow_casters == 0
+	print("REDMI_NOTE11_PROFILE_CONFIG: is_mobile=true active_monster_cap=6 activation_radius_m=25 resolution=1600x900 fps_cap=60")
+	print("REDMI_NOTE11_PERFORMANCE: redmi_note11_profile=", ("PASS" if passed else "FAIL"), " avg_fps=", snappedf(avg_fps, 0.01), " frame_avg_ms=", snappedf(frame_avg_ms, 0.01), " frame_max_ms=", snappedf(frame_max_ms, 0.01), " samples=", frame_times_ms.size(), " shadow_casters_count=", shadow_casters_count, " hero_shadow_casters=", hero_shadow_casters, " non_hero_shadow_casters=", non_hero_shadow_casters, " active_monsters=", active_monsters, " measurement=CI_headless_simulation_not_device_benchmark")
+	hero.global_position = original_position
+	spawner.set("_activation_distance_m", original_radius)
+	spawner.set("_active_monster_cap", original_monster_cap)
+	if simulated != null:
+		simulated.set("_activation_radius_m", original_player_radius)
+		simulated.set("active_player_limit", original_player_cap)
+	root.size = original_window_size
+	Engine.max_fps = original_max_fps
+	return {"passed": passed, "active_monsters": active_monsters, "avg_fps": avg_fps, "frame_avg_ms": frame_avg_ms, "frame_max_ms": frame_max_ms, "shadow_casters_count": shadow_casters_count}
 
 func _has_property(object: Object, property_name: String) -> bool:
 	if object == null:
