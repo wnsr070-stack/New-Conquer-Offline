@@ -51,10 +51,10 @@ func _add(id: String,cat: String,title: String,lvl: int,npc: String,city: String
  _catalog[id]={"category":cat,"title":title,"level_min":lvl,"npc_id":npc,"target_city":city,"npc_position":pos,"monster_camp_position":pos,"objective":obj,"required":req,"rewards":reward}
 func _build_catalog() -> void:
  _catalog.clear()
- _add("novice_1",MAIN_PROMOTION,"Novice Guide 1",1,"QuestMaster","TwinCity",Vector3(-86,0,-92),"visit",1,{"gold":100})
- _add("novice_2",MAIN_PROMOTION,"Novice Guide 2",5,"QuestMaster","TwinCity",Vector3(-86,0,-92),"kill_any",5,{"exp":500})
- _add("novice_3",MAIN_PROMOTION,"Novice Guide 3",10,"QuestMaster","TwinCity",Vector3(-86,0,-92),"collect",3,{"items":{"HPPotion":5}})
- _add("novice_4",MAIN_PROMOTION,"Novice Guide 4",15,"QuestMaster","TwinCity",Vector3(-86,0,-92),"kill_any",10,{"gold":500})
+ _add("novice_1",MAIN_PROMOTION,"Novice Guide 1",1,"TCGuide","TwinCity",Vector3(-86,0,-92),"visit",1,{"gold":100})
+ _add("novice_2",MAIN_PROMOTION,"Novice Guide 2",5,"TCGuide","TwinCity",Vector3(-86,0,-92),"kill_any",5,{"exp":500})
+ _add("novice_3",MAIN_PROMOTION,"Novice Guide 3",10,"TCGuide","TwinCity",Vector3(-86,0,-92),"collect",3,{"items":{"HPPotion":5}})
+ _add("novice_4",MAIN_PROMOTION,"Novice Guide 4",15,"TCGuide","TwinCity",Vector3(-86,0,-92),"kill_any",10,{"gold":500})
  _add("promotion_15",MAIN_PROMOTION,"Archer Promotion 15",15,"ArcherGod","TwinCity",Vector3(-52,0,-48),"promotion",1,{"items":{"DeerskinCoat":1,"Fly":1}})
  _add("promotion_40",MAIN_PROMOTION,"Archer Promotion 40",40,"ArcherGod","TwinCity",Vector3(-52,0,-48),"euxenite",5,{"items":{"UniqueBow":1}})
  _add("promotion_70",MAIN_PROMOTION,"Archer Promotion 70",70,"ArcherGod","TwinCity",Vector3(-52,0,-48),"emerald",1,{"items":{"ArrowRain":1}})
@@ -130,6 +130,8 @@ func accept_quest(id: String) -> bool:
  var active: Dictionary=s.player_data.get("active_quests",{}).duplicate(true)
  var completed: Array=s.player_data.get("completed_quests",[])
  if active.has(id) or id in completed: return false
+ var novice_prerequisites := {"novice_2":"novice_1","novice_3":"novice_2","novice_4":"novice_3"}
+ if novice_prerequisites.has(id) and String(novice_prerequisites[id]) not in completed: return false
  active[id]={"progress":0,"period":_period(d.category==WEEKLY),"status":"ACTIVE"}
  s.player_data["active_quests"]=active
  s.save_game()
@@ -361,6 +363,8 @@ func perform_rebirth(npc_id: String = "RebirthMaster") -> Dictionary:
  var database := get_node_or_null("/root/GearDatabase")
  if s == null: return {"ok":false,"reason":"gamestate_missing"}
  if int(s.player_data.get("level",1)) < 120: return {"ok":false,"reason":"level_120_required"}
+ var current_rebirth_count := maxi(0,int(s.player_data.get("rebirth_count",0)))
+ if current_rebirth_count >= 2: return {"ok":false,"reason":"maximum_rebirth_reached"}
  if s.get_item_count("CelestialStone") < 1: return {"ok":false,"reason":"celestial_stone_missing"}
  if database == null: return {"ok":false,"reason":"gear_database_missing"}
  var old_class := String(s.player_data.get("class","archer"))
@@ -376,12 +380,14 @@ func perform_rebirth(npc_id: String = "RebirthMaster") -> Dictionary:
  var slots_snapshot: Array = s.inventory_slots.duplicate(true)
  var inventory_snapshot: Dictionary = s.inventory.duplicate(true)
  if not s.remove_item("CelestialStone",1): return {"ok":false,"reason":"celestial_stone_missing"}
+ var target_rebirth_count := current_rebirth_count + 1
+ var bonus_points := 30 if target_rebirth_count == 1 else 50
  s.player_data["level"] = 15
- var attribute_pool := maxi(0,maxi(int(s.player_data.get("free_attribute_points",0)),int(s.player_data.get("available_stat_points",0))))+30
+ var attribute_pool := maxi(0,maxi(int(s.player_data.get("free_attribute_points",0)),int(s.player_data.get("available_stat_points",0))))+bonus_points
  s.player_data["free_attribute_points"] = attribute_pool
  s.player_data["available_stat_points"] = attribute_pool
  s.player_data["unlocked_skills"] = skills
- s.player_data["rebirth_count"] = int(s.player_data.get("rebirth_count",0))+1
+ s.player_data["rebirth_count"] = target_rebirth_count
  s.player_data["reborn"] = true
  var gem_added: bool = bool(s.add_item("SuperDragonGem",1))
  var weapon_added: bool = bool(gem_added and s.add_item(weapon_id,1,{"quality":"Super","plus":1}))
@@ -392,7 +398,11 @@ func perform_rebirth(npc_id: String = "RebirthMaster") -> Dictionary:
   s._sync_legacy_inventory()
   s.save_game()
   return {"ok":false,"reason":"rebirth_transaction_rolled_back"}
- if classes != null and classes.has_method("apply_rebirth"): classes.apply_rebirth(old_class,15,skills)
+ if classes != null and classes.has_method("apply_rebirth"):
+  classes.apply_rebirth(old_class,15,skills)
+  classes.set("rebirth_count",target_rebirth_count)
+ s.player_data["rebirth_count"] = target_rebirth_count
  s.recalculate_all_stats()
  s.save_game()
- return {"ok":true,"level":15,"bonus_points":30,"class":old_class,"weapon_id":weapon_id,"gem":"SuperDragonGem"}
+ _advance("end_rebirth",1)
+ return {"ok":true,"rebirth_count":target_rebirth_count,"rebirth_stage":"1st Reborn" if target_rebirth_count == 1 else "2nd Reborn","level":15,"bonus_points":bonus_points,"class":old_class,"weapon_id":weapon_id,"gem":"SuperDragonGem"}

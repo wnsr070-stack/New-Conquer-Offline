@@ -205,13 +205,27 @@ func _boot_and_check_city() -> void:
 	var hud: Node = _find_named(city, "MobileHUD")
 	var spawner: Node = _find_named(city, "MonsterSpawner")
 	var world_ready := bool(city.get("is_world_ready")) if _has_property(city, "is_world_ready") else false
-	if world_ready and hero != null and spawner != null and spawner.has_method("update_active_monsters"):
-		spawner.call("update_active_monsters", hero.global_position)
-		for frame_index in range(15):
-			await process_frame
 	var active_monsters := 0
-	if spawner != null and spawner.has_method("get_spawn_summary"):
-		active_monsters = int(spawner.call("get_spawn_summary").get("active_monsters", 0))
+	if world_ready and hero != null and spawner != null and spawner.has_method("update_active_monsters"):
+		var original_pos := hero.global_position
+		var spawn_points: Variant = spawner.get("spawn_points")
+		var nearest_spawn: Node3D = null
+		var nearest_distance := INF
+		if spawn_points is Array:
+			for spawn_point in spawn_points:
+				if spawn_point is Node3D and is_instance_valid(spawn_point):
+					var distance := original_pos.distance_to(spawn_point.global_position)
+					if distance < nearest_distance:
+						nearest_distance = distance
+						nearest_spawn = spawn_point
+		if nearest_spawn != null:
+			hero.global_position = nearest_spawn.global_position + Vector3(5, 0, 5)
+			spawner.call("update_active_monsters", hero.global_position)
+			for frame_index in range(15):
+				await process_frame
+			if spawner.has_method("get_spawn_summary"):
+				active_monsters = int(spawner.call("get_spawn_summary").get("active_monsters", 0))
+			hero.global_position = original_pos
 	var npc_nodes: Array[Node] = city.find_children("*", "Node3D", true, false)
 	var npc_count := 0
 	for npc in npc_nodes:
