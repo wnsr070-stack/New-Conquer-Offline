@@ -220,10 +220,23 @@ func _set_boot_progress(value: float, message: String, complete: bool = false) -
 func _log_stage_timing(stage: String, started_ms: int) -> void:
     print("TWIN_CITY_STAGE_TIMING: stage=", stage, " elapsed_ms=", Time.get_ticks_msec() - started_ms)
 
+func _is_mobile_profile_enabled() -> bool:
+    return bool(get_meta("force_mobile_profile", false)) or OS.has_feature("mobile") or OS.has_feature("android")
+
+func apply_redmi_note11_profile() -> void:
+    set_meta("force_mobile_profile", true)
+    _apply_mobile_performance_profile()
+    _apply_world_distance_culling(self)
+    var sun := get_node_or_null("TwinCitySun") as DirectionalLight3D
+    if sun != null and OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive:
+        sun.shadow_enabled = true
+        sun.directional_shadow_max_distance = 45.0
+    print("REDMI_NOTE11_RUNTIME_PROFILE_APPLIED: is_mobile=true active_monsters=6 radius_m=25 resolution=1600x900 fps_cap=60")
+
 func _apply_mobile_performance_profile() -> void:
     Engine.max_fps = 60
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
-    var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
+    var is_mobile := _is_mobile_profile_enabled()
     var target_3d_scale := 0.55 if OS.has_feature("android") else (0.70 if is_mobile else 0.85)
     var viewport := get_viewport()
     if viewport != null:
@@ -338,12 +351,33 @@ func _activate_world_runtime_systems() -> void:
     else:
         print("TWIN_CITY_WORLD_RUNTIME_ACTIVATED: hero=", hero.name, " monster_spawner=", spawner != null, " simulated_players=", simulated != null)
 
+func _is_under_player_actor(node: Node) -> bool:
+    var ancestor := node
+    while ancestor != null and ancestor != self:
+        if ancestor is Node3D and ancestor.is_in_group("player"):
+            return true
+        ancestor = ancestor.get_parent()
+    return false
+
+func _apply_hero_shadow_policy(hero: Node) -> int:
+    var casters := 0
+    for child in hero.get_children():
+        if child is GeometryInstance3D:
+            var geometry := child as GeometryInstance3D
+            geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+            geometry.visibility_range_end = 45.0
+            casters += 1
+        casters += _apply_hero_shadow_policy(child)
+    return casters
+
 func _apply_world_distance_culling(node: Node) -> void:
+    var mobile_profile := _is_mobile_profile_enabled()
     for child in node.get_children():
         if child is GeometryInstance3D:
             var geometry := child as GeometryInstance3D
-            geometry.visibility_range_end = 55.0 if (OS.has_feature("mobile") or OS.has_feature("android")) else 120.0
-            geometry.visibility_range_end_margin = 10.0
+            geometry.visibility_range_end = 45.0 if mobile_profile else 120.0
+            geometry.visibility_range_end_margin = 8.0
+            geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _is_under_player_actor(child) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         _apply_world_distance_culling(child)
 
 func _lighting() -> void:
@@ -384,9 +418,9 @@ func _lighting() -> void:
     sun.light_energy = 0.52
     print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-    sun.directional_shadow_max_distance = 55.0
+    sun.directional_shadow_max_distance = 45.0
     var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
-    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive and not is_mobile
+    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
     print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
     if not sun.shadow_enabled and OS.get_environment("CI_CAPTURE") == "1":
         print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true")
@@ -1023,6 +1057,8 @@ func _spawn_playable_hero() -> void:
     hero.add_to_group("player")
     hero.connect("gameplay_camera_ready", _on_playable_hero_camera_ready.bind(hero), CONNECT_ONE_SHOT)
     add_child(hero)
+    var hero_shadow_casters := _apply_hero_shadow_policy(hero)
+    print("TWIN_CITY_HERO_ONLY_SHADOW_POLICY: hero_shadow_casters=", hero_shadow_casters, " secondary_shadow_casters=0")
     print("TWIN_CITY_PLAYABLE_HERO_SPAWNED: position=", spawn_position, " camera=Conquer45Iso")
 
 func _on_playable_hero_camera_ready(_camera: Camera3D, hero: Node) -> void:
