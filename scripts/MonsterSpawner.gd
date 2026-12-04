@@ -283,6 +283,7 @@ func _ensure_point_population(point: Node3D) -> void:
 		_wake_point_population(point)
 		return
 	if bool(point.get_meta("spawn_queued", false)):
+		_wake_point_population(point)
 		return
 	var monster_id := String(point.get_meta("monster_id", ""))
 	if not _definitions.has(monster_id):
@@ -321,6 +322,9 @@ func _ensure_point_population(point: Node3D) -> void:
 func _count_pending_monsters() -> int:
 	var total := 0
 	for job in _pending_spawn_jobs:
+		var point := job.get("point") as Node3D
+		if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
+			continue
 		total += int(job.get("regular_remaining", 0))
 		if bool(job.get("king_pending", false)):
 			total += 1
@@ -328,14 +332,21 @@ func _count_pending_monsters() -> int:
 
 func _process_pending_spawns() -> void:
 	var spawned_this_frame := 0
+	var inactive_scans := 0
 	while spawned_this_frame < MAX_SPAWNS_PER_FRAME and not _pending_spawn_jobs.is_empty():
 		var job: Dictionary = _pending_spawn_jobs[0]
 		var point := job.get("point") as Node3D
-		if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
+		if not is_instance_valid(point):
 			_pending_spawn_jobs.pop_front()
-			if is_instance_valid(point):
-				point.set_meta("spawn_queued", false)
 			continue
+		if not bool(point.get_meta("distance_active", false)):
+			_pending_spawn_jobs.pop_front()
+			_pending_spawn_jobs.append(job)
+			inactive_scans += 1
+			if inactive_scans >= _pending_spawn_jobs.size():
+				break
+			continue
+		inactive_scans = 0
 		var success := false
 		if int(job.get("regular_remaining", 0)) > 0:
 			success = _spawn_actor(point, job["definition"], false, bool(job["is_boss"]), job["center"])
@@ -374,23 +385,12 @@ func _count_active_monsters() -> int:
 	return total
 
 func _release_point_population(point: Node3D) -> void:
-	if bool(point.get_meta("spawn_queued", false)):
-		for index in range(_pending_spawn_jobs.size() - 1, -1, -1):
-			if _pending_spawn_jobs[index].get("point") == point:
-				_pending_spawn_jobs.remove_at(index)
-		for child in point.get_children():
-			if child is MonsterActor:
-				child.queue_free()
-		point.set_meta("spawn_queued", false)
-		point.set_meta("actors_spawned", false)
-		point.set_meta("active_population", 0)
-	if not bool(point.get_meta("actors_spawned", false)):
-		point.set_meta("sleeping", true)
-		return
 	for child in point.get_children():
 		if child is MonsterActor:
 			(child as MonsterActor).set_sleeping(true)
 	point.set_meta("sleeping", true)
+	# Keep partial populations and their queued job for reuse on re-entry.
+	# Inactive jobs do not reserve the live Android monster cap.
 
 func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool, center: Vector3) -> bool:
 	var monster_id := String(definition.get("id", ""))
