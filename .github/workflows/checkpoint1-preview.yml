@@ -1439,6 +1439,33 @@ jobs:
           echo "APK_SIGNING=DEBUG_KEYSTORE_VERIFIED"
           echo "APK_CONTENTS=AndroidManifest.xml,assets/ and Godot pack catalog"
 
+      - name: Verify actual exported APK package and runtime scenes
+        if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+        run: |
+          set -euo pipefail
+          APK_PATH="$GITHUB_WORKSPACE/artifacts/NewConquerOffline.apk"
+          REPORT="artifacts/apk_verification_report.log"
+          mkdir -p artifacts
+          : > "$REPORT"
+          test -s "$APK_PATH"
+          unzip -Z1 "$APK_PATH" > artifacts/apk_entries.txt
+          grep -Fxq "lib/arm64-v8a/libgodot_android.so" artifacts/apk_entries.txt || { echo "::error::APK is missing lib/arm64-v8a/libgodot_android.so"; exit 1; }
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" 2>&1 | tee artifacts/apk_signature_verification.log
+          apk_bytes="$(stat -c%s "$APK_PATH")"
+          echo "APK_FINAL_SIZE_MB=$(awk -v bytes="$apk_bytes" 'BEGIN { printf "%.2f", bytes/1000000 }')"
+          timeout 900s "$GODOT_BIN" --headless --audio-driver Dummy --main-pack "$APK_PATH" --script res://tests/verify_exported_apk.gd 2>&1 | tee "$REPORT"
+          grep -Fq "[APK_VERIFY_PACK]" "$REPORT"
+          grep -Fq "status=PASS" "$REPORT" || { echo "::error::Actual APK runtime verification did not PASS"; exit 1; }
+
+      - name: Upload actual APK verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-verification-report-${{ github.run_number }}
+          path: artifacts/apk_verification_report.log
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload signed Android APK artifact
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
         uses: actions/upload-artifact@v4

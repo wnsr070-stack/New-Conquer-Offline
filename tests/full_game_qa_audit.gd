@@ -50,8 +50,8 @@ func _run_audit() -> void:
   _finish()
   return
  root.add_child(_world)
- _previous_scene = get_tree().current_scene
- get_tree().current_scene = _world
+ _previous_scene = current_scene
+ current_scene = _world
  for frame in range(8):
   await process_frame
  _hero = _find_hero()
@@ -775,9 +775,9 @@ func _finish() -> void:
    freed_nodes += 1
  _audit_owned_nodes.clear()
  if is_instance_valid(_previous_scene):
-  get_tree().current_scene = _previous_scene
+  current_scene = _previous_scene
  else:
-  get_tree().current_scene = null
+  current_scene = null
  await process_frame
  await process_frame
  var orphan_nodes_after := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
