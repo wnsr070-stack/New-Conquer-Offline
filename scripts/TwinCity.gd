@@ -237,7 +237,8 @@ func _apply_mobile_performance_profile() -> void:
     Engine.max_fps = 60
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
     var is_mobile := _is_mobile_profile_enabled()
-    var target_3d_scale := 0.55 if OS.has_feature("android") else (0.70 if is_mobile else 0.85)
+    var android_profile := OS.has_feature("android") or bool(get_meta("force_mobile_profile", false))
+    var target_3d_scale := 0.55 if android_profile else (0.70 if is_mobile else 0.85)
     var viewport := get_viewport()
     if viewport != null:
         viewport.scaling_3d_scale = target_3d_scale
@@ -419,9 +420,9 @@ func _lighting() -> void:
     print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
     sun.directional_shadow_max_distance = 45.0
-    var is_mobile := OS.has_feature("mobile") or OS.has_feature("android")
+    var is_mobile := _is_mobile_profile_enabled()
     sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
-    print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
+    print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " mobile=", is_mobile, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
     if not sun.shadow_enabled and OS.get_environment("CI_CAPTURE") == "1":
         print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true")
     add_child(sun)
@@ -1057,14 +1058,14 @@ func _spawn_playable_hero() -> void:
     hero.add_to_group("player")
     hero.connect("gameplay_camera_ready", _on_playable_hero_camera_ready.bind(hero), CONNECT_ONE_SHOT)
     add_child(hero)
-    var hero_shadow_casters := _apply_hero_shadow_policy(hero)
-    print("TWIN_CITY_HERO_ONLY_SHADOW_POLICY: hero_shadow_casters=", hero_shadow_casters, " secondary_shadow_casters=0")
     print("TWIN_CITY_PLAYABLE_HERO_SPAWNED: position=", spawn_position, " camera=Conquer45Iso")
 
 func _on_playable_hero_camera_ready(_camera: Camera3D, hero: Node) -> void:
     if not is_instance_valid(hero) or not hero.is_inside_tree() or not hero.has_method("_activate_gameplay_camera"):
         return
     hero.call("_activate_gameplay_camera")
+    var hero_shadow_casters := _apply_hero_shadow_policy(hero)
+    print("TWIN_CITY_HERO_ONLY_SHADOW_POLICY: hero_shadow_casters=", hero_shadow_casters, " secondary_shadow_casters=0")
     var hero_camera := hero.get("camera") as Camera3D
     var active_camera := get_viewport().get_camera_3d()
     if is_instance_valid(hero_camera) and active_camera == hero_camera and hero_camera.current:
