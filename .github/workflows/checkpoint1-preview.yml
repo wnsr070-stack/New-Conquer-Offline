@@ -1511,7 +1511,7 @@ jobs:
           grep -Fxq "lib/arm64-v8a/libgodot_android.so" artifacts/apk_entries.txt || { echo "::error::APK is missing lib/arm64-v8a/libgodot_android.so"; exit 1; }
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$APK_PATH" 2>&1 | tee artifacts/apk_signature_verification.log
           apk_bytes="$(stat -c%s "$APK_PATH")"
-          echo "APK_FINAL_SIZE_MB=$(awk -v bytes="$apk_bytes" 'BEGIN { printf "%.2f", bytes/1000000 }')"
+          echo "APK_FINAL_SIZE_MB=$(awk -v bytes="$apk_bytes" 'BEGIN { printf "%.2f", bytes/1000000 }')" | tee -a "$REPORT"
           rm -rf /tmp/apk_verify_unpacked /tmp/apk_verify_pack.zip
           mkdir -p /tmp/apk_verify_unpacked
           unzip -q "$APK_PATH" "assets/*" -d /tmp/apk_verify_unpacked
