@@ -69,7 +69,7 @@ func _initialize() -> void:
    for quality in QUALITIES:
     for plus in range(1,PLUS_LEVELS+1):
      var item_id := "%s_lv%d_%s_p%d" % [family,level,quality.to_lower(),plus]
-     items[item_id] = {"id":item_id,"family":family,"level":level,"quality":quality,"plus":plus,"classes":WEAPON_FAMILIES[family].classes,"model_keys":WEAPON_FAMILIES[family].models,"tier_color":_tier_color(level),"display_name":"%s Lv.%d %s +%d" % [family.replace("_"," ").capitalize(),level,quality,plus],"base_attack":_family_attack(family),"base_defense":_family_defense(family),"composition_points":0,"sockets":[],"gem_bonuses":{"attack":0,"magic_attack":0,"damage_reduction":0.0,"exp_bonus":0.0}}
+     items[item_id] = {"id":item_id,"family":family,"slot":"weapon","combat_range":"ranged" if family in ["bow","magic_staff","staff","shuriken"] else "melee","range_type":"Ranged" if family in ["bow","magic_staff","staff","shuriken"] else "Melee","level":level,"quality":quality,"plus":plus,"classes":WEAPON_FAMILIES[family].classes,"model_keys":WEAPON_FAMILIES[family].models,"tier_color":_tier_color(level),"display_name":"%s Lv.%d %s +%d" % [family.replace("_"," ").capitalize(),level,quality,plus],"base_attack":_family_attack(family),"base_defense":_family_defense(family),"composition_points":0,"sockets":[],"gem_bonuses":{"attack":0,"magic_attack":0,"damage_reduction":0.0,"exp_bonus":0.0}}
  _initialize_armor_items()
  _initialize_quest_items()
  _initialize_mount_items()

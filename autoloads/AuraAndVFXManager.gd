@@ -225,9 +225,10 @@ func _get_or_create_anchor(target: Node3D, anchor_name: String) -> Node3D:
  return anchor
 
 func _clear_anchor(target: Node3D, anchor_name: String) -> void:
+ if target == null or not is_instance_valid(target): return
  var old := target.get_node_or_null(anchor_name)
- if old != null:
-  _active_effect_roots.erase(old)
+ if is_instance_valid(old):
+  if _active_effect_roots.has(old): _active_effect_roots.erase(old)
   old.free()
 
 func attach_equipment_aura(target_node: Node3D, plus_level: int, weapon_aura: bool = false) -> bool:

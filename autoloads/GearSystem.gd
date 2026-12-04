@@ -40,10 +40,10 @@ func equip_weapon(item_id: String,class_id: String) -> bool:
 func equip_item(slot: String,item: Dictionary) -> bool:
  var normalized_slot := _normalize_slot(slot)
  if normalized_slot.is_empty() or item.is_empty(): return false
- var item_slot := String(item.get("slot",item.get("equipment_slot",""))).to_lower()
+ var item_slot := String(item.get("slot",item.get("equipment_slot",normalized_slot))).to_lower()
  if item_slot == "headgear": item_slot = "helmet"
  if item_slot == "mount_whip": item_slot = "crop"
- if not item_slot.is_empty() and item_slot != normalized_slot: return false
+ if item_slot != normalized_slot: return false
  equipped[normalized_slot] = item.duplicate(true)
  _persist_equipment()
  equipment_changed.emit(normalized_slot,equipped[normalized_slot])
@@ -67,7 +67,7 @@ func update_equipped_item(slot: String,item: Dictionary) -> void:
  _apply_runtime_aura()
 func get_equipped(slot: String = "weapon") -> Dictionary:
  var normalized_slot := _normalize_slot(slot)
- return equipped.get(normalized_slot,equipped.get("mount_whip",{}) if normalized_slot == "crop" else {}).duplicate(true).duplicate(true)
+ return equipped.get(normalized_slot,equipped.get("mount_whip",{}) if normalized_slot == "crop" else {}).duplicate(true)
 func can_equip(item_id: String,class_id: String,level: int) -> bool:
  if database == null: return false
  var item: Dictionary = database.get_item(item_id)

@@ -90,7 +90,7 @@ func try_auto_cast(hero: Node3D, target: Node3D) -> Dictionary:
  var hotbar: Array = state.player_data.get("skill_hotbar",[])
  var candidates: Array[String] = []
  for value in hotbar:
-  var hotbar_skill := String(value)
+  var hotbar_skill := str(value)
   if not hotbar_skill.is_empty() and learned_skills.has(hotbar_skill) and not candidates.has(hotbar_skill):
    candidates.append(hotbar_skill)
  for available_skill in get_available_skills(hero):

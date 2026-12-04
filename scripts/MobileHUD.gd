@@ -57,6 +57,11 @@ var _target_feedback_label: Label3D
 var _target_ground_marker: Label3D
 var _selected_upgrade_item_id := ""
 var _hotbar_skill_buttons: Array[Button] = []
+var _skill_tooltip_cast_button: Button
+var _skill_tooltip_cooldown_bar: ProgressBar
+var _skill_tooltip_id := ""
+var _skill_tooltip_duration := 0.0
+var _touch_notice_tween: Tween
 
 func _ready() -> void:
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -80,6 +85,8 @@ func _ready() -> void:
   call_deferred("_run_mobile_hud_preview")
 
 func _exit_tree() -> void:
+ if is_instance_valid(_touch_notice_tween): _touch_notice_tween.kill()
+ _touch_notice_tween = null
  _cleanup_character_preview()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2194,9 +2201,9 @@ func _quality_color(quality: String) -> Color:
   _: return Color(0.88,0.88,0.88)
 
 func _close_tooltip() -> void:
- if is_instance_valid(_tooltip_overlay): _tooltip_overlay.queue_free()
- _tooltip_overlay = null
- _tooltip_panel = null
+ if is_instance_valid(_tooltip_overlay): _tooltip_overlay.visible = false
+ _skill_tooltip_cast_button = null
+ _skill_tooltip_cooldown_bar = null
 
 func _on_tooltip_overlay_input(event: InputEvent) -> void:
  var pressed := event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed
@@ -2320,7 +2327,6 @@ func _skill_description(skill_id: String,data: Dictionary) -> String:
 func _show_skill_tooltip(skill_id: String) -> void:
  var skills := _root_autoload("SkillSystem")
  if skills == null or not skills.SKILL_DATA.has(skill_id): return
- _close_tooltip()
  var data: Dictionary = skills.SKILL_DATA[skill_id]
  var state := _root_autoload("GameState")
  var levels: Dictionary = state.player_data.get("skill_levels",{}) if state != null else {}
@@ -2328,47 +2334,63 @@ func _show_skill_tooltip(skill_id: String) -> void:
  var cost_type := String(data.get("cost_type","none")).to_upper()
  var cost := int(data.get("cost",0))
  var cooldown := float(data.get("cooldown",0.0))
- var overlay := Control.new()
- overlay.name = "TouchTooltipOverlay"
- overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- overlay.mouse_filter = Control.MOUSE_FILTER_STOP
- overlay.z_index = 110
- overlay.gui_input.connect(_on_tooltip_overlay_input)
- add_child(overlay)
- _tooltip_overlay = overlay
- var shade := ColorRect.new()
- shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- shade.color = Color(0.0,0.0,0.0,0.62)
- shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
- overlay.add_child(shade)
- var panel := PanelContainer.new()
- panel.name = "TouchTooltipPanel"
- panel.set_anchors_preset(Control.PRESET_CENTER)
- panel.position = Vector2(-235.0,-210.0)
- panel.size = Vector2(470.0,420.0)
- panel.custom_minimum_size = Vector2(470.0,420.0)
- panel.mouse_filter = Control.MOUSE_FILTER_STOP
- panel.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.035,0.028,0.022,0.99),Color(0.88,0.67,0.27),3))
- overlay.add_child(panel)
- _tooltip_panel = panel
+ if not is_instance_valid(_tooltip_overlay):
+  var overlay := Control.new()
+  overlay.name = "TouchTooltipOverlay"
+  overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+  overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+  overlay.z_index = 110
+  overlay.gui_input.connect(_on_tooltip_overlay_input)
+  add_child(overlay)
+  _tooltip_overlay = overlay
+  var shade := ColorRect.new()
+  shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+  shade.color = Color(0.0,0.0,0.0,0.62)
+  shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+  overlay.add_child(shade)
+  var panel := PanelContainer.new()
+  panel.name = "TouchTooltipPanel"
+  panel.set_anchors_preset(Control.PRESET_CENTER)
+  panel.position = Vector2(-235.0,-210.0)
+  panel.size = Vector2(470.0,420.0)
+  panel.custom_minimum_size = Vector2(470.0,420.0)
+  panel.mouse_filter = Control.MOUSE_FILTER_STOP
+  panel.add_theme_stylebox_override("panel",_gold_frame_style(Color(0.035,0.028,0.022,0.99),Color(0.88,0.67,0.27),3))
+  overlay.add_child(panel)
+  _tooltip_panel = panel
+ else:
+  _tooltip_overlay.visible = true
+  if not is_instance_valid(_tooltip_panel):
+   _tooltip_panel = _tooltip_overlay.get_node_or_null("TouchTooltipPanel") as PanelContainer
+  if is_instance_valid(_tooltip_panel):
+   for child in _tooltip_panel.get_children(): child.queue_free()
+ if not is_instance_valid(_tooltip_panel): return
+ _skill_tooltip_id = skill_id
+ _skill_tooltip_duration = maxf(0.01,cooldown)
+ _skill_tooltip_cast_button = null
+ _skill_tooltip_cooldown_bar = null
  var content := VBoxContainer.new()
  content.add_theme_constant_override("separation",10)
- panel.add_child(content)
+ _tooltip_panel.add_child(content)
  _tooltip_line(content,"✦ " + skill_id.replace("_"," ").capitalize(),Color(1.0,0.82,0.38))
  _tooltip_line(content,"المستوى: %d  |  النوع: %s" % [skill_level,"Passive" if bool(data.get("passive",false)) else "Active"])
  _tooltip_line(content,"التأثير: %s" % String(data.get("kind","active")))
  _tooltip_line(content,"استهلاك %s: %d" % [cost_type,cost])
  _tooltip_line(content,"زمن إعادة الاستخدام: %.1f ثانية" % cooldown)
  _tooltip_line(content,_skill_description(skill_id,data))
+ _skill_tooltip_cooldown_bar = ProgressBar.new()
+ _skill_tooltip_cooldown_bar.min_value = 0.0
+ _skill_tooltip_cooldown_bar.max_value = 100.0
+ _skill_tooltip_cooldown_bar.show_percentage = false
+ _skill_tooltip_cooldown_bar.custom_minimum_size = Vector2(0,12)
+ content.add_child(_skill_tooltip_cooldown_bar)
  var actions := HBoxContainer.new()
  content.add_child(actions)
- var cast_button := _button("إطلاق / Cast",_tooltip_action_cast.bind(skill_id))
- var current_cooldown := float(skills.cooldowns.get(skill_id,0.0))
- cast_button.disabled = current_cooldown > 0.0
- if current_cooldown > 0.0: cast_button.text = "Cooldown %.1fs" % current_cooldown
- actions.add_child(cast_button)
+ _skill_tooltip_cast_button = _button("إطلاق / Cast",_tooltip_action_cast.bind(skill_id))
+ actions.add_child(_skill_tooltip_cast_button)
  actions.add_child(_button("تعيين في الشريط",_tooltip_action_assign.bind(skill_id)))
  actions.add_child(_button("إغلاق",_close_tooltip))
+ _refresh_hotbar_cooldowns()
  print("TOUCH_SKILL_TOOLTIP_OPENED: id=",skill_id," level=",skill_level," cost=",cost," cooldown=",cooldown)
 
 func _tooltip_action_cast(skill_id: String) -> void:
@@ -2405,15 +2427,27 @@ func _refresh_hotbar_cooldowns() -> void:
   var skill_id := _get_hotbar_skill_id(index)
   var remaining := float(skills.cooldowns.get(skill_id,0.0)) if skills != null and not skill_id.is_empty() else 0.0
   button.text = ("%.0f" % ceilf(remaining)) if remaining > 0.0 else String(button.get_meta("hotkey",""))
+  button.disabled = remaining > 0.0
   button.modulate = Color(0.55,0.55,0.58) if remaining > 0.0 else Color.WHITE
   button.tooltip_text = skill_id + ("  %.1fs" % remaining if remaining > 0.0 else " — اضغط للشرح")
+ if is_instance_valid(_skill_tooltip_cast_button):
+  var skill_remaining := float(skills.cooldowns.get(_skill_tooltip_id,0.0)) if skills != null else 0.0
+  _skill_tooltip_cast_button.disabled = skill_remaining > 0.0
+  _skill_tooltip_cast_button.text = ("Cooldown %.1fs" % skill_remaining) if skill_remaining > 0.0 else "إطلاق / Cast"
+  if is_instance_valid(_skill_tooltip_cooldown_bar):
+   _skill_tooltip_cooldown_bar.value = clampf(100.0 * (1.0 - skill_remaining / _skill_tooltip_duration),0.0,100.0)
 
 func _show_touch_notice(message: String) -> void:
  if not is_instance_valid(_touch_notice): return
+ if is_instance_valid(_touch_notice_tween): _touch_notice_tween.kill()
  _touch_notice.text = message
  _touch_notice.visible = true
- await get_tree().create_timer(1.6).timeout
- if is_instance_valid(_touch_notice): _touch_notice.visible = false
+ _touch_notice_tween = create_tween()
+ _touch_notice_tween.tween_interval(1.6)
+ _touch_notice_tween.tween_callback(func():
+  if is_instance_valid(_touch_notice): _touch_notice.visible = false
+  _touch_notice_tween = null
+ )
 
 func _node_has_property(node: Object,property_name: String) -> bool:
  if node == null or not is_instance_valid(node): return false
