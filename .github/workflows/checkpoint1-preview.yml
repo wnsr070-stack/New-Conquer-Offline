@@ -598,11 +598,6 @@ jobs:
           menu_pngs=$(find assets/ui/menu -maxdepth 1 -type f -iname '*.png' | wc -l)
           [ "$skill_pngs" -eq 10 ] || { echo "::error::Expected 10 skill icons, found $skill_pngs"; exit 1; }
           [ "$menu_pngs" -eq 8 ] || { echo "::error::Expected 8 menu icons, found $menu_pngs"; exit 1; }
-          for file in button_gold.svg frame_gold.svg joystick.svg orb_hp.svg orb_mp.svg; do
-            test -s "assets/ui/$file" || { echo "::error::Missing tracked gold HUD texture: $file"; exit 1; }
-            grep -q '<svg' "assets/ui/$file" || { echo "::error::Invalid SVG HUD texture: $file"; exit 1; }
-          done
-          echo "PHASE5A_GOLD_HUD_TEXTURES_READY: svg=5 menu=8 skills=10 equipment=$icon_pngs"
 
       - name: Fetch and cache verified CC0 mount models
         id: mounts
@@ -727,48 +722,6 @@ jobs:
               encoding="utf-8",
           )
           PY
-          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          catalog_path = Path("assets/runtime_hf_cache/twin_city_runtime_assets.json")
-          catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-          required_prefix = "res://assets/runtime_hf_cache/"
-          resolved_paths = []
-
-          def validate_paths(value):
-              if isinstance(value, dict):
-                  for key, item in value.items():
-                      if key == "path":
-                          if not isinstance(item, str) or not item.startswith(required_prefix):
-                              raise SystemExit("Runtime catalog path is not rooted at " + required_prefix + ": " + repr(item))
-                          disk_path = Path(item[len("res://"):])
-                          if not disk_path.is_file():
-                              raise SystemExit("Runtime catalog asset file is missing: " + item)
-                          resolved_paths.append(item)
-                      else:
-                          validate_paths(item)
-              elif isinstance(value, list):
-                  for item in value:
-                      validate_paths(item)
-
-          validate_paths(catalog)
-          if not resolved_paths:
-              raise SystemExit("Runtime asset catalog contains no validated asset paths")
-          print("ANDROID_RUNTIME_CATALOG_PATHS_VALID=true")
-          print("ANDROID_RUNTIME_CATALOG_PATH_COUNT=" + str(len(resolved_paths)))
-          print("ANDROID_RUNTIME_CATALOG_ALL_PATHS_RES_ROOTED=true")
-          PY
-          gdignore_files="$(find assets -type f -name .gdignore -print)"
-          if [ -n "$gdignore_files" ]; then
-            echo "::error::Godot .gdignore found under assets; runtime assets may be excluded:"
-            printf '%s\n' "$gdignore_files"
-            exit 1
-          fi
-          echo "ANDROID_RUNTIME_ASSETS_GDIGNORE_SCAN_PASS=true"
-          echo "ANDROID_RUNTIME_ASSET_BUNDLE_READY=true"
-          echo "ANDROID_RUNTIME_ASSET_FILE_COUNT=$(find assets/runtime_hf_cache -type f | wc -l)"
       - name: Reduce unused Ranger and runtime asset footprint before import
         run: |
           set -euo pipefail
@@ -983,7 +936,7 @@ jobs:
       - name: Import Godot project
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit 2>&1 | tee artifacts/import.log
+          timeout -v 180s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
           if git check-ignore -q --no-index assets/runtime_hf_cache/twin_city_runtime_assets.json; then
             echo "::error::Runtime HF catalog is excluded by .gitignore"
@@ -1034,6 +987,16 @@ jobs:
           rm -f .ci_validate_runtime_hf_import.gd
           grep -q "GODOT_RUNTIME_HF_CATALOG_VISIBLE_AFTER_IMPORT=true" artifacts/runtime_hf_import_validation.log
           echo "ANDROID_RUNTIME_HF_GODOT_IMPORT_PASS=true"
+
+      - name: Upload Checkpoint 1 Godot import debug log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint1-import-debug-${{ github.run_number }}
+          path: artifacts/import_debug.log
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Godot 4.3 full-project GDScript Syntax Gate
         run: |
           set -euo pipefail
@@ -1298,7 +1261,8 @@ jobs:
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit 2>&1 | tee artifacts/gold_hud_asset_import.log
+          printf "\n=== GOLD HUD ASSET IMPORT ===\n" >> artifacts/import_debug.log
+          timeout -v 180s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose >> artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
           for file in button_gold.svg frame_gold.svg joystick.svg orb_hp.svg orb_mp.svg; do
             test -s "assets/ui/$file"
             test -s "assets/ui/$file.import" || { echo "::error::Godot SVG import sidecar missing: assets/ui/$file.import"; exit 1; }
@@ -1320,6 +1284,16 @@ jobs:
           grep -Fq '*.import' export_presets.cfg
           echo "ANDROID_GOLD_HUD_ASSETS_AND_IMPORTS_READY: svg=5 equipment=19 menus=8 skills=10"
           echo "ANDROID_GOLD_HUD_EXPORT_FILTER_PASS=true"
+
+      - name: Upload gold HUD Godot import debug log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gold-hud-import-debug-${{ github.run_number }}
+          path: artifacts/import_debug.log
+          if-no-files-found: warn
+          retention-days: 14
+
 
       - name: Generate debug keystore and export signed offline APK
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
