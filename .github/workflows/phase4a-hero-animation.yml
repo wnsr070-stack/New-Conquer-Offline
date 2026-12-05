@@ -78,6 +78,68 @@ jobs:
             echo "EMPTY_PROJECT_STARTUP_RESULT: EXITED_WITH_ERROR code=$status"
           fi
 
+      - name: Isolate project settings and inventory repository directories
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+
+          strip_editor_plugins() {
+            awk '
+              /^\[editor_plugins\][[:space:]]*$/ { skip=1; next }
+              /^\[[^]]+\][[:space:]]*$/ { skip=0 }
+              !skip { print }
+            ' "$1" > "$2"
+          }
+
+          run_isolation_test() {
+            local name="$1"
+            local project_dir="$2"
+            echo "=== ISOLATION_TEST_START: $name ==="
+            set +e
+            GODOT_SILENCE_ROOT_WARNING=1 timeout -v 20s "$GODOT_BIN" --headless --path "$project_dir" --import --verbose > "artifacts/${name}.log" 2>&1
+            local status=$?
+            set -e
+            echo "=== ISOLATION_TEST_END: $name exit_code=$status ==="
+            if [ "$status" -eq 0 ]; then
+              echo "ISOLATION_RESULT_${name}: PASS"
+            elif [ "$status" -eq 124 ]; then
+              echo "ISOLATION_RESULT_${name}: TIMEOUT"
+            else
+              echo "ISOLATION_RESULT_${name}: ERROR code=$status"
+            fi
+            tail -n 35 "artifacts/${name}.log" || true
+          }
+
+          rm -rf /tmp/iso_cfg_full /tmp/iso_cfg_no_plugins
+          mkdir -p /tmp/iso_cfg_full /tmp/iso_cfg_no_plugins
+          cp "$GITHUB_WORKSPACE/project.godot" /tmp/iso_cfg_full/project.godot
+          cp "$GITHUB_WORKSPACE/project.godot" /tmp/iso_cfg_no_plugins/project.godot
+          strip_editor_plugins /tmp/iso_cfg_no_plugins/project.godot /tmp/iso_cfg_no_plugins/project.godot.tmp
+          mv /tmp/iso_cfg_no_plugins/project.godot.tmp /tmp/iso_cfg_no_plugins/project.godot
+
+          run_isolation_test iso_cfg_full /tmp/iso_cfg_full
+          run_isolation_test iso_cfg_no_plugins /tmp/iso_cfg_no_plugins
+
+          echo "=== REPOSITORY_DIRECTORY_INVENTORY: SIZE ==="
+          du -sh * .[!.]* 2>/dev/null || true
+
+          echo "=== REPOSITORY_DIRECTORY_INVENTORY: FILE_COUNTS ==="
+          shopt -s dotglob nullglob
+          for entry in *; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            if [ -d "$entry" ] && [ ! -L "$entry" ]; then
+              count=$(find "$entry" -type f 2>/dev/null | wc -l)
+              size=$(du -sh "$entry" 2>/dev/null | awk '{print $1}')
+              printf 'DIRECTORY name=%s files=%s size=%s\n' "$entry" "$count" "${size:-unknown}"
+            fi
+          done
+
+          echo "=== REPOSITORY_SYMLINKS (max depth 3) ==="
+          find . -maxdepth 3 -type l -printf '%p -> %l\n' 2>/dev/null || true
+
+          echo "=== REPOSITORY_FILE_COUNT (all files) ==="
+          find . -type f 2>/dev/null | wc -l
+
       - name: Diagnose editor initialization, then project scan/import
         run: |
           set -euo pipefail
