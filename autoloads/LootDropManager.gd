@@ -236,9 +236,9 @@ func _display_name_for_drop(data:Dictionary)->String:
 
 func _loot_icon_index(data:Dictionary)->int:
 	var item_id:=String(data.get("item_id",""))
-	var lookup:Dictionary={"Gold":0,"Meteor":35,"DragonBall":35,"DragonGem":35,"PhoenixGem":35,"RainbowGem":35,"VioletGem":35,"MoonGem":35,"HPPotion":4,"MPPotion":4,"Panacea":4,"GearBox":8,"RandomWeapon":12,"RandomArmor":8}
+	var lookup:Dictionary={"Gold":0,"Meteor":1,"DragonBall":2,"DragonGem":3,"PhoenixGem":4,"RainbowGem":5,"VioletGem":6,"MoonGem":7,"HPPotion":8,"MPPotion":9,"Panacea":10,"GearBox":11,"RandomWeapon":12,"RandomArmor":13}
 	if lookup.has(item_id): return int(lookup[item_id])
-	return 42 if String(data.get("item_type","")).to_lower().contains("scroll") else 35
+	return 35 if String(data.get("item_type","")).to_lower().contains("scroll") else 36
 
 func _add_floating_icon(model:Node3D,data:Dictionary)->void:
 	var sheet:=load("res://assets/imported_rpg/ui/item_icons/Sheet.png") as Texture2D

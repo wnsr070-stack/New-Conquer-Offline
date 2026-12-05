@@ -94,13 +94,13 @@ func _refresh_icon() -> void:
 
 func _default_icon_index(kind: String) -> int:
     var mapping := {
-        "blade": 12, "armor": 8, "orb": 35, "gem": 35, "scroll": 42,
-        "bow": 3, "dagger": 14, "sword": 12, "helmet": 7, "boots": 10,
-        "ring": 18, "necklace": 19, "fan": 24, "tower": 25, "wing": 26,
-        "mount_whip": 28, "steed": 29, "mount_skin": 30, "garment": 8,
-        "weapon_accessory": 31, "potion": 4, "skill": 42
+        "blade": 14, "armor": 15, "orb": 16, "gem": 17, "scroll": 18,
+        "bow": 19, "dagger": 20, "sword": 21, "helmet": 22, "boots": 23,
+        "ring": 24, "necklace": 25, "fan": 26, "tower": 27, "wing": 28,
+        "mount_whip": 29, "steed": 30, "mount_skin": 31, "garment": 32,
+        "weapon_accessory": 33, "potion": 34, "skill": 37
     }
-    return int(mapping.get(kind, 0))
+    return int(mapping.get(kind, 38))
 
 func _rank_color(plus: int) -> Color:
     if plus >= 10: return Color(1.0, 0.78, 0.20)
