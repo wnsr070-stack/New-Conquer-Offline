@@ -237,8 +237,10 @@ func _audit_aniimo_perf() -> void:
    live_mob_count = int(spawner_node.call("get_spawn_summary").get("active_monsters",0))
    break
  if players != null and players.has_method("get_population_summary"):
-  player_active = int(players.call("get_population_summary").get("active",0))
+  var final_player_population: Dictionary = players.call("get_population_summary")
+  player_active = int(final_player_population.get("active",0))
   player_cap = int(players.get("active_player_limit"))
+  player_radius = float(final_player_population.get("radius_m",0.0))
  if live_spawner != null:
   mob_cap = int(live_spawner.get("_active_monster_cap"))
  active_mobs = live_mob_count

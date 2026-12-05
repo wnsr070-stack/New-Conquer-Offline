@@ -64,6 +64,7 @@ var _chat_history: Array[Dictionary] = []
 var _hero_scene: PackedScene
 var _mount_scenes: Dictionary = {}
 var _pending_actor_spawns: Array[Dictionary] = []
+var _pending_spawn_hero: Node3D
 var _last_spawn_frame: int = -1
 var _ai_update_cursor: int = 0
 var _spawns_this_frame: int = 0
@@ -235,7 +236,8 @@ func select_active_entries(city: String, hero_position: Vector3) -> Array[Dictio
 	return candidates
 
 func _sync_active_actors(hero: Node3D, city: String) -> void:
-	var candidates := select_active_entries(city, hero.global_position)
+	_pending_spawn_hero = hero
+	var candidates: Array[Dictionary] = select_active_entries(city, hero.global_position)
 	var wanted: Dictionary = {}
 	for entry in candidates:
 		wanted[String(entry.id)] = true
@@ -271,34 +273,48 @@ func _sync_active_actors(hero: Node3D, city: String) -> void:
 	print("PHASE5B_PROXIMITY_SYNC: city=", city, " active=", _active_actors.size(), " pending=", _pending_actor_spawns.size(), " max=", active_player_limit, " radius=", _activation_radius_m, "m")
 
 func _spawn_pending_actors() -> void:
-	if not _world_ready() or _find_hero() == null or _pending_actor_spawns.is_empty():
+	var hero: Node3D = _pending_spawn_hero if is_instance_valid(_pending_spawn_hero) else _find_hero()
+	if not _world_ready() or not is_instance_valid(hero) or _pending_actor_spawns.is_empty():
 		return
-	var frame_index := Engine.get_process_frames()
+	var frame_index: int = Engine.get_process_frames()
 	if _last_spawn_frame == frame_index:
 		return
 	_last_spawn_frame = frame_index
-	var spawn_limit := maxi(1, ci_spawn_batch_limit)
-	var spawned_this_frame := 0
-	while spawned_this_frame < spawn_limit and not _pending_actor_spawns.is_empty():
+	var spawn_limit: int = maxi(1, ci_spawn_batch_limit)
+	var spawned_this_frame: int = 0
+	var attempts_this_frame: int = 0
+	var attempt_limit: int = _pending_actor_spawns.size()
+	while spawned_this_frame < spawn_limit and attempts_this_frame < attempt_limit and not _pending_actor_spawns.is_empty():
 		var entry: Dictionary = _pending_actor_spawns.pop_front() as Dictionary
-		var actor_id := String(entry.id)
-		if _active_actors.has(actor_id) or String(entry.city) != _last_city:
+		attempts_this_frame += 1
+		var actor_id: String = String(entry.id)
+		if _active_actors.has(actor_id) or (String(entry.city) != _last_city and not bool(entry.hunter)):
 			continue
-		var hero := _find_hero()
-		if hero == null:
-			return
-		if hero.global_position.distance_squared_to(entry.current_position) > _activation_radius_m * _activation_radius_m:
+		if bool(entry.hunter):
+			var hunter_index: int = int(actor_id.trim_prefix("sim_")) - (_roster.size() - HUNTER_COUNT)
+			var hunter_angle: float = float(hunter_index) * TAU / float(HUNTER_COUNT) + _simulation_clock * 0.045
+			var hunter_radius: float = 10.0 + float(hunter_index % 4) * 2.3
+			entry.current_position = hero.global_position + Vector3(cos(hunter_angle) * hunter_radius, 0.0, sin(hunter_angle) * hunter_radius)
+		var distance_squared: float = hero.global_position.distance_squared_to(entry.current_position)
+		if distance_squared > _activation_radius_m * _activation_radius_m:
+			_pending_actor_spawns.append(entry)
+			if OS.get_environment("CI_CAPTURE") == "1":
+				print("SPS_TRACE_SPAWN_DEFERRED: id=", actor_id, " distance_m=", snappedf(sqrt(distance_squared), 0.01), " radius_m=", _activation_radius_m, " hero_instance=", hero.get_instance_id())
 			continue
-		_spawn_actor(entry)
-		spawned_this_frame += 1
-	print("SPS_TRACE_SPAWN_BATCH: frame=", frame_index, " spawned=", spawned_this_frame, " limit=", spawn_limit, " active=", _active_actors.size())
+		if _spawn_actor(entry, hero):
+			spawned_this_frame += 1
+		else:
+			_pending_actor_spawns.append(entry)
+			if OS.get_environment("CI_CAPTURE") == "1":
+				print("SPS_TRACE_SPAWN_FAILED: id=", actor_id, " reason=actor_creation_rejected")
+	print("SPS_TRACE_SPAWN_BATCH: frame=", frame_index, " spawned=", spawned_this_frame, " attempts=", attempts_this_frame, " pending=", _pending_actor_spawns.size(), " limit=", spawn_limit, " active=", _active_actors.size())
 
-func _spawn_actor(entry: Dictionary) -> void:
-	if not _world_ready() or _find_hero() == null or _scene_root == null or not is_instance_valid(_scene_root):
-		return
-	var actor_id := String(entry.id)
+func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
+	if not _world_ready() or not is_instance_valid(hero) or _scene_root == null or not is_instance_valid(_scene_root):
+		return false
+	var actor_id: String = String(entry.id)
 	if _sleeping_actors.has(actor_id):
-		var pooled := _sleeping_actors[actor_id] as Node3D
+		var pooled: Node3D = _sleeping_actors[actor_id] as Node3D
 		_sleeping_actors.erase(actor_id)
 		if is_instance_valid(pooled):
 			pooled.process_mode = Node.PROCESS_MODE_INHERIT
@@ -310,34 +326,34 @@ func _spawn_actor(entry: Dictionary) -> void:
 			_active_actors[actor_id] = pooled
 			entry.actor = pooled
 			entry.active = true
-			return
+			return true
 	if _hero_scene == null:
 		if not ResourceLoader.exists(HERO_MODEL):
 			push_error("PHASE5B_ASSASSIN_MODEL_MISSING: " + HERO_MODEL)
-			return
+			return false
 		_hero_scene = load(HERO_MODEL) as PackedScene
 	if _hero_scene == null:
 		push_error("PHASE5B_ASSASSIN_MODEL_LOAD_FAILED")
-		return
-	var actor := Node3D.new()
+		return false
+	var actor: Node3D = Node3D.new()
 	actor.name = "SimulatedPlayer_" + String(entry.id)
 	actor.set_meta("simulated_player", true)
 	actor.set_meta("plus_level", int(entry.plus_level))
 	_scene_root.add_child(actor)
 	actor.global_position = entry.current_position
-	var model := _hero_scene.instantiate() as Node3D
+	var model: Node3D = _hero_scene.instantiate() as Node3D
 	if model == null:
 		actor.queue_free()
-		return
+		return false
 	model.name = "OrientalAssassinRig"
 	actor.add_child(model)
 	_apply_simulated_render_policy(actor)
 	AssetLoader.fit_height(model, 1.75)
-	var animation_nodes := model.find_children("*", "AnimationPlayer", true, false)
+	var animation_nodes: Array[Node] = model.find_children("*", "AnimationPlayer", true, false)
 	if not animation_nodes.is_empty():
-		var animation_player := animation_nodes[0] as AnimationPlayer
+		var animation_player: AnimationPlayer = animation_nodes[0] as AnimationPlayer
 		for clip in animation_player.get_animation_list():
-			var clip_name := String(clip).to_lower()
+			var clip_name: String = String(clip).to_lower()
 			if clip_name.contains("walk") or clip_name.contains("run"):
 				animation_player.play(String(clip))
 				break
@@ -345,14 +361,15 @@ func _spawn_actor(entry: Dictionary) -> void:
 		_attach_mount(actor, String(entry.mount_type))
 		model.position.y = 0.72
 	_add_nameplate(actor, entry)
-	var aura_manager := get_node_or_null("/root/AuraAndVFXManager")
+	var aura_manager: Node = get_node_or_null("/root/AuraAndVFXManager")
 	if aura_manager != null:
 		aura_manager.attach_equipment_aura(actor, int(entry.plus_level), false)
-	_active_actors[String(entry.id)] = actor
+	_active_actors[actor_id] = actor
 	entry.actor = actor
 	entry.active = true
 	entry.wander_target = actor.global_position
 	print("PHASE5B_SIMULATED_PLAYER_SPAWNED: id=", entry.id, " name=", entry.display_name, " plus=+", entry.plus_level, " mounted=", entry.mounted)
+	return true
 
 func _apply_simulated_render_policy(node: Node) -> void:
 	for child in node.get_children():
@@ -437,6 +454,7 @@ func _clear_runtime_actors() -> void:
 	_sleeping_actors.clear()
 	_active_actors.clear()
 	_pending_actor_spawns.clear()
+	_pending_spawn_hero = null
 	for entry in _roster:
 		entry.active = false
 		entry.actor = null
@@ -451,6 +469,7 @@ func clear_cache() -> void:
 	_chat_history.clear()
 	_mount_scenes.clear()
 	_pending_actor_spawns.clear()
+	_pending_spawn_hero = null
 	_hero_scene = null
 	_scene_root = null
 	print("PHASE5B_SIMULATED_PLAYERS_CLEANUP_OK: actors=0 roster=0 chat=0 mount_scenes=0 hero_scene=null scene_root=null")
