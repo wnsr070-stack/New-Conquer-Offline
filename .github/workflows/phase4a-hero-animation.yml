@@ -96,7 +96,9 @@ jobs:
             local item
             for item in "$@"; do
               if [ -e "$GITHUB_WORKSPACE/$item" ]; then
-                cp -a "$GITHUB_WORKSPACE/$item" /tmp/dir_bisect/
+                destination_parent="/tmp/dir_bisect/$(dirname "$item")"
+                mkdir -p "$destination_parent"
+                cp -a "$GITHUB_WORKSPACE/$item" "$destination_parent/"
               fi
             done
 
