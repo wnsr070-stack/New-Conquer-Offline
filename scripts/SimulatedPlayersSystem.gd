@@ -65,6 +65,7 @@ var _hero_scene: PackedScene
 var _mount_scenes: Dictionary = {}
 var _pending_actor_spawns: Array[Dictionary] = []
 var _pending_spawn_hero: Node3D
+var _shadow_policy_clock: float = 0.25
 var _last_spawn_frame: int = -1
 var _ai_update_cursor: int = 0
 var _spawns_this_frame: int = 0
@@ -151,6 +152,12 @@ func _process(delta: float) -> void:
 	var hero := _find_hero()
 	if hero == null or not _world_ready():
 		return
+	_shadow_policy_clock += delta
+	if _shadow_policy_clock >= 0.25:
+		_shadow_policy_clock = 0.0
+		var active_scene: Node = get_tree().current_scene
+		if active_scene != null:
+			_apply_non_hero_scene_shadow_policy(active_scene, hero)
 	_simulation_clock += delta
 	_sync_clock += delta
 	_chat_clock += delta
@@ -364,6 +371,7 @@ func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
 	var aura_manager: Node = get_node_or_null("/root/AuraAndVFXManager")
 	if aura_manager != null:
 		aura_manager.attach_equipment_aura(actor, int(entry.plus_level), false)
+	_apply_simulated_render_policy(actor)
 	_active_actors[actor_id] = actor
 	entry.actor = actor
 	entry.active = true
@@ -372,12 +380,24 @@ func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
 	return true
 
 func _apply_simulated_render_policy(node: Node) -> void:
+	if node is GeometryInstance3D:
+		var geometry: GeometryInstance3D = node as GeometryInstance3D
+		geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		geometry.visibility_range_end = 45.0
 	for child in node.get_children():
-		if child is GeometryInstance3D:
-			var geometry := child as GeometryInstance3D
-			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			geometry.visibility_range_end = 45.0
 		_apply_simulated_render_policy(child)
+
+func _apply_non_hero_scene_shadow_policy(node: Node, hero: Node3D) -> void:
+	if node == hero:
+		return
+	if node is GeometryInstance3D:
+		var geometry: GeometryInstance3D = node as GeometryInstance3D
+		if geometry.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			if OS.get_environment("CI_CAPTURE") == "1":
+				print("NON_HERO_SHADOW_DISABLED: path=", str(node.get_path()), " type=", node.get_class())
+			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_apply_non_hero_scene_shadow_policy(child, hero)
 
 func _attach_mount(actor: Node3D, mount_type: String) -> void:
 	var path := String(MOUNT_MODELS.get(mount_type, ""))
@@ -445,12 +465,16 @@ func _release_actor(actor_id: String) -> void:
 func _clear_runtime_actors() -> void:
 	for actor_id in _active_actors.keys().duplicate():
 		_release_actor(String(actor_id))
-	for actor_id in _sleeping_actors.keys():
-		var actor := _sleeping_actors[actor_id] as Node3D
-		if is_instance_valid(actor):
-			if actor.get_parent() != null:
-				actor.get_parent().remove_child(actor)
-			actor.queue_free()
+	for actor_id in _sleeping_actors.keys().duplicate():
+		var raw_actor: Variant = _sleeping_actors.get(actor_id)
+		if is_instance_valid(raw_actor):
+			var actor: Node3D = raw_actor as Node3D
+			if actor != null:
+				if actor.get_parent() != null:
+					actor.get_parent().remove_child(actor)
+				actor.queue_free()
+		else:
+			_sleeping_actors.erase(actor_id)
 	_sleeping_actors.clear()
 	_active_actors.clear()
 	_pending_actor_spawns.clear()
