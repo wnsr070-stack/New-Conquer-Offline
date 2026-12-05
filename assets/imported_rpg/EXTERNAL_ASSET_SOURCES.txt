@@ -1,0 +1,5 @@
+Imported by scripts/ci/fetch_external_assets.sh
+- https://github.com/CodingQuests/3D-Action-RPG-Starter-Project
+- https://github.com/jonathaneeckhout/jdungeon3d
+- https://github.com/DigitallyTailored/Godot-Open-World-Database
+Source revisions are the shallow-clone HEAD revisions recorded in this workflow run log.
