@@ -78,67 +78,97 @@ jobs:
             echo "EMPTY_PROJECT_STARTUP_RESULT: EXITED_WITH_ERROR code=$status"
           fi
 
-      - name: Isolate project settings and inventory repository directories
+      - name: Directory bisect to pinpoint Godot scan hang
+        id: directory-bisect
         run: |
           set -euo pipefail
           mkdir -p artifacts
+          report="artifacts/directory_bisect_report.txt"
+          : > "$report"
 
-          strip_editor_plugins() {
-            awk '
-              /^\[editor_plugins\][[:space:]]*$/ { skip=1; next }
-              /^\[[^]]+\][[:space:]]*$/ { skip=0 }
-              !skip { print }
-            ' "$1" > "$2"
-          }
+          run_bisect() {
+            local label="$1"
+            shift
+            rm -rf /tmp/dir_bisect
+            mkdir -p /tmp/dir_bisect
+            cp "$GITHUB_WORKSPACE/project.godot" /tmp/dir_bisect/project.godot
 
-          run_isolation_test() {
-            local name="$1"
-            local project_dir="$2"
-            echo "=== ISOLATION_TEST_START: $name ==="
+            local item
+            for item in "$@"; do
+              if [ -e "$GITHUB_WORKSPACE/$item" ]; then
+                cp -a "$GITHUB_WORKSPACE/$item" /tmp/dir_bisect/
+              fi
+            done
+
+            echo "=== DIRECTORY_BISECT_START: $label ==="
+            printf 'START %s\n' "$label" >> "$report"
             set +e
-            GODOT_SILENCE_ROOT_WARNING=1 timeout -v 20s "$GODOT_BIN" --headless --path "$project_dir" --import --verbose > "artifacts/${name}.log" 2>&1
+            timeout -v 15s "$GODOT_BIN" --headless --path /tmp/dir_bisect --import >/dev/null 2>&1
             local status=$?
             set -e
-            echo "=== ISOLATION_TEST_END: $name exit_code=$status ==="
+
+            local result
             if [ "$status" -eq 0 ]; then
-              echo "ISOLATION_RESULT_${name}: PASS"
+              result="PASS"
             elif [ "$status" -eq 124 ]; then
-              echo "ISOLATION_RESULT_${name}: TIMEOUT"
+              result="HANG_EXIT_124"
             else
-              echo "ISOLATION_RESULT_${name}: ERROR code=$status"
+              result="ERROR_EXIT_$status"
             fi
-            tail -n 35 "artifacts/${name}.log" || true
+            echo "DIRECTORY_BISECT_RESULT[$label]=$result"
+            printf 'RESULT %s %s (exit_code=%s)\n' "$label" "$result" "$status" >> "$report"
+            echo "=== DIRECTORY_BISECT_END: $label ==="
           }
 
-          rm -rf /tmp/iso_cfg_full /tmp/iso_cfg_no_plugins
-          mkdir -p /tmp/iso_cfg_full /tmp/iso_cfg_no_plugins
-          cp "$GITHUB_WORKSPACE/project.godot" /tmp/iso_cfg_full/project.godot
-          cp "$GITHUB_WORKSPACE/project.godot" /tmp/iso_cfg_no_plugins/project.godot
-          strip_editor_plugins /tmp/iso_cfg_no_plugins/project.godot /tmp/iso_cfg_no_plugins/project.godot.tmp
-          mv /tmp/iso_cfg_no_plugins/project.godot.tmp /tmp/iso_cfg_no_plugins/project.godot
+          core_dirs=(scripts autoloads scenes tests)
+          run_bisect "STAGE_1_CORE" "${core_dirs[@]}"
 
-          run_isolation_test iso_cfg_full /tmp/iso_cfg_full
-          run_isolation_test iso_cfg_no_plugins /tmp/iso_cfg_no_plugins
+          stage2_dirs=("${core_dirs[@]}" addons)
+          run_bisect "STAGE_2_WITH_ADDONS" "${stage2_dirs[@]}"
 
-          echo "=== REPOSITORY_DIRECTORY_INVENTORY: SIZE ==="
-          du -sh * .[!.]* 2>/dev/null || true
+          stage3_dirs=("${stage2_dirs[@]}")
+          if [ -d "$GITHUB_WORKSPACE/.cache" ]; then
+            stage3_dirs+=(.cache)
+            run_bisect "STAGE_3_WITH_CACHE" "${stage3_dirs[@]}"
+          else
+            echo "DIRECTORY_BISECT_RESULT[STAGE_3_CACHE]=SKIP_NOT_PRESENT"
+            echo "RESULT STAGE_3_CACHE SKIP_NOT_PRESENT" >> "$report"
+          fi
 
-          echo "=== REPOSITORY_DIRECTORY_INVENTORY: FILE_COUNTS ==="
-          shopt -s dotglob nullglob
-          for entry in *; do
-            [ -e "$entry" ] || [ -L "$entry" ] || continue
-            if [ -d "$entry" ] && [ ! -L "$entry" ]; then
-              count=$(find "$entry" -type f 2>/dev/null | wc -l)
-              size=$(du -sh "$entry" 2>/dev/null | awk '{print $1}')
-              printf 'DIRECTORY name=%s files=%s size=%s\n' "$entry" "$count" "${size:-unknown}"
+          if [ -d "$GITHUB_WORKSPACE/assets" ]; then
+            run_bisect "STAGE_4_WITH_ASSETS" "${stage3_dirs[@]}" assets
+            if grep -q '^RESULT STAGE_4_WITH_ASSETS HANG_EXIT_124 ' "$report"; then
+              echo "=== ASSETS_SUBDIRECTORY_BISECT_START ==="
+              printf 'ASSETS_SUBDIRECTORY_BISECT_START\n' >> "$report"
+
+              root_asset_files=()
+              while IFS= read -r -d '' file; do
+                root_asset_files+=("${file#"$GITHUB_WORKSPACE/"}")
+              done < <(find "$GITHUB_WORKSPACE/assets" -mindepth 1 -maxdepth 1 -type f -print0 | sort -z)
+
+              asset_dirs=()
+              while IFS= read -r -d '' dir; do
+                asset_dirs+=("${dir#"$GITHUB_WORKSPACE/"}")
+              done < <(find "$GITHUB_WORKSPACE/assets" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
+
+              if [ "${#asset_dirs[@]}" -eq 0 ]; then
+                echo "DIRECTORY_BISECT_RESULT[ASSETS_SUBDIRECTORIES]=NO_SUBDIRECTORIES_FOUND"
+                echo "RESULT ASSETS_SUBDIRECTORIES NO_SUBDIRECTORIES_FOUND" >> "$report"
+              else
+                for asset_dir in "${asset_dirs[@]}"; do
+                  asset_name="${asset_dir#assets/}"
+                  run_bisect "ASSET_CHILD_$asset_name" "${stage3_dirs[@]}" "${root_asset_files[@]}" "$asset_dir"
+                done
+              fi
+              echo "=== ASSETS_SUBDIRECTORY_BISECT_END ==="
             fi
-          done
+          else
+            echo "DIRECTORY_BISECT_RESULT[STAGE_4_ASSETS]=SKIP_NOT_PRESENT"
+            echo "RESULT STAGE_4_ASSETS SKIP_NOT_PRESENT" >> "$report"
+          fi
 
-          echo "=== REPOSITORY_SYMLINKS (max depth 3) ==="
-          find . -maxdepth 3 -type l -printf '%p -> %l\n' 2>/dev/null || true
-
-          echo "=== REPOSITORY_FILE_COUNT (all files) ==="
-          find . -type f 2>/dev/null | wc -l
+          echo "=== DIRECTORY_BISECT_REPORT ==="
+          cat "$report"
 
       - name: Diagnose editor initialization, then project scan/import
         run: |
@@ -222,3 +252,4 @@ jobs:
             artifacts/project_import_xvfb_last_file.txt
             artifacts/track_last_file.awk
             artifacts/native_animation_render.log
+            artifacts/directory_bisect_report.txt
