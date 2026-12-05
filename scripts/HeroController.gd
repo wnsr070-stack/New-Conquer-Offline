@@ -36,7 +36,11 @@ var hero_model: Node3D
 var skeleton: Skeleton3D
 var animation_player: AnimationPlayer
 var camera_pivot: Node3D
+var spring_arm: SpringArm3D
 var camera: Camera3D
+var nav_agent: NavigationAgent3D
+var _nav_target_pending := false
+var _joystick_touch_id: int = -1
 var move_target := Vector3.ZERO
 var has_move_target := false
 var jump_elapsed := 0.0
@@ -68,6 +72,7 @@ func _ready() -> void:
  _restore_saved_world_position()
  _sync_vitals_from_game_state()
  _setup_camera()
+ _setup_navigation()
  _build_player_nameplate()
  _switch_class("archer")
  var equipment_manager := get_node_or_null("/root/EquipmentVisualManager")
@@ -361,14 +366,19 @@ func _setup_camera() -> void:
  camera_pivot = Node3D.new()
  camera_pivot.name = "ConquerIsoCameraPivot"
  add_child(camera_pivot)
- camera_pivot.rotation_degrees = Vector3(-18.0,0.0,0.0)
+ camera_pivot.position = Vector3(0.0, 1.35, 0.0)
+ camera_pivot.rotation_degrees = Vector3(-28.0, 0.0, 0.0)
+ spring_arm = SpringArm3D.new()
+ spring_arm.name = "ConquerCameraSpringArm"
+ spring_arm.spring_length = 7.5
+ spring_arm.collision_mask = 1
+ spring_arm.margin = 0.25
+ camera_pivot.add_child(spring_arm)
  camera = Camera3D.new()
  camera.name = "ConquerFreeOrbitCamera"
- camera.position = Vector3(0,0,4.5)
- camera.fov = 42.0
- print("HERO_CAMERA_CONFIG: distance=4.5m pitch=-18 yaw=0 free_360=true")
- camera_pivot.add_child(camera)
- camera_pivot.position = Vector3.ZERO
+ camera.fov = 55.0
+ spring_arm.add_child(camera)
+ print("HERO_CAMERA_CONFIG: spring_length=7.5m pivot_height=1.35m pitch=-28 fov=55 mask=1")
  _activate_gameplay_camera()
 
 func _activate_gameplay_camera() -> void:
@@ -446,12 +456,56 @@ func _process(delta: float) -> void:
  if trace_active:
   print("HERO_PROC_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames())
 
+func _setup_navigation() -> void:
+ nav_agent = NavigationAgent3D.new()
+ nav_agent.name = "HeroNavigationAgent"
+ nav_agent.path_desired_distance = 0.45
+ nav_agent.target_desired_distance = 0.55
+ nav_agent.avoidance_enabled = true
+ nav_agent.radius = 0.45
+ nav_agent.max_speed = move_speed
+ add_child(nav_agent)
+ if not nav_agent.velocity_computed.is_connected(_on_nav_velocity_computed):
+  nav_agent.velocity_computed.connect(_on_nav_velocity_computed)
+
+func _on_nav_velocity_computed(safe_velocity: Vector3) -> void:
+ if has_move_target and not is_jumping and not _hero_dead:
+  velocity.x = safe_velocity.x
+  velocity.z = safe_velocity.z
+
 func set_navigation_target(destination: Vector3) -> void:
  move_target = destination
  move_target.y = global_position.y
  has_move_target = global_position.distance_to(move_target) > 0.35
  _virtual_joystick_input = Vector2.ZERO
- print("HERO_GRADUAL_NAVIGATION_TARGET: destination=",move_target," active=",has_move_target)
+ _nav_target_pending = has_move_target
+ _apply_navigation_target_if_ready()
+ print("HERO_GRADUAL_NAVIGATION_TARGET: destination=", move_target, " active=", has_move_target)
+
+func _apply_navigation_target_if_ready() -> void:
+ if not has_move_target or not is_instance_valid(nav_agent):
+  return
+ var nav_map := nav_agent.get_navigation_map()
+ if nav_map.is_valid() and NavigationServer3D.map_get_iteration_id(nav_map) > 0:
+  nav_agent.target_position = move_target
+  _nav_target_pending = false
+
+func _deferred_set_nav_target(destination: Vector3) -> void:
+ if not is_instance_valid(nav_agent) or not has_move_target:
+  return
+ move_target = destination
+ _nav_target_pending = true
+ _apply_navigation_target_if_ready()
+
+func clear_navigation_target() -> void:
+ has_move_target = false
+ _nav_target_pending = false
+ move_target = global_position
+ if is_instance_valid(nav_agent):
+  nav_agent.target_position = global_position
+  nav_agent.set_velocity(Vector3.ZERO)
+ velocity.x = 0.0
+ velocity.z = 0.0
 
 func get_camera_relative_move_direction(input_dir: Vector2) -> Vector3:
  var cam_forward := -camera_pivot.global_basis.z if is_instance_valid(camera_pivot) else Vector3.FORWARD
@@ -468,6 +522,31 @@ func get_facing_yaw_for_direction(direction: Vector3) -> float:
 func set_virtual_joystick_input(value: Vector2) -> void:
  _virtual_joystick_input = value.limit_length(1.0)
 
+func set_virtual_joystick_touch(value: Vector2, touch_id: int) -> void:
+ if _joystick_touch_id != -1 and _joystick_touch_id != touch_id:
+  return
+ _joystick_touch_id = touch_id
+ _virtual_joystick_input = value.limit_length(1.0)
+ _update_joystick_knob_visual(_virtual_joystick_input)
+
+func release_virtual_joystick_touch(touch_id: int) -> void:
+ if _joystick_touch_id == touch_id or touch_id == -1:
+  _joystick_touch_id = -1
+  _virtual_joystick_input = Vector2.ZERO
+  _update_joystick_knob_visual(Vector2.ZERO)
+
+func _update_joystick_knob_visual(input_vec: Vector2) -> void:
+ var tree := get_tree()
+ if tree == null or tree.root == null:
+  return
+ var joy := tree.root.find_child("VirtualJoystick", true, false) as Control
+ if joy == null:
+  return
+ var knob := joy.find_child("JoystickKnob", true, false) as Control
+ if knob != null:
+  var max_radius := maxf(8.0, (joy.size.x - knob.size.x) * 0.5)
+  knob.position = (joy.size - knob.size) * 0.5 + input_vec * max_radius
+
 func sync_progression_from_game_state() -> void:
  _sync_vitals_from_game_state()
 
@@ -478,7 +557,7 @@ func on_hero_died() -> void:
  current_hp = 0
  velocity = Vector3.ZERO
  _virtual_joystick_input = Vector2.ZERO
- has_move_target = false
+ clear_navigation_target()
  var state := get_node_or_null("/root/GameState")
  if state != null:
   state.player_data["hp"] = 0
@@ -529,17 +608,43 @@ func _physics_process(delta: float) -> void:
   velocity.z = direction.z * move_speed
   move_target = global_position
   has_move_target = false
+  _nav_target_pending = false
+  if is_instance_valid(nav_agent):
+   nav_agent.set_velocity(Vector3.ZERO)
  elif has_move_target and not is_jumping:
-  var to_target := move_target-global_position
-  to_target.y = 0
-  if to_target.length() > 0.35:
-   var dir := to_target.normalized()
-   velocity.x = dir.x*move_speed
-   velocity.z = dir.z*move_speed
+  if is_instance_valid(nav_agent):
+   var nav_map := nav_agent.get_navigation_map()
+   if nav_map.is_valid() and NavigationServer3D.map_get_iteration_id(nav_map) > 0:
+    if _nav_target_pending or nav_agent.target_position.distance_to(move_target) > 0.1:
+     nav_agent.target_position = move_target
+     _nav_target_pending = false
+    if not nav_agent.is_navigation_finished():
+     var next_path_position := nav_agent.get_next_path_position()
+     var path_direction := next_path_position - global_position
+     path_direction.y = 0.0
+     if path_direction.length_squared() > 0.001:
+      var desired_velocity := path_direction.normalized() * move_speed
+      if nav_agent.avoidance_enabled:
+       nav_agent.set_velocity(desired_velocity)
+      else:
+       velocity.x = desired_velocity.x
+       velocity.z = desired_velocity.z
+     else:
+      velocity.x = move_toward(velocity.x, 0.0, move_speed * delta * 4.0)
+      velocity.z = move_toward(velocity.z, 0.0, move_speed * delta * 4.0)
+    else:
+     has_move_target = false
+     _nav_target_pending = false
+     nav_agent.set_velocity(Vector3.ZERO)
+     velocity.x = move_toward(velocity.x, 0.0, move_speed * delta * 4.0)
+     velocity.z = move_toward(velocity.z, 0.0, move_speed * delta * 4.0)
+   else:
+    _nav_target_pending = true
+    velocity.x = move_toward(velocity.x, 0.0, move_speed * delta * 4.0)
+    velocity.z = move_toward(velocity.z, 0.0, move_speed * delta * 4.0)
   else:
-   has_move_target = false
-   velocity.x = move_toward(velocity.x,0,move_speed*delta*4)
-   velocity.z = move_toward(velocity.z,0,move_speed*delta*4)
+   velocity.x = move_toward(velocity.x, 0.0, move_speed * delta * 4.0)
+   velocity.z = move_toward(velocity.z, 0.0, move_speed * delta * 4.0)
  else:
   velocity.x = move_toward(velocity.x,0,move_speed*delta*4)
   velocity.z = move_toward(velocity.z,0,move_speed*delta*4)
@@ -612,8 +717,7 @@ func _set_click_target(screen_position: Vector2) -> void:
  if distance < 0.0: return
  var hit := origin+normal*distance
  if absf(hit.x) <= 158.0 and absf(hit.z) <= 158.0:
-  move_target = Vector3(hit.x,0,hit.z)
-  has_move_target = true
+  set_navigation_target(Vector3(hit.x,0,hit.z))
   print("HERO_CLICK_MOVE_TARGET: ",move_target)
 
 func _try_jump() -> void:
