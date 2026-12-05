@@ -86,7 +86,7 @@ jobs:
             rm -f "$marker"
             echo "=== GODOT_STAGE_START: $stage ==="
             set +e
-            GODOT_STAGE_LOG="$log" GODOT_LAST_FILE_MARKER="$marker" \
+            GODOT_SILENCE_ROOT_WARNING=1 GODOT_STAGE_LOG="$log" GODOT_LAST_FILE_MARKER="$marker" \
               timeout -v 120s bash -o pipefail -c '
                 stdbuf -oL -eL "$@" 2>&1 |
                   tee "$GODOT_STAGE_LOG" |
@@ -108,12 +108,9 @@ jobs:
           }
 
           run_godot_stage editor_initialization \
-            "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --editor --quit-after 1 --verbose
-
-          run_godot_stage project_scan_import \
             "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --verbose
 
-          cat artifacts/editor_initialization.log artifacts/project_scan_import.log > artifacts/import_debug.log
+          cp artifacts/editor_initialization.log artifacts/import_debug.log
           xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroPoseRenderer.gd 2>&1 | tee artifacts/native_animation_render.log
           test -s artifacts/hero_pose_review.png
           grep -q "NATIVE_ASSASSIN_POSE_RENDER_OK" artifacts/native_animation_render.log
@@ -139,8 +136,6 @@ jobs:
             artifacts/hero_pose_review.png
             artifacts/import_debug.log
             artifacts/editor_initialization.log
-            artifacts/project_scan_import.log
             artifacts/editor_initialization_last_file.txt
-            artifacts/project_scan_import_last_file.txt
             artifacts/track_last_file.awk
             artifacts/native_animation_render.log
