@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: phase5a-mobile-hud-preview-${{ github.ref }}
@@ -31,6 +31,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      - name: Import external RPG, world and Open World Database assets
+        if: github.actor != 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          chmod +x scripts/ci/fetch_external_assets.sh
+          scripts/ci/fetch_external_assets.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add addons/open-world-database assets/imported_rpg assets/imported_world
+          if git diff --cached --quiet; then
+            echo "EXTERNAL_ASSETS_NO_CHANGES_TO_COMMIT"
+          else
+            git commit -m "Import external RPG and open-world assets [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
 
       - name: Install rendering runtime dependencies
         run: |
