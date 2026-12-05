@@ -33,14 +33,43 @@ func travel_to_city(city_id: String, spawn: Vector3=Vector3.ZERO) -> void:
     call_deferred("_finish_transition")
 func _finish_transition() -> void:
     await get_tree().process_frame
+    _apply_mobile_performance_contract()
     var city_root := get_tree().current_scene as Node3D
     if city_root != null:
         _ensure_city_physics(city_root)
+        _ensure_city_navigation(city_root)
     var player=get_tree().get_first_node_in_group("player")
     if player is Node3D and pending_spawn!=Vector3.ZERO: player.global_position=pending_spawn
     transition_in_progress=false
     print("WORLD_MAP_TRANSITION_OK: current_city=",current_city," five_city_network=true")
 
+func _apply_mobile_performance_contract() -> void:
+    Engine.max_fps = 30
+    var viewport := get_viewport()
+    if viewport != null and OS.get_name() == "Android":
+        viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+        viewport.scaling_3d_scale = 0.65
+    var cameras := get_tree().root.find_children("*", "Camera3D", true, false)
+    for camera_node in cameras:
+        var camera := camera_node as Camera3D
+        if is_instance_valid(camera):
+            camera.far = 75.0
+
+func _ensure_city_navigation(city_root: Node3D) -> void:
+    if city_root == null or not is_instance_valid(city_root):
+        return
+    if not city_root.find_children("*", "NavigationRegion3D", true, false).is_empty():
+        return
+    var nav_region := NavigationRegion3D.new()
+    nav_region.name = "CityNavigationRegion3D"
+    var nav_mesh := NavigationMesh.new()
+    nav_mesh.agent_radius = 0.45
+    nav_mesh.agent_height = 1.75
+    nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+    nav_region.navigation_mesh = nav_mesh
+    city_root.add_child(nav_region)
+    nav_region.bake_navigation_mesh(true)
+    print("WORLD_MAP_CITY_NAVIGATION_BAKED: city=", city_root.name, " source=static_colliders")
 func _ensure_city_physics(city_root: Node3D) -> void:
     if city_root == null or not is_instance_valid(city_root):
         return
@@ -105,13 +134,13 @@ func _ensure_city_physics(city_root: Node3D) -> void:
 
 func _is_named_building(mesh: MeshInstance3D) -> bool:
     var label := String(mesh.name).to_lower()
-    for token in ["building", "house", "palace", "tower", "pagoda", "column", "wall", "temple", "shop", "gate", "pavilion", "inn", "hall", "market", "structure"]:
+    for token in ["building", "house", "palace", "tower", "pagoda", "column", "pillar", "wall", "fence", "temple", "shop", "gate", "pavilion", "inn", "hall", "market", "structure", "rock", "tree", "statue", "bridge"]:
         if token in label:
             return true
     return false
 
 func clear_cache() -> void:
- pending_spawn = Vector3.ZERO
- transition_in_progress = false
- current_city = "TwinCity"
- print("PHASE4D_WORLD_MAP_CACHE_CLEARED")
+    pending_spawn = Vector3.ZERO
+    transition_in_progress = false
+    current_city = "TwinCity"
+    print("PHASE4D_WORLD_MAP_CACHE_CLEARED")
