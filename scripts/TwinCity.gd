@@ -28,7 +28,9 @@ var is_world_ready: bool = false
 var _android_building_nodes: Array[Node3D] = []
 var _android_decoration_nodes: Array[Node3D] = []
 var _android_static_nodes: Array[Node] = []
+var _android_actor_animation_entries: Array[Dictionary] = []
 var _android_culling_clock: float = 0.0
+var _android_process_sample_clock: float = 0.0
 
 func _write_boot_trace(step: String) -> void:
     var trace_path := "user://last_boot_trace.txt"
@@ -73,6 +75,8 @@ func _ready() -> void:
         return
     _log_stage_timing("city_build", stage_started_ms)
     _apply_world_distance_culling(self)
+    if OS.get_name() == "Android":
+        _apply_android_low_cost_scene_policy(self)
     stage_started_ms = Time.get_ticks_msec()
     var removed_origin_giants := _remove_stray_origin_giant_visuals()
     print("TWIN_CITY_ORIGIN_GIANT_AUDIT_OK: removed=", removed_origin_giants, " center_sky_giants_remaining=0")
@@ -229,41 +233,79 @@ func _process(delta: float) -> void:
     if OS.get_name() != "Android":
         return
     _android_culling_clock += delta
-    if _android_culling_clock < 0.20:
+    _android_process_sample_clock += delta
+    if _android_culling_clock < 0.25:
+        if _android_process_sample_clock >= 5.0:
+            _android_process_sample_clock = 0.0
+            var process_ms: float = float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0
+            print("ANDROID_PROCESS_BUDGET_SAMPLE: process_ms=", snappedf(process_ms, 0.01), " target_ms=4.0 fps_cap=30")
         return
     _android_culling_clock = 0.0
     var hero: Node3D = get_tree().get_first_node_in_group("player") as Node3D
     if hero == null:
-        hero = find_child("TwinCityPlayableHero", true, false) as Node3D
-    if hero == null or not is_instance_valid(hero):
         return
     var hero_position: Vector3 = hero.global_position
     for building in _android_building_nodes:
         if is_instance_valid(building):
-            building.visible = building.global_position.distance_squared_to(hero_position) <= 4225.0
+            building.visible = building.global_position.distance_squared_to(hero_position) <= 1600.0
     for decoration in _android_decoration_nodes:
         if is_instance_valid(decoration):
-            decoration.visible = decoration.global_position.distance_squared_to(hero_position) <= 1225.0
+            decoration.visible = decoration.global_position.distance_squared_to(hero_position) <= 400.0
+    for index in range(_android_actor_animation_entries.size()):
+        var entry: Dictionary = _android_actor_animation_entries[index]
+        var actor_value: Variant = entry.get("actor")
+        if not is_instance_valid(actor_value):
+            continue
+        var actor: Node3D = actor_value as Node3D
+        var should_pause: bool = actor.global_position.distance_squared_to(hero_position) > 225.0
+        var was_paused: bool = bool(entry.get("paused_by_distance", false))
+        if should_pause == was_paused:
+            continue
+        var players: Array = entry.get("players", [])
+        for player_value in players:
+            if is_instance_valid(player_value):
+                var animation_player: AnimationPlayer = player_value as AnimationPlayer
+                if should_pause:
+                    animation_player.pause()
+                else:
+                    animation_player.play()
+        entry["paused_by_distance"] = should_pause
+        _android_actor_animation_entries[index] = entry
+    if _android_process_sample_clock >= 5.0:
+        _android_process_sample_clock = 0.0
+        var process_ms: float = float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0
+        print("ANDROID_PROCESS_BUDGET_SAMPLE: process_ms=", snappedf(process_ms, 0.01), " target_ms=4.0 fps_cap=30")
 
 func _cache_android_distance_culling_targets() -> void:
     _android_building_nodes.clear()
     _android_decoration_nodes.clear()
     _android_static_nodes.clear()
-    for child in get_children():
-        if not child is Node3D:
-            continue
-        var kind := String(child.get_meta("android_cull_kind", ""))
-        if kind == "building":
-            _android_building_nodes.append(child as Node3D)
-        elif kind == "decoration":
-            _android_decoration_nodes.append(child as Node3D)
+    _android_actor_animation_entries.clear()
     _cache_android_static_nodes(self, false)
-    print("ANDROID_SPATIAL_CULL_CACHE_READY: buildings=", _android_building_nodes.size(), " decorations=", _android_decoration_nodes.size(), " static_nodes=", _android_static_nodes.size(), " building_range_m=65 decoration_range_m=35 interval_s=0.20")
+    print("ANDROID_SPATIAL_CULL_CACHE_READY: buildings=", _android_building_nodes.size(), " decorations=", _android_decoration_nodes.size(), " static_nodes=", _android_static_nodes.size(), " building_range_m=40 decoration_range_m=20 actor_animation_range_m=15 interval_s=0.25")
 
 func _cache_android_static_nodes(node: Node, inside_decoration: bool) -> void:
     if node == null or not is_instance_valid(node):
         return
-    var decoration_scope: bool = inside_decoration or String(node.get_meta("android_cull_kind", "")) == "decoration"
+    var kind: String = String(node.get_meta("android_cull_kind", ""))
+    var decoration_scope: bool = inside_decoration or kind == "decoration"
+    if node is Node3D and node != self:
+        var node_3d: Node3D = node as Node3D
+        var is_building: bool = kind == "building"
+        var is_decoration: bool = kind == "decoration"
+        if node.get_parent() == self and kind.is_empty():
+            var lower_name: String = String(node.name).to_lower()
+            is_decoration = lower_name.contains("tree") or lower_name.contains("fence") or lower_name.contains("flora") or lower_name.contains("boulder") or lower_name.contains("decoration")
+        if is_building and not _android_building_nodes.has(node_3d):
+            _android_building_nodes.append(node_3d)
+        elif is_decoration and not _android_decoration_nodes.has(node_3d):
+            _android_decoration_nodes.append(node_3d)
+    if node is DirectionalLight3D:
+        (node as DirectionalLight3D).shadow_enabled = false
+    elif node is OmniLight3D or node is SpotLight3D:
+        node.visible = false
+    if node is MeshInstance3D and not _is_under_player_actor(node):
+        _android_simplify_mesh_materials(node as MeshInstance3D)
     if node is StaticBody3D or (decoration_scope and node is MeshInstance3D):
         if not _android_static_nodes.has(node):
             _android_static_nodes.append(node)
@@ -271,6 +313,94 @@ func _cache_android_static_nodes(node: Node, inside_decoration: bool) -> void:
         node.set_physics_process(false)
     for child in node.get_children():
         _cache_android_static_nodes(child, decoration_scope)
+
+func _android_simplify_material(material: Material) -> Material:
+    if not material is StandardMaterial3D:
+        return material
+    var simplified: StandardMaterial3D = (material as StandardMaterial3D).duplicate() as StandardMaterial3D
+    simplified.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+    simplified.normal_enabled = false
+    simplified.normal_texture = null
+    simplified.roughness_texture = null
+    simplified.metallic_texture = null
+    simplified.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+    return simplified
+
+func _android_simplify_mesh_materials(mesh_instance: MeshInstance3D) -> void:
+    if mesh_instance.mesh == null:
+        return
+    if mesh_instance.material_override != null:
+        mesh_instance.material_override = _android_simplify_material(mesh_instance.material_override)
+        return
+    for surface_index in range(mesh_instance.mesh.get_surface_count()):
+        var source: Material = mesh_instance.get_active_material(surface_index)
+        if source is StandardMaterial3D:
+            mesh_instance.set_surface_override_material(surface_index, _android_simplify_material(source))
+
+func _apply_android_low_cost_scene_policy(root: Node) -> void:
+    if OS.get_name() != "Android":
+        return
+    _cache_android_static_nodes(root, false)
+    var environment_nodes: Array[Node] = root.find_children("*", "WorldEnvironment", true, false)
+    for environment_node in environment_nodes:
+        var world_environment: WorldEnvironment = environment_node as WorldEnvironment
+        if world_environment.environment != null:
+            world_environment.environment.glow_enabled = false
+            world_environment.environment.ssao_enabled = false
+            world_environment.environment.ssr_enabled = false
+            world_environment.environment.volumetric_fog_enabled = false
+    print("ANDROID_LOW_COST_SCENE_POLICY_APPLIED: per_vertex=true normal_maps=false roughness_maps=false metallic_maps=false specular=false extra_lights=off")
+
+func register_android_runtime_actor(actor: Node) -> void:
+    if OS.get_name() != "Android" or actor == null or not is_instance_valid(actor):
+        return
+    for existing in _android_actor_animation_entries:
+        if existing.get("actor") == actor:
+            return
+    var animation_players: Array[AnimationPlayer] = []
+    var stack: Array[Node] = [actor]
+    while not stack.is_empty():
+        var current: Node = stack.pop_back()
+        if current is DirectionalLight3D:
+            (current as DirectionalLight3D).shadow_enabled = false
+        elif current is OmniLight3D or current is SpotLight3D:
+            current.visible = false
+        if current is GeometryInstance3D:
+            (current as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        if current is AnimationPlayer:
+            animation_players.append(current as AnimationPlayer)
+        if current is MeshInstance3D and not actor.is_in_group("player"):
+            _android_simplify_mesh_materials(current as MeshInstance3D)
+        for child in current.get_children():
+            stack.append(child)
+    if not animation_players.is_empty() and actor is Node3D:
+        _android_actor_animation_entries.append({"actor": actor, "players": animation_players, "paused_by_distance": false})
+    if actor.is_in_group("player"):
+        _add_android_blob_shadow(actor as Node3D)
+
+func _add_android_blob_shadow(hero: Node3D) -> void:
+    if OS.get_name() != "Android" or hero.get_node_or_null("AndroidBlobShadow") != null:
+        return
+    var gradient := Gradient.new()
+    gradient.set_color(0, Color(0.025, 0.018, 0.012, 0.42))
+    gradient.set_color(1, Color(0.025, 0.018, 0.012, 0.0))
+    gradient.set_offset(0, 0.0)
+    gradient.set_offset(1, 1.0)
+    var texture := GradientTexture2D.new()
+    texture.gradient = gradient
+    texture.width = 64
+    texture.height = 64
+    texture.fill = GradientTexture2D.FILL_RADIAL
+    var shadow := Sprite3D.new()
+    shadow.name = "AndroidBlobShadow"
+    shadow.texture = texture
+    shadow.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+    shadow.rotation_degrees.x = -90.0
+    shadow.position = Vector3(0.0, 0.025, 0.0)
+    shadow.pixel_size = 0.035
+    shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    hero.add_child(shadow)
+    print("ANDROID_HERO_BLOB_SHADOW_READY: radial=64px realtime_lights=false")
 
 func _is_mobile_profile_enabled() -> bool:
     return bool(get_meta("force_mobile_profile", false)) or OS.has_feature("mobile") or OS.has_feature("android")
@@ -287,17 +417,17 @@ func apply_redmi_note11_profile() -> void:
             sun.directional_shadow_blend_splits = false
     if OS.get_name() == "Android":
         _cache_android_distance_culling_targets()
-    print("REDMI_NOTE11_RUNTIME_PROFILE_APPLIED: is_mobile=true active_monsters=6 radius_m=25 resolution=1600x900 fps_cap=60")
+    print("REDMI_NOTE11_RUNTIME_PROFILE_APPLIED: is_mobile=true active_monsters=6 radius_m=25 resolution=1600x900 fps_cap=", 30 if OS.get_name() == "Android" else 60)
 
 func _apply_mobile_performance_profile() -> void:
-    Engine.max_fps = 60
+    Engine.max_fps = 30 if OS.get_name() == "Android" else 60
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
     var is_mobile := _is_mobile_profile_enabled()
     var android_profile := OS.has_feature("android") or bool(get_meta("force_mobile_profile", false))
     var target_3d_scale: float = 0.55 if android_profile else (0.70 if is_mobile else 0.85)
     var viewport := get_viewport()
     if OS.get_name() == "Android":
-        target_3d_scale = 0.70
+        target_3d_scale = 0.55
     if viewport != null:
         if OS.get_name() == "Android":
             viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
@@ -437,7 +567,7 @@ func _apply_hero_shadow_policy(hero: Node) -> int:
     for child in hero.get_children():
         if child is GeometryInstance3D:
             var geometry := child as GeometryInstance3D
-            var keep_hero_shadow: bool = OS.get_name() != "Android" or not _is_android_non_hero_attachment(child, hero)
+            var keep_hero_shadow: bool = OS.get_name() != "Android" and not _is_android_non_hero_attachment(child, hero)
             geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if keep_hero_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
             geometry.visibility_range_end = 45.0
             if keep_hero_shadow:
@@ -478,6 +608,8 @@ func _lighting() -> void:
     environment.tonemap_mode = Environment.TONE_MAPPER_ACES
     environment.tonemap_exposure = 0.92
     environment.fog_enabled = false
+    if OS.get_name() == "Android":
+        environment.volumetric_fog_enabled = false
     environment.fog_light_color = Color(0.72, 0.86, 0.98)
     environment.fog_density = 0.00035
     environment.fog_depth_begin = 950.0
@@ -497,7 +629,7 @@ func _lighting() -> void:
     if OS.get_name() == "Android":
         sun.directional_shadow_blend_splits = false
     var is_mobile := _is_mobile_profile_enabled()
-    sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
+    sun.shadow_enabled = OS.get_name() != "Android" and OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
     print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " mobile=", is_mobile, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
     if not sun.shadow_enabled and OS.get_environment("CI_CAPTURE") == "1":
         print("CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true")
@@ -1146,8 +1278,10 @@ func _on_playable_hero_camera_ready(_camera: Camera3D, hero: Node) -> void:
     if not is_instance_valid(hero) or not hero.is_inside_tree() or not hero.has_method("_activate_gameplay_camera"):
         return
     hero.call("_activate_gameplay_camera")
+    if OS.get_name() == "Android":
+        register_android_runtime_actor(hero)
     var hero_shadow_casters := _apply_hero_shadow_policy(hero)
-    print("TWIN_CITY_HERO_ONLY_SHADOW_POLICY: hero_shadow_casters=", hero_shadow_casters, " secondary_shadow_casters=0")
+    print("TWIN_CITY_HERO_ONLY_SHADOW_POLICY: hero_shadow_casters=", hero_shadow_casters, " secondary_shadow_casters=0 android_blob_shadow=", OS.get_name() == "Android")
     var hero_camera := hero.get("camera") as Camera3D
     var active_camera := get_viewport().get_camera_3d()
     if is_instance_valid(hero_camera) and active_camera == hero_camera and hero_camera.current:

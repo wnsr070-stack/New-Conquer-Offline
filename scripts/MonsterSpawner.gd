@@ -422,6 +422,9 @@ func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool,
 	actor.camp_half_extent = Vector2.ZERO if boss else TABLE.CAMP_SIZE_M * 0.5
 	actor.global_position = center if boss else center + Vector3(_rng_offset(), 0.0, _rng_offset())
 	_apply_monster_render_policy(actor)
+	var current_scene := get_tree().current_scene
+	if current_scene != null and current_scene.has_method("register_android_runtime_actor"):
+		current_scene.call("register_android_runtime_actor", actor)
 	return true
 
 func _apply_monster_render_policy(node: Node) -> void:

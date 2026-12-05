@@ -365,6 +365,9 @@ func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
 	if aura_manager != null:
 		aura_manager.attach_equipment_aura(actor, int(entry.plus_level), false)
 	_apply_simulated_render_policy(actor)
+	var current_scene := get_tree().current_scene
+	if current_scene != null and current_scene.has_method("register_android_runtime_actor"):
+		current_scene.call("register_android_runtime_actor", actor)
 	_active_actors[actor_id] = actor
 	entry.actor = actor
 	entry.active = true
@@ -386,6 +389,10 @@ func apply_non_hero_shadow_policy(node: Node) -> void:
 	if node == null or not is_instance_valid(node):
 		return
 	_apply_simulated_render_policy(node)
+	if OS.get_name() == "Android":
+		var current_scene := get_tree().current_scene
+		if current_scene != null and current_scene.has_method("register_android_runtime_actor"):
+			current_scene.call("register_android_runtime_actor", node)
 
 func _attach_mount(actor: Node3D, mount_type: String) -> void:
 	var path := String(MOUNT_MODELS.get(mount_type, ""))

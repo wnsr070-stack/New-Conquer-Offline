@@ -68,6 +68,7 @@ var _self_test_running := false
 var _last_self_test_report := ""
 var _self_test_feedback_label: Label
 var _fps_overlay_label: Label
+var _android_ui_refresh_clock: float = 0.0
 
 func _ready() -> void:
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -115,14 +116,21 @@ func _unhandled_input(event: InputEvent) -> void:
   get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
- _refresh_mount_button()
- _refresh_auto_hunt_button()
- _refresh_hotbar_cooldowns()
- _refresh_world_target_feedback()
- _process_pending_npc_interaction()
- _refresh_status()
- _refresh_minimap()
- _refresh_fps_overlay()
+ var refresh_ui: bool = true
+ if OS.get_name() == "Android":
+  _android_ui_refresh_clock += delta
+  refresh_ui = _android_ui_refresh_clock >= 0.20
+  if refresh_ui:
+   _android_ui_refresh_clock = fmod(_android_ui_refresh_clock, 0.20)
+ if refresh_ui:
+  _refresh_mount_button()
+  _refresh_auto_hunt_button()
+  _refresh_hotbar_cooldowns()
+  _refresh_world_target_feedback()
+  _process_pending_npc_interaction()
+  _refresh_status()
+  _refresh_minimap()
+  _refresh_fps_overlay()
  if is_instance_valid(_character_preview_model) and not _character_preview_dragging:
   _character_preview_model.rotation.y += delta * 0.22
 
