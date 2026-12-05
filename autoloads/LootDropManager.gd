@@ -204,13 +204,13 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	return model
 
 func _model_key(item_id:String,item_type:String,amount:int)->String:
-    if item_id=="Gold": return get_gold_visual_variant(amount)
-    var exact := {"Meteor":"meteor","DragonBall":"dragon_ball","DragonGem":"dragon_gem","PhoenixGem":"phoenix_gem","RainbowGem":"rainbow_gem","VioletGem":"violet_gem","MoonGem":"moon_gem","HPPotion":"hp_potion","MPPotion":"mp_potion","Panacea":"panacea","GearBox":"gear_box","RandomWeapon":"random_weapon","RandomArmor":"random_armor"}
-    if exact.has(item_id): return String(exact[item_id])
-    var normalized: String=(item_id+" "+item_type).to_lower()
-    if "potion" in normalized: return "hp_potion"
-    if "gem" in normalized: return "dragon_gem"
-    return "gear_box"
+	if item_id=="Gold": return get_gold_visual_variant(amount)
+	var exact := {"Meteor":"meteor","DragonBall":"dragon_ball","DragonGem":"dragon_gem","PhoenixGem":"phoenix_gem","RainbowGem":"rainbow_gem","VioletGem":"violet_gem","MoonGem":"moon_gem","HPPotion":"hp_potion","MPPotion":"mp_potion","Panacea":"panacea","GearBox":"gear_box","RandomWeapon":"random_weapon","RandomArmor":"random_armor"}
+	if exact.has(item_id): return String(exact[item_id])
+	var normalized: String=(item_id+" "+item_type).to_lower()
+	if "potion" in normalized: return "hp_potion"
+	if "gem" in normalized: return "dragon_gem"
+	return "gear_box"
 
 func _add_floating_name(model:Node3D,data:Dictionary)->void:
 	var label:=Label3D.new()
@@ -242,10 +242,10 @@ func _loot_icon_index(data:Dictionary)->int:
 
 func _add_floating_icon(model:Node3D,data:Dictionary)->void:
 	var index:=clampi(_loot_icon_index(data),0,71)
-    var icon_path := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/16x16 RPG Item Pack/Item__%02d.png" % index
-    var icon_texture := load(icon_path) as Texture2D
-    if icon_texture == null: return
-    var icon:=Sprite3D.new()
+	var icon_path := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/16x16 RPG Item Pack/Item__%02d.png" % index
+	var icon_texture := load(icon_path) as Texture2D
+	if icon_texture == null: return
+	var icon:=Sprite3D.new()
 	icon.name="GroundLootIcon"
 	icon.texture=icon_texture
 	icon.pixel_size=0.012
