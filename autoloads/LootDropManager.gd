@@ -5,8 +5,8 @@ const AUTO_LOOT_DISTANCE:=2.2
 const NORMAL_DESPAWN_SECONDS:=120.0
 const RARE_DESPAWN_SECONDS:=120.0
 const ASSET_MANIFEST_PATH:="res://assets/items_and_consumables/asset_manifest.json"
-const MODEL_ROOT:="res://assets/imported_rpg/models/loot/"
-const MODEL_BY_TYPE:={"gold_small":"coin.glb","gold_medium":"coin_stack_large.glb","gold_large":"chest_gold.glb","meteor":"barrel_large_decorated.glb","dragon_ball":"chest.glb","gem":"box_small_decorated.glb","potion":"bottle_A_green.glb","gear":"bottle_B_green.glb"}
+const MODEL_ROOT:="res://assets/imported_rpg/models/"
+const MODEL_BY_TYPE:={"gold_small":"loot/coin.glb","gold_medium":"loot/coin_stack_large.glb","gold_large":"loot/chest_gold.glb","meteor":"weapons/axe_1handed.gltf","dragon_ball":"weapons/wand.gltf","dragon_gem":"weapons/dagger.gltf","phoenix_gem":"weapons/staff.gltf","rainbow_gem":"weapons/crossbow_1handed.gltf","violet_gem":"weapons/shield_round.gltf","moon_gem":"weapons/sword_1handed.gltf","hp_potion":"loot/bottle_A_green.glb","mp_potion":"loot/bottle_B_green.glb","panacea":"loot/box_small_decorated.glb","gear_box":"loot/chest.glb","random_weapon":"weapons/sword_2handed.gltf","random_armor":"loot/barrel_large_decorated.glb"}
 const RARITY_COLORS:={"normal":Color(1,1,1),"refined":Color(0.22,0.62,1),"refinedblue":Color(0.22,0.62,1),"unique":Color(0.18,0.95,0.34),"uniquegreen":Color(0.18,0.95,0.34),"elite":Color(1,0.20,0.16),"elitered":Color(1,0.20,0.16),"super":Color(1,0.78,0.16),"meteor":Color(1,0.78,0.16),"dragonball":Color(1,0.78,0.16)}
 var _rng:=RandomNumberGenerator.new()
 var _drops:Dictionary={}
@@ -166,7 +166,7 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	var amount:=maxi(1,int(item_data.get("amount",1)))
 	var rarity:=String(item_data.get("rarity","Normal"))
 	var model_key:=_model_key(item_id,item_type,amount)
-	var model_path:=MODEL_ROOT+String(MODEL_BY_TYPE.get(model_key,"treasure_chest.glb"))
+	var model_path:=MODEL_ROOT+String(MODEL_BY_TYPE.get(model_key,"loot/chest.glb"))
 	if not ResourceLoader.exists(model_path): push_warning("PHASE4D_LOOT_MODEL_MISSING: "+model_path); return null
 	var packed:=ResourceLoader.load(model_path) as PackedScene
 	if packed==null: push_warning("PHASE4D_LOOT_MODEL_INVALID: "+model_path); return null
@@ -204,13 +204,13 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	return model
 
 func _model_key(item_id:String,item_type:String,amount:int)->String:
-	if item_id=="Gold": return get_gold_visual_variant(amount)
-	var normalized: String=(item_id+" "+item_type).to_lower()
-	if "meteor" in normalized: return "meteor"
-	if "dragonball" in normalized or "dragon ball" in normalized: return "dragon_ball"
-	if "gem" in normalized: return "gem"
-	if "potion" in normalized or "panacea" in normalized or "hp" in normalized or "mp" in normalized: return "potion"
-	return "gear"
+    if item_id=="Gold": return get_gold_visual_variant(amount)
+    var exact := {"Meteor":"meteor","DragonBall":"dragon_ball","DragonGem":"dragon_gem","PhoenixGem":"phoenix_gem","RainbowGem":"rainbow_gem","VioletGem":"violet_gem","MoonGem":"moon_gem","HPPotion":"hp_potion","MPPotion":"mp_potion","Panacea":"panacea","GearBox":"gear_box","RandomWeapon":"random_weapon","RandomArmor":"random_armor"}
+    if exact.has(item_id): return String(exact[item_id])
+    var normalized: String=(item_id+" "+item_type).to_lower()
+    if "potion" in normalized: return "hp_potion"
+    if "gem" in normalized: return "dragon_gem"
+    return "gear_box"
 
 func _add_floating_name(model:Node3D,data:Dictionary)->void:
 	var label:=Label3D.new()
@@ -238,18 +238,16 @@ func _loot_icon_index(data:Dictionary)->int:
 	var item_id:=String(data.get("item_id",""))
 	var lookup:Dictionary={"Gold":0,"Meteor":1,"DragonBall":2,"DragonGem":3,"PhoenixGem":4,"RainbowGem":5,"VioletGem":6,"MoonGem":7,"HPPotion":8,"MPPotion":9,"Panacea":10,"GearBox":11,"RandomWeapon":12,"RandomArmor":13}
 	if lookup.has(item_id): return int(lookup[item_id])
-	return 35 if String(data.get("item_type","")).to_lower().contains("scroll") else 36
+	return abs(hash(item_id)) % 72
 
 func _add_floating_icon(model:Node3D,data:Dictionary)->void:
-	var sheet:=load("res://assets/imported_rpg/ui/item_icons/Sheet.png") as Texture2D
-	if sheet==null: return
 	var index:=clampi(_loot_icon_index(data),0,71)
-	var atlas:=AtlasTexture.new()
-	atlas.atlas=sheet
-	atlas.region=Rect2((index%8)*16,floori(float(index)/8.0)*16,16,16)
-	var icon:=Sprite3D.new()
+    var icon_path := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/16x16 RPG Item Pack/Item__%02d.png" % index
+    var icon_texture := load(icon_path) as Texture2D
+    if icon_texture == null: return
+    var icon:=Sprite3D.new()
 	icon.name="GroundLootIcon"
-	icon.texture=atlas
+	icon.texture=icon_texture
 	icon.pixel_size=0.012
 	icon.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	icon.no_depth_test=true

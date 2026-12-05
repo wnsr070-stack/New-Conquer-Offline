@@ -1,0 +1,36 @@
+name: Import External Assets (Manual)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: external-assets-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import-assets:
+    if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test/phase5-mobile-ui-audio-apk
+          fetch-depth: 1
+      - name: Import external RPG, jdungeon3d and OWDB resources
+        run: |
+          set -Eeuo pipefail
+          test "$GITHUB_REF_NAME" = "test/phase5-mobile-ui-audio-apk"
+          chmod +x scripts/ci/fetch_external_assets.sh
+          scripts/ci/fetch_external_assets.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add addons/open-world-database assets/imported_rpg assets/imported_world assets/IMPORTED_TREE.txt
+          if git diff --cached --quiet; then
+            echo "EXTERNAL_ASSETS_NO_CHANGES_TO_COMMIT"
+          else
+            git commit -m "Import external RPG, jdungeon3d and OWDB world resources [skip ci]"
+            git push origin "HEAD:test/phase5-mobile-ui-audio-apk"
+          fi

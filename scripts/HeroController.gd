@@ -4,6 +4,8 @@ class_name HeroController
 signal gameplay_camera_ready(camera: Camera3D)
 
 const ASSASSIN_HERO := "res://assets/mounts/hero_assassin.glb"
+const CLASS_MODEL_ROOT := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/KayKit_Adventurers_1.0_FREE/KayKit_Adventurers_1.0_FREE/Characters/gltf/"
+const CLASS_MODEL_FILES := {"archer":"Rogue.glb","oriental_assassin":"Rogue_Hooded.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
 const WEAPON_ROOT := "res://assets/phase3b/weapons/"
 const CLASS_ORDER := ["archer", "trojan", "warrior", "taoist"]
 const CLASS_CLIPS := {"archer":"Attack","oriental_assassin":"Attack","trojan":"Attack","warrior":"Attack","taoist":"Attack"}
@@ -62,6 +64,11 @@ func _ready() -> void:
     var ready_started_ms: int = Time.get_ticks_msec()
     name = "PlayableHero"
     if not is_in_group("player"): add_to_group("player")
+    if get_node_or_null("OWDBPosition") == null:
+        var owdb_position := Node3D.new()
+        owdb_position.name = "OWDBPosition"
+        owdb_position.set_script(load("res://addons/open-world-database/src/OWDBPosition.gd"))
+        add_child(owdb_position)
     floor_snap_length = 0.35
     _ensure_input_actions()
     print("INPUTMAP_MOVEMENT_ACTIONS_READY: move_forward,move_back,move_left,move_right")
@@ -773,7 +780,10 @@ func _switch_class(class_id: String) -> void:
         print("HERO_ASSASSIN_LOCKED_LEVEL_40")
         return
     if not CLASS_CLIPS.has(class_id): return
+    var class_changed := active_class != class_id or not (is_instance_valid(hero_model) and hero_model.has_meta("hero_class_model") and String(hero_model.get_meta("hero_class_model")) == class_id)
     active_class = class_id
+    if class_changed:
+        call_deferred("_replace_class_model", class_id)
     if is_instance_valid(animation_player) and not _play_hero_animation("Idle"):
         animation_player.stop()
     _clear_weapons()
@@ -782,6 +792,45 @@ func _switch_class(class_id: String) -> void:
     var equipment_manager := get_node_or_null("/root/EquipmentVisualManager")
     if equipment_manager != null: equipment_manager.set_active_class(active_class)
     print("HERO_CLASS_SWITCHED: ",active_class," weapon_mode=",("dual_knives" if active_class=="oriental_assassin" else "bow" if active_class=="archer" else active_class))
+
+
+func _replace_class_model(class_id: String) -> void:
+    var file_name := String(CLASS_MODEL_FILES.get(class_id, "Rogue_Hooded.glb"))
+    var model_path := CLASS_MODEL_ROOT + file_name
+    if not ResourceLoader.exists(model_path):
+        push_warning("HERO_CLASS_MODEL_MISSING: " + model_path)
+        return
+    var packed := load(model_path) as PackedScene
+    var replacement := packed.instantiate() as Node3D if packed != null else null
+    if replacement == null:
+        push_warning("HERO_CLASS_MODEL_INSTANCE_FAILED: " + model_path)
+        return
+    replacement.name = "ConquerClass_" + class_id
+    replacement.set_meta("hero_class_model", class_id)
+    add_child(replacement)
+    var combined := AABB()
+    var has_bounds := false
+    for mesh_value in replacement.find_children("*", "MeshInstance3D", true, false):
+        var mesh := mesh_value as MeshInstance3D
+        if mesh.mesh == null: continue
+        var bounds: AABB = mesh.transform * mesh.get_aabb()
+        combined = bounds if not has_bounds else combined.merge(bounds)
+        has_bounds = true
+    if has_bounds and combined.size.y > 0.001:
+        replacement.scale = Vector3.ONE * (1.8 / combined.size.y)
+    replacement.rotation.y = PI
+    var skeletons := replacement.find_children("*", "Skeleton3D", true, false)
+    var players := replacement.find_children("*", "AnimationPlayer", true, false)
+    var old_model := hero_model
+    hero_model = replacement
+    skeleton = skeletons[0] as Skeleton3D if not skeletons.is_empty() else null
+    animation_player = players[0] as AnimationPlayer if not players.is_empty() else null
+    if is_instance_valid(animation_player):
+        animation_player.root_node = animation_player.get_path_to(replacement)
+        var clips := animation_player.get_animation_list()
+        if not clips.is_empty(): animation_player.play(String(clips[0]))
+    if is_instance_valid(old_model): old_model.queue_free()
+    print("HERO_CONQUER_CLASS_MODEL_BOUND: class=", class_id, " model=", file_name, " target_height_m=1.8 measured_source_aabb_m=", combined.size.y, " move_speed=", move_speed)
 
 func _on_equipment_changed(slot: String,item: Dictionary) -> void:
     if slot == "weapon":

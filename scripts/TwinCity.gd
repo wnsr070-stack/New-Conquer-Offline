@@ -69,7 +69,7 @@ func _ready() -> void:
     _log_stage_timing("lighting", stage_started_ms)
     stage_started_ms = Time.get_ticks_msec()
     _write_boot_trace("TC_STEP_3_BUILD_CITY")
-    if not _build_city():
+    if not _build_jdungeon_twin_city():
         _log_stage_timing("city_build_failed", stage_started_ms)
         await _shutdown(1)
         return
@@ -212,6 +212,13 @@ func _ready() -> void:
     _activate_world_runtime_systems()
     print("TC_TRACE_16_WORLD_READY_FLAG_SET_END")
     _set_boot_progress(100.0, "World ready. Welcome back!", true)
+
+func _build_jdungeon_twin_city() -> bool:
+    var builder: Script = load("res://scripts/JDungeonTwinCityBuilder.gd") as Script
+    if builder == null:
+        push_error("JDUNGEON_TWIN_CITY_BUILDER_SCRIPT_MISSING")
+        return false
+    return bool(builder.call("build", self))
 
 func _set_boot_progress(value: float, message: String, complete: bool = false) -> void:
     var layer := get_tree().root.get_node_or_null("BootProgressLayer") as Control

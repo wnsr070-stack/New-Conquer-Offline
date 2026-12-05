@@ -58,7 +58,7 @@ copy_world_assets() {
       target="$destination/$rel"
       mkdir -p "$(dirname "$target")"
       cp -p "$file" "$target"
-    done < <(find "$source" -type f -iname "$pattern" -print0)
+    done < <(find "$source" -type f -not -path '*/Assets/Assets/*' -iname "$pattern" -print0)
   done
 }
 
@@ -86,7 +86,7 @@ rm -rf addons/open-world-database/demo addons/open-world-database/dev
 copy_named_asset_dirs "$TMP/action-rpg" "assets/imported_rpg/3d-action-rpg-starter-project" \
   '*adventurer*' '*skeleton*' '*npc*' '*monster*' '*weapon*' '*armor*' \
   '*treasure*' '*consumable*' '*material*' '*icon*' '*character*' '*enemy*' '*creature*' \
-  '*item*' '*environment*' '*prop*' '*asset*'
+  '*item*' '*environment*' '*prop*'
 for root in "$TMP/action-rpg/Assets" "$TMP/action-rpg/assets" "$TMP/action-rpg/Scenes" "$TMP/action-rpg/Scenes3D"; do
   [[ -d "$root" ]] || continue
   copy_world_assets "$root" "assets/imported_rpg/3d-action-rpg-starter-project/$(basename "$root")"

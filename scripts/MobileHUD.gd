@@ -1357,34 +1357,33 @@ func _build_character(layout: VBoxContainer) -> void:
     rim_light.rotation_degrees = Vector3(-12,145,0)
     rim_light.light_energy = 0.45
     world.add_child(rim_light)
-    var controller_script: Script = load("res://scripts/CharacterVisualController.gd") as Script
-    if controller_script != null:
-        var controller := controller_script.new() as Node3D
-        controller.name = "RangerPreviewController"
-        world.add_child(controller)
-        _character_preview_controller = controller
-        var preview_level := 70
-        var preview_weapon_path := ""
-        for tier_data in [["royal",70],["steel",40],["beginner",20]]:
-            var candidate_path := "res://assets/phase3b/weapons/bow_" + String(tier_data[0]) + ".glb"
-            if ResourceLoader.exists(candidate_path):
-                preview_weapon_path = candidate_path
-                preview_level = int(tier_data[1])
-                break
-        if preview_weapon_path.is_empty():
-            push_error("PHASE5A_CHARACTER_PREVIEW_REAL_BOW_MISSING: no imported bow GLB found")
-        else:
-            print("PHASE5A_CHARACTER_PREVIEW_WEAPON_RESOLVED: path=",preview_weapon_path," level=",preview_level)
-            controller.call("build_character","archer",preview_level,"male")
-            controller.call("normalize_character")
-        _character_preview_model = controller.get("character_root") as Node3D
+    var class_id := String(GameState.player_data.get("class", "archer")) if GameState != null else "archer"
+    var class_files := {"archer":"Rogue.glb","oriental_assassin":"Rogue_Hooded.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
+    var model_path := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/KayKit_Adventurers_1.0_FREE/KayKit_Adventurers_1.0_FREE/Characters/gltf/" + String(class_files.get(class_id, "Rogue.glb"))
+    if ResourceLoader.exists(model_path):
+        var packed_model := load(model_path) as PackedScene
+        _character_preview_model = packed_model.instantiate() as Node3D if packed_model != null else null
+        if _character_preview_model != null:
+            _character_preview_model.name = "ConquerClassPreview_" + class_id
+            world.add_child(_character_preview_model)
+            var bounds := AABB()
+            var has_bounds := false
+            for mesh_value in _character_preview_model.find_children("*", "MeshInstance3D", true, false):
+                var mesh := mesh_value as MeshInstance3D
+                if mesh.mesh == null: continue
+                var mesh_bounds: AABB = mesh.transform * mesh.get_aabb()
+                bounds = mesh_bounds if not has_bounds else bounds.merge(mesh_bounds)
+                has_bounds = true
+            if has_bounds and bounds.size.y > 0.001:
+                _character_preview_model.scale = Vector3.ONE * (1.8 / bounds.size.y)
+            print("PHASE5A_CLASS_PREVIEW_MODEL_BOUND: class=", class_id, " model=", model_path, " target_height_m=1.8")
     if _character_preview_model == null:
-        push_error("PHASE5A_CHARACTER_PREVIEW_MODEL_MISSING: Ranger Hood real 3D model")
+        push_error("PHASE5A_CHARACTER_PREVIEW_MODEL_MISSING: " + model_path)
     else:
         _character_preview_model.rotation.y = deg_to_rad(22.0)
         _center_character_preview_camera()
         var idle_started := _play_character_idle_animation(_character_preview_model)
-        print("PHASE5A_CHARACTER_PREVIEW_MODEL_READY: source=Male_Ranger.glb viewport=480x270 touch_drag=true mouse_drag=true idle=",idle_started)
+        print("PHASE5A_CHARACTER_PREVIEW_MODEL_READY: class=", class_id, " viewport=480x270 touch_drag=true mouse_drag=true idle=", idle_started)
     var selected: Dictionary = equipped.get(_selected_equipment_slot,{})
     var details := PanelContainer.new()
     details.custom_minimum_size = Vector2(480,62)

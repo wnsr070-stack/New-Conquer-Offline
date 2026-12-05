@@ -1,6 +1,6 @@
 extends Control
 ## Texture-backed inventory icon. All icon pixels come from the licensed 16x16 RPG Item Pack atlas.
-const ITEM_ATLAS_PATH := "res://assets/imported_rpg/ui/item_icons/Sheet.png"
+const ITEM_ICON_ROOT := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/16x16 RPG Item Pack/"
 const GOLD_THEME_PATH := "res://assets/imported_rpg/ui/GoldenTheme.tres"
 
 var item_data: Dictionary = {}
@@ -79,20 +79,20 @@ func configure(data: Dictionary, plus_level: int = -1) -> void:
 func _refresh_icon() -> void:
     if not is_instance_valid(_icon):
         return
-    var sheet := load(ITEM_ATLAS_PATH) as Texture2D
-    if sheet == null:
-        push_error("PHASE1_ITEM_ICON_ATLAS_MISSING: " + ITEM_ATLAS_PATH)
+    var item_id := String(item_data.get("item_id", item_data.get("id", item_data.get("name", ""))))
+    var index := clampi(int(item_data.get("icon_index", _default_icon_index(item_id, _item_kind(item_data)))), 0, 71)
+    var icon_path := ITEM_ICON_ROOT + "Item__%02d.png" % index
+    var texture := load(icon_path) as Texture2D
+    if texture == null:
+        push_error("PHASE1_INDIVIDUAL_ITEM_ICON_MISSING: " + icon_path)
         return
-    var index := clampi(int(item_data.get("icon_index", _default_icon_index(_item_kind(item_data)))), 0, 71)
-    var atlas := AtlasTexture.new()
-    atlas.atlas = sheet
-    atlas.region = Rect2((index % 8) * 16, floori(float(index) / 8.0) * 16, 16, 16)
-    _icon.texture = atlas
+    _icon.texture = texture
     if is_instance_valid(_plus_label):
         _plus_label.text = "+" + str(enhancement_level) if enhancement_level > 0 else ""
         _plus_label.visible = enhancement_level > 0
 
-func _default_icon_index(kind: String) -> int:
+func _default_icon_index(item_id: String, kind: String) -> int:
+    if item_id.is_empty(): item_id = kind
     var mapping := {
         "blade": 14, "armor": 15, "orb": 16, "gem": 17, "scroll": 18,
         "bow": 19, "dagger": 20, "sword": 21, "helmet": 22, "boots": 23,
@@ -100,7 +100,7 @@ func _default_icon_index(kind: String) -> int:
         "mount_whip": 29, "steed": 30, "mount_skin": 31, "garment": 32,
         "weapon_accessory": 33, "potion": 34, "skill": 37
     }
-    return int(mapping.get(kind, 38))
+    return int(mapping.get(kind, abs(hash(item_id)) % 72))
 
 func _rank_color(plus: int) -> Color:
     if plus >= 10: return Color(1.0, 0.78, 0.20)
