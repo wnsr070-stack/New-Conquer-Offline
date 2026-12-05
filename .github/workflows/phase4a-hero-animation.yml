@@ -58,10 +58,62 @@ jobs:
               raise SystemExit("NATIVE_ASSASSIN_GLB_MESH_SKIN_OR_EMBEDDED_ANIMATIONS_MISSING")
           print("NATIVE_ASSASSIN_GLB_OK: bytes=", len(data), "animations=", [a.get("name", "") for a in doc["animations"]])
           PY
-      - name: Import project and render native Assassin clips
+      - name: Diagnose editor initialization, then project scan/import
         run: |
           set -euo pipefail
-          timeout -v 180s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --editor --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
+          mkdir -p artifacts
+
+          cat > artifacts/track_last_file.awk <<'AWK'
+          {
+            print
+            fflush()
+            if (match($0, /res:\/\/[^[:space:]]+/)) {
+              path = substr($0, RSTART, RLENGTH)
+              sub(/[),;]+$/, "", path)
+              print path > marker
+              close(marker)
+              print "LAST_PROCESSED_FILE=" path
+              fflush()
+            }
+          }
+          AWK
+
+          run_godot_stage() {
+            local stage="$1"
+            shift
+            local log="artifacts/${stage}.log"
+            local marker="artifacts/${stage}_last_file.txt"
+            rm -f "$marker"
+            echo "=== GODOT_STAGE_START: $stage ==="
+            set +e
+            GODOT_STAGE_LOG="$log" GODOT_LAST_FILE_MARKER="$marker" \
+              timeout -v 120s bash -o pipefail -c '
+                stdbuf -oL -eL "$@" 2>&1 |
+                  tee "$GODOT_STAGE_LOG" |
+                  awk -v marker="$GODOT_LAST_FILE_MARKER" -f artifacts/track_last_file.awk
+              ' _ "$@"
+            local status=$?
+            set -e
+            echo "=== GODOT_STAGE_END: $stage exit_code=$status ==="
+            if [ -s "$marker" ]; then
+              echo "=== LAST_PROCESSED_FILE ($stage): $(cat "$marker") ==="
+            else
+              echo "=== LAST_PROCESSED_FILE ($stage): NO res:// PATH EMITTED ==="
+            fi
+            if [ "$status" -ne 0 ]; then
+              echo "=== LAST 100 LINES: $log ==="
+              tail -n 100 "$log" || true
+              return "$status"
+            fi
+          }
+
+          run_godot_stage editor_initialization \
+            "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --editor --quit-after 1 --verbose
+
+          run_godot_stage project_scan_import \
+            "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --verbose
+
+          cat artifacts/editor_initialization.log artifacts/project_scan_import.log > artifacts/import_debug.log
           xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroPoseRenderer.gd 2>&1 | tee artifacts/native_animation_render.log
           test -s artifacts/hero_pose_review.png
           grep -q "NATIVE_ASSASSIN_POSE_RENDER_OK" artifacts/native_animation_render.log
@@ -86,4 +138,9 @@ jobs:
           path: |
             artifacts/hero_pose_review.png
             artifacts/import_debug.log
+            artifacts/editor_initialization.log
+            artifacts/project_scan_import.log
+            artifacts/editor_initialization_last_file.txt
+            artifacts/project_scan_import_last_file.txt
+            artifacts/track_last_file.awk
             artifacts/native_animation_render.log
