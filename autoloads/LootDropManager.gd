@@ -5,8 +5,8 @@ const AUTO_LOOT_DISTANCE:=2.2
 const NORMAL_DESPAWN_SECONDS:=120.0
 const RARE_DESPAWN_SECONDS:=120.0
 const ASSET_MANIFEST_PATH:="res://assets/items_and_consumables/asset_manifest.json"
-const MODEL_ROOT:="res://assets/items_and_consumables/models/"
-const MODEL_BY_TYPE:={"gold_small":"gold_coin_single.glb","gold_medium":"gold_stack.glb","gold_large":"gold_chest.glb","meteor":"meteor.glb","dragon_ball":"upgrade_crystal.glb","gem":"dragon_gem_crystal.glb","potion":"potion_green_bottle.glb","gear":"treasure_chest.glb"}
+const MODEL_ROOT:="res://assets/imported_rpg/models/loot/"
+const MODEL_BY_TYPE:={"gold_small":"coin.glb","gold_medium":"coin_stack_large.glb","gold_large":"chest_gold.glb","meteor":"barrel_large_decorated.glb","dragon_ball":"chest.glb","gem":"box_small_decorated.glb","potion":"bottle_A_green.glb","gear":"bottle_B_green.glb"}
 const RARITY_COLORS:={"normal":Color(1,1,1),"refined":Color(0.22,0.62,1),"refinedblue":Color(0.22,0.62,1),"unique":Color(0.18,0.95,0.34),"uniquegreen":Color(0.18,0.95,0.34),"elite":Color(1,0.20,0.16),"elitered":Color(1,0.20,0.16),"super":Color(1,0.78,0.16),"meteor":Color(1,0.78,0.16),"dragonball":Color(1,0.78,0.16)}
 var _rng:=RandomNumberGenerator.new()
 var _drops:Dictionary={}
@@ -191,9 +191,12 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	data["rarity"]=rarity
 	data["drop_id"]=drop_id
 	data["lifetime"]=lifetime
-	model.set_meta("item_name",String(data.get("display_name",data.get("name",item_id))))
+	var resolved_item_name:=_display_name_for_drop(data)
+	data["display_name"]=resolved_item_name
+	model.set_meta("item_name",resolved_item_name)
 	var vfx:=get_node_or_null("/root/AuraAndVFXManager")
 	if vfx!=null and vfx.has_method("attach_loot_aura"): vfx.attach_loot_aura(model,rarity,item_type)
+	_add_floating_icon(model,data)
 	_add_floating_name(model,data)
 	_drops[drop_id]={"node":model,"data":data,"remaining":lifetime}
 	loot_dropped.emit(model,data.duplicate(true))
@@ -212,7 +215,7 @@ func _model_key(item_id:String,item_type:String,amount:int)->String:
 func _add_floating_name(model:Node3D,data:Dictionary)->void:
 	var label:=Label3D.new()
 	label.name="GroundLootName"
-	var item_name:=String(data.get("item_type",data.get("item_id","Item")))
+	var item_name:=_display_name_for_drop(data)
 	var amount:=int(data.get("amount",1))
 	label.text=item_name+(" x"+str(amount) if amount>1 else "")
 	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
@@ -223,6 +226,36 @@ func _add_floating_name(model:Node3D,data:Dictionary)->void:
 	label.modulate=_rarity_color(String(data.get("rarity","Normal")))
 	label.position=Vector3(0.0,0.82,0.0)
 	model.add_child(label)
+
+func _display_name_for_drop(data:Dictionary)->String:
+	var supplied:=String(data.get("display_name",data.get("name",""))).strip_edges()
+	if not supplied.is_empty(): return supplied
+	var item_id:=String(data.get("item_id","Item"))
+	var names:Dictionary={"Gold":"Gold","Meteor":"Meteor","DragonBall":"Dragon Ball","DragonGem":"Dragon Gem","PhoenixGem":"Phoenix Gem","RainbowGem":"Rainbow Gem","VioletGem":"Violet Gem","MoonGem":"Moon Gem","HPPotion":"HP Potion","MPPotion":"MP Potion","Panacea":"Panacea","GearBox":"Equipment Box","RandomWeapon":"Random Weapon","RandomArmor":"Random Armor"}
+	return String(names.get(item_id,item_id.replace("_"," ")))
+
+func _loot_icon_index(data:Dictionary)->int:
+	var item_id:=String(data.get("item_id",""))
+	var lookup:Dictionary={"Gold":0,"Meteor":35,"DragonBall":35,"DragonGem":35,"PhoenixGem":35,"RainbowGem":35,"VioletGem":35,"MoonGem":35,"HPPotion":4,"MPPotion":4,"Panacea":4,"GearBox":8,"RandomWeapon":12,"RandomArmor":8}
+	if lookup.has(item_id): return int(lookup[item_id])
+	return 42 if String(data.get("item_type","")).to_lower().contains("scroll") else 35
+
+func _add_floating_icon(model:Node3D,data:Dictionary)->void:
+	var sheet:=load("res://assets/imported_rpg/ui/item_icons/Sheet.png") as Texture2D
+	if sheet==null: return
+	var index:=clampi(_loot_icon_index(data),0,71)
+	var atlas:=AtlasTexture.new()
+	atlas.atlas=sheet
+	atlas.region=Rect2((index%8)*16,floori(float(index)/8.0)*16,16,16)
+	var icon:=Sprite3D.new()
+	icon.name="GroundLootIcon"
+	icon.texture=atlas
+	icon.pixel_size=0.012
+	icon.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	icon.no_depth_test=true
+	icon.position=Vector3(0.0,1.18,0.0)
+	icon.shaded=false
+	model.add_child(icon)
 
 func _rarity_color(rarity:String)->Color:
 	var key:=rarity.to_lower().replace("/","").replace(" ","")

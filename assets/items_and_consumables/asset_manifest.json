@@ -155,16 +155,69 @@
     }
   },
   "model_files": {
-    "gold_small": "models/gold_coin_single.glb",
-    "gold_medium": "models/gold_stack.glb",
-    "gold_large": "models/gold_chest.glb",
-    "meteor": "models/meteor.glb",
-    "dragon_ball": "models/upgrade_crystal.glb",
-    "gem": "models/dragon_gem_crystal.glb",
-    "potion": "models/potion_green_bottle.glb",
-    "gear": "models/treasure_chest.glb"
+    "gold_small": "assets/imported_rpg/models/loot/coin.glb",
+    "gold_medium": "assets/imported_rpg/models/loot/coin_stack_large.glb",
+    "gold_large": "assets/imported_rpg/models/loot/chest_gold.glb",
+    "meteor": "assets/imported_rpg/models/loot/barrel_large_decorated.glb",
+    "dragon_ball": "assets/imported_rpg/models/loot/chest.glb",
+    "gem": "assets/imported_rpg/models/loot/box_small_decorated.glb",
+    "potion": "assets/imported_rpg/models/loot/bottle_A_green.glb",
+    "gear": "assets/imported_rpg/models/loot/bottle_B_green.glb"
   },
   "notes": [
     "Definitions describe game item semantics and intended visual mappings; model files are supplied by the approved asset preparation workflow."
+  ],
+  "assets": [
+    {
+      "path": "assets/imported_rpg/models/loot/coin.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/coin_stack_large.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/chest_gold.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/barrel_large_decorated.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/chest.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/box_small_decorated.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/bottle_A_green.glb"
+    },
+    {
+      "path": "assets/imported_rpg/models/loot/bottle_B_green.glb"
+    },
+    {
+      "path": "assets/imported_rpg/ui/golden_button_atlas.png"
+    },
+    {
+      "path": "assets/imported_rpg/ui/golden_frame_atlas.png"
+    },
+    {
+      "path": "assets/imported_rpg/ui/golden_ui.png"
+    },
+    {
+      "path": "assets/imported_rpg/ui/item_icons/Preview.png"
+    },
+    {
+      "path": "assets/imported_rpg/ui/item_icons/Sheet.png"
+    },
+    {
+      "path": "assets/imported_rpg/ui/PixelOperator8.ttf"
+    },
+    {
+      "path": "assets/imported_rpg/licenses/KayKit_Adventurers_CC0.txt"
+    },
+    {
+      "path": "assets/imported_rpg/licenses/KayKit_DungeonRemastered_CC0.txt"
+    },
+    {
+      "path": "assets/imported_rpg/licenses/KayKit_Skeletons_CC0.txt"
+    }
   ]
 }

@@ -55,6 +55,7 @@ var _player_nameplate: Label3D
 var _phase5d_physics_threshold_logged := false
 var _virtual_joystick_input := Vector2.ZERO
 var _hero_dead := false
+var _locomotion_state := ""
 # PHASE4C_DIRECTOR_HAND_POSE: preserve bow's approved 210-degree orientation; palm alignment is derived from finger-root geometry.
 
 func _ready() -> void:
@@ -299,7 +300,14 @@ func _load_assassin_hero() -> void:
     if attack_clip.is_empty():
         attack_clip = walk_clip
     print("HERO_ASSASSIN_NATIVE_ANIMATIONS_READY: path=", ASSASSIN_HERO, " idle=", idle_clip, " walk=", walk_clip, " run=", run_clip, " attack=", attack_clip, " clips=", imported_clips)
-    animation_player.play(walk_clip)
+    if not idle_clip.is_empty():
+        animation_player.play(idle_clip)
+        _locomotion_state = "idle"
+    else:
+        animation_player.play(walk_clip)
+        animation_player.seek(0.0,true)
+        animation_player.pause()
+        _locomotion_state = "idle"
     _phase5d_trace_mark("HERO_SKELETON_ANIM_END")
     await_started_ms = Time.get_ticks_msec()
     print("HERO_TRACE_STEP: stage=load_wait_2_begin ticks_ms=", await_started_ms)
@@ -310,6 +318,33 @@ func _load_assassin_hero() -> void:
     var native_clip_list := animation_player.get_animation_list()
     print("HERO_ASSASSIN_ANIMATION_RUNTIME_READY: source=hero_assassin.glb native_player=true native_clips=", native_clip_list, " legacy_ranger_library=disabled")
     print("HERO_ASSASSIN_PRIMARY_MODEL_READY: classes=archer,oriental_assassin,ninja shared_rig=true")
+
+func _update_locomotion_animation() -> void:
+	if not is_instance_valid(animation_player) or not animation_player.is_inside_tree(): return
+	var speed:=Vector2(velocity.x,velocity.z).length()
+	var moving:=speed>0.20
+	var state:="run" if moving and speed>=move_speed*0.82 else "walk" if moving else "idle"
+	if state==_locomotion_state: return
+	if state=="idle":
+		var clip:=_find_animation_name("Idle")
+		if not clip.is_empty():
+			animation_player.play(clip)
+		else:
+			clip=_find_animation_name("Walk")
+			if clip.is_empty(): clip=_find_animation_name("Run")
+			if clip.is_empty():
+				var clips:=animation_player.get_animation_list()
+				if clips.is_empty(): return
+				clip=String(clips[0])
+			animation_player.play(clip)
+			animation_player.seek(0.0,true)
+			animation_player.pause()
+	else:
+		var clip:=_find_animation_name("Run") if state=="run" else _find_animation_name("Walk")
+		if clip.is_empty(): clip=_find_animation_name("Walk") if state=="run" else _find_animation_name("Run")
+		if clip.is_empty(): return
+		animation_player.play(clip)
+	_locomotion_state=state
 
 func _normalize_bone_name(value: String) -> String:
     return value.to_lower().replace("_","").replace("-","").replace(" ","").replace(":","").replace(".","").replace("|","")
@@ -668,6 +703,8 @@ func _physics_process(delta: float) -> void:
         if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_BEGIN: ticks_ms=", Time.get_ticks_msec())
         move_and_slide()
         if trace_active: print("HERO_PHYS_MOVE_AND_SLIDE_END: ticks_ms=", Time.get_ticks_msec())
+    if not is_jumping:
+        _update_locomotion_animation()
     if threshold_trace:
         print("HERO_PHYS_END: ticks_ms=", Time.get_ticks_msec(), " process_frames=", Engine.get_process_frames(), " physics_frames=", Engine.get_physics_frames())
 

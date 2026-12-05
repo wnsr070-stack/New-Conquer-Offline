@@ -1451,12 +1451,16 @@ func _center_character_preview_camera() -> void:
         var local_bounds: AABB = mesh_transform * mesh.get_aabb()
         bounds = local_bounds if not has_bounds else bounds.merge(local_bounds)
         has_bounds = true
-    var center := bounds.get_center() if has_bounds else Vector3(0, 0.9, 0)
+    var local_center := bounds.get_center() if has_bounds else Vector3(0, 0.9, 0)
     var model_height := maxf(bounds.size.y, 1.5) if has_bounds else 1.8
-    var camera_distance := clampf(model_height * 2.35, 3.8, 6.4)
-    var look_target := center + Vector3(0, model_height * 0.04, 0)
-    _character_preview_camera.position = look_target + Vector3(0, model_height * 0.08, camera_distance)
-    _character_preview_camera.look_at(look_target, Vector3.UP)
+    var world_center := _character_preview_model.global_transform * local_center
+    var look_target := world_center + Vector3(0, model_height * 0.015, 0)
+    var vertical_fov := deg_to_rad(_character_preview_camera.fov)
+    var camera_distance := (model_height * 0.5) / maxf(tan(vertical_fov * 0.5),0.01) * 1.22
+    camera_distance = clampf(camera_distance,2.6,7.0)
+    _character_preview_camera.position = look_target + Vector3(0,0.0,camera_distance)
+    _character_preview_camera.look_at(look_target,Vector3.UP)
+    print("PHASE5A_CHARACTER_PREVIEW_CAMERA_FRAMED: height=",snappedf(model_height,0.01)," distance=",snappedf(camera_distance,0.01)," full_body=true")
 func _allocate_character_stat(stat_name: String) -> void:
     var state := _root_autoload("GameState")
     if state != null: state.allocate_stat(stat_name,1)
