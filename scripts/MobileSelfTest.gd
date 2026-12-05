@@ -87,15 +87,15 @@ func run(hud: Node) -> Dictionary:
   state.inventory.clear()
   state.gold = 500000
   if economy != null: economy.gold = 500000
-  var bow := database.get_item("bow_lv10_normal_p1")
-  var dagger := database.get_item("dual_daggers_lv10_normal_p1")
-  var bow_equipped := not bow.is_empty() and gear.equip_item("weapon",bow) and String(gear.get_equipped("weapon").get("family","")) == "bow"
+  var bow: Dictionary = database.get_item("bow_lv10_normal_p1")
+  var dagger: Dictionary = database.get_item("dual_daggers_lv10_normal_p1")
+  var bow_equipped: bool = bool(not bow.is_empty() and gear.equip_item("weapon",bow) and String(gear.get_equipped("weapon").get("family","")) == "bow")
   _record("EQUIP_BOW",bow_equipped,"equipped="+str(gear.get_equipped("weapon").get("id","")))
-  var dagger_equipped := not dagger.is_empty() and gear.equip_item("weapon",dagger) and String(gear.get_equipped("weapon").get("family","")) == "dual_daggers"
+  var dagger_equipped: bool = bool(not dagger.is_empty() and gear.equip_item("weapon",dagger) and String(gear.get_equipped("weapon").get("family","")) == "dual_daggers")
   _record("EQUIP_DAGGER",dagger_equipped,"equipped="+str(gear.get_equipped("weapon").get("id","")))
-  var dagger_removed := gear.unequip_item("weapon") and gear.get_equipped("weapon").is_empty()
+  var dagger_removed: bool = bool(gear.unequip_item("weapon") and gear.get_equipped("weapon").is_empty())
   _record("UNEQUIP_DAGGER",dagger_removed)
-  var bow_restored := gear.equip_item("weapon",bow)
+  var bow_restored: bool = bool(gear.equip_item("weapon",bow))
   _record("RE_EQUIP_BOW",bow_restored)
   var forge := root.get_node_or_null("ForgingSystem")
   state.add_item("Meteor",1)
@@ -115,7 +115,7 @@ func run(hud: Node) -> Dictionary:
   _record("QUEST_ACCEPTANCE",quest_accepted,"catalog_entries="+str(quest_catalog.size()))
   var merchant_purchase: Dictionary = npc.call("buy_item","Pharmacist","HPPotion",1) if npc != null and npc.has_method("buy_item") else {"ok":false,"reason":"merchant_missing"}
   _record("GOLD_MERCHANT_PURCHASE",bool(merchant_purchase.get("ok",false)),"result="+str(merchant_purchase))
-  var potion_ready := state.add_item("HPPotion",1)
+  var potion_ready: bool = bool(state.add_item("HPPotion",1))
   var item_use := root.get_node_or_null("ItemUseSystem")
   var potion_ok := false
   if potion_ready and item_use != null and item_use.has_method("use_item"):
