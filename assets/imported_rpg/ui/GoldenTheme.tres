@@ -1,0 +1,60 @@
+[gd_resource type="Theme" load_steps=8 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/imported_rpg/ui/golden_ui.png" id="1_atlas"]
+[ext_resource type="FontFile" path="res://assets/imported_rpg/ui/PixelOperator8.ttf" id="2_font"]
+
+[sub_resource type="StyleBoxTexture" id="ButtonNormal"]
+texture = ExtResource("1_atlas")
+texture_margin_left = 37.7704
+texture_margin_right = 46.7633
+region_rect = Rect2(636.382, 23.955, 120.669, 26.3248)
+
+[sub_resource type="StyleBoxTexture" id="ButtonHover"]
+texture = ExtResource("1_atlas")
+texture_margin_left = 37.7704
+texture_margin_right = 46.7633
+region_rect = Rect2(633.605, 52.3601, 122.664, 29.1371)
+
+[sub_resource type="StyleBoxTexture" id="ButtonPressed"]
+texture = ExtResource("1_atlas")
+texture_margin_left = 37.7704
+texture_margin_right = 46.7633
+region_rect = Rect2(634.919, 84.0002, 120.672, 26.6202)
+
+[sub_resource type="StyleBoxTexture" id="PanelFrame"]
+texture = ExtResource("1_atlas")
+texture_margin_left = 31.7556
+texture_margin_top = 24.5938
+texture_margin_right = 44.9985
+texture_margin_bottom = 33.2421
+region_rect = Rect2(446.242, 464.216, 96.053, 64.3491)
+
+[sub_resource type="StyleBoxTexture" id="ProgressFill"]
+texture = ExtResource("1_atlas")
+texture_margin_left = 2.02696
+texture_margin_top = 4.05392
+texture_margin_right = 1.89183
+texture_margin_bottom = 5.67548
+region_rect = Rect2(340.633, 39.9859, 23.7427, 14.6077)
+
+[resource]
+default_font = ExtResource("2_font")
+Button/colors/font_color = Color(0.95, 0.9, 0.75, 1)
+Button/colors/font_hover_color = Color(1, 0.96, 0.82, 1)
+Button/colors/font_pressed_color = Color(1, 1, 0.9, 1)
+Button/font_sizes/font_size = 16
+Button/fonts/font = ExtResource("2_font")
+Button/styles/disabled = SubResource("ButtonNormal")
+Button/styles/focus = SubResource("ButtonHover")
+Button/styles/hover = SubResource("ButtonHover")
+Button/styles/normal = SubResource("ButtonNormal")
+Button/styles/pressed = SubResource("ButtonPressed")
+Panel/styles/panel = SubResource("PanelFrame")
+PanelContainer/styles/panel = SubResource("PanelFrame")
+TabContainer/styles/panel = SubResource("PanelFrame")
+TabContainer/styles/tab_selected = SubResource("ButtonPressed")
+TabContainer/styles/tab_unselected = SubResource("ButtonNormal")
+TabContainer/styles/tab_hovered = SubResource("ButtonHover")
+TabContainer/styles/tab_disabled = SubResource("ButtonNormal")
+ProgressBar/styles/background = SubResource("PanelFrame")
+ProgressBar/styles/fill = SubResource("ProgressFill")

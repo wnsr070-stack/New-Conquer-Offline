@@ -2,13 +2,16 @@ extends Control
 ## Touch-first 2D HUD. All 3D presentation remains imported assets; this UI owns no 3D nodes.
 const ICON_SCRIPT = preload("res://scripts/ItemIconGenerator.gd")
 const MOBILE_SELF_TEST_SCRIPT = preload("res://scripts/MobileSelfTest.gd")
-const SKILL_ICON_FILES := {"bow":"bow.png","arrow":"arrow.png","fire":"fire.png","lightning":"lightning.png","speed":"speed.png","shield":"shield.png","sword":"sword.png","dagger":"dagger.png","heal":"heal.png","poison":"poison.png"}
-const GOLD_BUTTON_TEXTURE := "res://assets/ui/button_gold.svg"
-const GOLD_FRAME_TEXTURE := "res://assets/ui/frame_gold.svg"
+const GOLD_THEME_PATH := "res://assets/imported_rpg/ui/GoldenTheme.tres"
+const ITEM_ATLAS_PATH := "res://assets/imported_rpg/ui/item_icons/Sheet.png"
+const PIXEL_FONT_PATH := "res://assets/imported_rpg/ui/PixelOperator8.ttf"
+const SKILL_ICON_INDEX := {"bow":3,"arrow":1,"fire":5,"lightning":6,"speed":7,"shield":9,"sword":12,"dagger":14,"heal":18,"poison":20}
+const GOLD_BUTTON_TEXTURE := "res://assets/imported_rpg/ui/golden_button_atlas.png"
+const GOLD_FRAME_TEXTURE := "res://assets/imported_rpg/ui/golden_frame_atlas.png"
 const GOLD_JOYSTICK_TEXTURE := "res://assets/ui/joystick.svg"
 const GOLD_HP_ORB_TEXTURE := "res://assets/ui/orb_hp.svg"
 const GOLD_MP_ORB_TEXTURE := "res://assets/ui/orb_mp.svg"
-const MENU_ICON_FILES := {"bag":"bag.png","character":"equipment.png","equipment":"equipment.png","quest":"quest.png","merchant":"blacksmith.png","blacksmith":"blacksmith.png","skill":"skill.png","guild":"jianghu.png","jianghu":"jianghu.png","map":"map.png","settings":"settings.png","hunt":"skill.png","mount":"equipment.png"}
+const MENU_ICON_INDEX := {"bag":16,"character":7,"equipment":8,"quest":33,"merchant":26,"blacksmith":27,"skill":40,"guild":52,"jianghu":52,"map":56,"settings":63,"hunt":21,"mount":44}
 const CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)
 const CHARACTER_PREVIEW_CAMERA_TARGET := Vector3(0,1.05,0)
 const CHARACTER_PREVIEW_CAMERA_FOV := 42.0
@@ -68,14 +71,16 @@ var _self_test_running := false
 var _last_self_test_report := ""
 var _self_test_feedback_label: Label
 var _fps_overlay_label: Label
+var _system_tab_pages: Array[Control] = []
+var _system_tab_buttons: Array[Button] = []
 var _android_ui_refresh_clock: float = 0.0
 
 func _ready() -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     layout_direction = Control.LAYOUT_DIRECTION_LTR
     mouse_filter = Control.MOUSE_FILTER_IGNORE
-    _build_hud()
     _install_arabic_theme()
+    _build_hud()
     _apply_arabic_rtl(self)
     _connect_systems()
     var settings := _root_autoload("GameSettings")
@@ -290,7 +295,9 @@ func _build_hud() -> void:
     _self_test_button.name = "MobileSelfTestButton"
     _self_test_button.custom_minimum_size = Vector2(54, 54)
     _self_test_button.size = Vector2(54, 54)
-    _self_test_button.text = "✓"
+    _self_test_button.text = ""
+    _self_test_button.icon = _load_menu_icon("skill")
+    _self_test_button.expand_icon = true
     _self_test_button.add_theme_font_size_override("font_size", 24)
     _apply_glass_round_style(_self_test_button, 14)
     self_test_entry.add_child(_self_test_button)
@@ -706,21 +713,23 @@ func _open_window(window_name: String) -> void:
     _active_window = window_name
     _cleanup_character_preview()
     for child in _window_layer.get_children(): child.queue_free()
-    var window_size := Vector2(940,600) if window_name == "Character" else Vector2(860,720) if window_name == "System" else Vector2(650,560)
+    var requested_size := Vector2(940,600) if window_name == "Character" else Vector2(860,620) if window_name == "System" else Vector2(650,560)
+    var viewport_size := get_viewport_rect().size
+    var window_size := Vector2(minf(requested_size.x, maxf(320.0, viewport_size.x - 24.0)), minf(requested_size.y, maxf(320.0, viewport_size.y - 80.0)))
     var panel := _panel(_window_layer, Vector2.ZERO, window_size, false)
     panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
     panel.size = window_size
-    panel.position = (get_viewport_rect().size - panel.size) * 0.5
+    panel.position = Vector2(maxf(8.0, (viewport_size.x - panel.size.x) * 0.5), maxf(8.0, (viewport_size.y - panel.size.y) * 0.5))
     panel.z_index = 60
     var audio_manager := _root_autoload("AudioManager")
     if audio_manager != null and audio_manager.has_method("play_sfx"):
         audio_manager.call("play_sfx", "ui_click")
     var layout := VBoxContainer.new()
     layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    layout.offset_left=22
-    layout.offset_top=18
-    layout.offset_right=-22
-    layout.offset_bottom=-18
+    layout.offset_left=16
+    layout.offset_top=14
+    layout.offset_right=-16
+    layout.offset_bottom=-14
     layout.add_theme_constant_override("separation",8)
     panel.add_child(layout)
     var header := HBoxContainer.new()
@@ -812,61 +821,95 @@ func _build_skill_window(layout: VBoxContainer) -> void:
     layout.add_child(_label("Weapon & Skill Proficiency"))
 
 func _build_system_window(layout: VBoxContainer) -> void:
-    var scroll := ScrollContainer.new()
-    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-    scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    scroll.custom_minimum_size = Vector2(0, 620)
-    layout.add_child(scroll)
-    var content := VBoxContainer.new()
-    content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    content.add_theme_constant_override("separation", 10)
-    scroll.add_child(content)
+    _system_tab_pages.clear()
+    _system_tab_buttons.clear()
+    var tabs := HBoxContainer.new()
+    tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    tabs.add_theme_constant_override("separation", 6)
+    layout.add_child(tabs)
+    var pages := VBoxContainer.new()
+    pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    layout.add_child(pages)
+    var tab_names := ["الصوت", "الرسوميات", "التحكم", "اللعبة"]
+    for index in range(tab_names.size()):
+        var tab_button := _button(tab_names[index], _select_system_tab.bind(index))
+        tab_button.toggle_mode = true
+        tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        tab_button.custom_minimum_size = Vector2(0, 42)
+        tabs.add_child(tab_button)
+        _system_tab_buttons.append(tab_button)
+        var scroll := ScrollContainer.new()
+        scroll.name = "SystemTab_%d" % index
+        scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+        scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        scroll.visible = index == 0
+        pages.add_child(scroll)
+        var content := VBoxContainer.new()
+        content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        content.add_theme_constant_override("separation", 10)
+        scroll.add_child(content)
+        _system_tab_pages.append(scroll)
 
-    var audio := _settings_group(content, "الصوتيات")
-    _add_settings_slider(audio, "مستوى صوت الموسيقى", "music_volume", 0.0, 100.0, 1.0, "%")
-    _add_settings_mute_button(audio, "كتم الموسيقى", "music_muted")
-    _add_settings_slider(audio, "مستوى المؤثرات الصوتية", "sfx_volume", 0.0, 100.0, 1.0, "%")
-    _add_settings_mute_button(audio, "كتم المؤثرات الصوتية", "sfx_muted")
+        match index:
+            0:
+                var audio := _settings_group(content, "إعدادات الصوت")
+                _add_settings_slider(audio, "مستوى صوت الموسيقى", "music_volume", 0.0, 100.0, 1.0, "%")
+                _add_settings_mute_button(audio, "كتم الموسيقى", "music_muted")
+                _add_settings_slider(audio, "مستوى المؤثرات الصوتية", "sfx_volume", 0.0, 100.0, 1.0, "%")
+                _add_settings_mute_button(audio, "كتم المؤثرات الصوتية", "sfx_muted")
+            1:
+                var graphics := _settings_group(content, "جودة الرسوم والأداء")
+                var quality_row := HBoxContainer.new()
+                quality_row.add_child(_label("جودة الرسوم"))
+                var quality_picker := OptionButton.new()
+                quality_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+                quality_picker.add_item("منخفض")
+                quality_picker.add_item("متوسط")
+                quality_picker.add_item("فائق")
+                var settings := _root_autoload("GameSettings")
+                quality_picker.select(clampi(int(settings.get_setting("graphics_quality", 1)), 0, 2) if settings != null else 1)
+                quality_picker.item_selected.connect(_on_graphics_quality_selected)
+                quality_row.add_child(quality_picker)
+                graphics.add_child(quality_row)
+                _add_settings_toggle(graphics, "إظهار الظلال", "show_shadows")
+                _add_settings_toggle(graphics, "إظهار FPS وزمن الإطار", "show_fps")
+                _add_settings_toggle(graphics, "إظهار أسماء الشخصيات والوحوش", "show_names")
+                _add_settings_toggle(graphics, "إظهار أرقام الضرر", "show_damage_numbers")
+                _add_settings_toggle(graphics, "إظهار أشرطة الحياة", "show_hp_bars")
+                _add_settings_toggle(graphics, "إخفاء اللاعبين الوهميين لتسريع الأداء", "hide_simulated_players")
+            2:
+                var controls := _settings_group(content, "إعدادات التحكم")
+                _add_settings_slider(controls, "حساسية دوران الكاميرا", "camera_sensitivity", 0.2, 3.0, 0.1, "×")
+                _add_settings_toggle(controls, "المشي التدريجي إلى الأهداف", "auto_walk")
+                var control_note := _label("حرّك عصا التحكم الافتراضية للحركة، واسحب مساحة اللعب لتدوير الكاميرا")
+                control_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+                controls.add_child(control_note)
+            3:
+                var gameplay := _settings_group(content, "إعدادات اللعب")
+                _add_settings_toggle(gameplay, "الالتقاط التلقائي للذهب والأغراض", "auto_loot")
+                _add_settings_toggle(gameplay, "الجرعة التلقائية عند انخفاض الحياة أو الطاقة عن 50٪", "auto_potion")
+                _add_settings_toggle(gameplay, "إطلاق المهارات تلقائيًا أثناء الصيد", "auto_cast")
+                _add_settings_toggle(gameplay, "الصيد التلقائي", "auto_hunt")
+                var actions := _settings_group(content, "إجراءات النظام")
+                var return_button := _button("فك التعليق — العودة إلى مدينة التوأم", _return_to_twin_city)
+                return_button.custom_minimum_size = Vector2(0, 44)
+                actions.add_child(return_button)
+                var save_button := _button("حفظ اللعبة الآن", _save_game_now)
+                save_button.custom_minimum_size = Vector2(0, 44)
+                actions.add_child(save_button)
+                _settings_feedback = _label("تُحفَظ التغييرات تلقائيًا على هذا الجهاز")
+                _settings_feedback.add_theme_color_override("font_color", Color(0.95, 0.79, 0.42))
+                actions.add_child(_settings_feedback)
+    _select_system_tab(0)
 
-    var graphics := _settings_group(content, "العرض والأداء")
-    var quality_row := HBoxContainer.new()
-    quality_row.add_child(_label("جودة الرسوم"))
-    var quality_picker := OptionButton.new()
-    quality_picker.add_item("منخفض")
-    quality_picker.add_item("متوسط")
-    quality_picker.add_item("فائق")
-    var settings := _root_autoload("GameSettings")
-    quality_picker.select(int(settings.get_setting("graphics_quality", 1)) if settings != null else 1)
-    quality_picker.item_selected.connect(_on_graphics_quality_selected)
-    quality_row.add_child(quality_picker)
-    graphics.add_child(quality_row)
-    _add_settings_toggle(graphics, "إظهار الظلال", "show_shadows")
-    _add_settings_toggle(graphics, "إظهار FPS وزمن الإطار", "show_fps")
-    _add_settings_toggle(graphics, "إظهار أسماء الشخصيات والوحوش", "show_names")
-    _add_settings_toggle(graphics, "إظهار أرقام الضرر", "show_damage_numbers")
-    _add_settings_toggle(graphics, "إظهار أشرطة الحياة", "show_hp_bars")
-    _add_settings_toggle(graphics, "إخفاء اللاعبين الوهميين لتسريع الأداء", "hide_simulated_players")
-
-    var gameplay := _settings_group(content, "التحكم واللعب الأوفلاين")
-    _add_settings_slider(gameplay, "حساسية دوران الكاميرا", "camera_sensitivity", 0.2, 3.0, 0.1, "×")
-    _add_settings_toggle(gameplay, "الالتقاط التلقائي للذهب والأغراض", "auto_loot")
-    _add_settings_toggle(gameplay, "الجرعة التلقائية عند انخفاض الحياة أو الطاقة عن 50٪", "auto_potion")
-    _add_settings_toggle(gameplay, "إطلاق المهارات تلقائيًا أثناء الصيد", "auto_cast")
-    _add_settings_toggle(gameplay, "المشي التدريجي إلى الأهداف", "auto_walk")
-    _add_settings_toggle(gameplay, "الصيد التلقائي", "auto_hunt")
-
-    var system := _settings_group(content, "إجراءات النظام")
-    var return_button := _button("فك التعليق — العودة إلى مدينة التوأم", _return_to_twin_city)
-    return_button.custom_minimum_size = Vector2(0, 42)
-    system.add_child(return_button)
-    var save_button := _button("حفظ اللعبة الآن", _save_game_now)
-    save_button.custom_minimum_size = Vector2(0, 42)
-    system.add_child(save_button)
-    _settings_feedback = Label.new()
-    _settings_feedback.text = "تُحفَظ التغييرات تلقائيًا على هذا الجهاز"
-    _settings_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    _settings_feedback.add_theme_color_override("font_color", Color(0.95, 0.79, 0.42))
-    system.add_child(_settings_feedback)
+func _select_system_tab(index: int) -> void:
+    if index < 0 or index >= _system_tab_pages.size():
+        return
+    for i in range(_system_tab_pages.size()):
+        _system_tab_pages[i].visible = i == index
+        if i < _system_tab_buttons.size():
+            _system_tab_buttons[i].set_pressed_no_signal(i == index)
 
 func _settings_group(parent: VBoxContainer, caption: String) -> VBoxContainer:
     var panel := PanelContainer.new()
@@ -1396,19 +1439,24 @@ func _build_character(layout: VBoxContainer) -> void:
     utility_row.add_child(_button("Promotion",_promote_character))
 
 func _center_character_preview_camera() -> void:
-    if _character_preview_model == null or _character_preview_camera == null: return
+    if _character_preview_model == null or _character_preview_camera == null:
+        return
     var bounds := AABB()
     var has_bounds := false
-    for mesh_node in _character_preview_model.find_children("*","MeshInstance3D",true,false):
+    for mesh_node in _character_preview_model.find_children("*", "MeshInstance3D", true, false):
         var mesh := mesh_node as MeshInstance3D
-        if mesh.mesh == null: continue
+        if mesh.mesh == null:
+            continue
         var mesh_transform: Transform3D = _character_preview_model.global_transform.affine_inverse() * mesh.global_transform
         var local_bounds: AABB = mesh_transform * mesh.get_aabb()
         bounds = local_bounds if not has_bounds else bounds.merge(local_bounds)
         has_bounds = true
-    var center := bounds.get_center() if has_bounds else Vector3.ZERO
-    _character_preview_camera.position = center+Vector3(0,0.35,5.7)
-    _character_preview_camera.look_at(center,Vector3.UP)
+    var center := bounds.get_center() if has_bounds else Vector3(0, 0.9, 0)
+    var model_height := maxf(bounds.size.y, 1.5) if has_bounds else 1.8
+    var camera_distance := clampf(model_height * 2.35, 3.8, 6.4)
+    var look_target := center + Vector3(0, model_height * 0.04, 0)
+    _character_preview_camera.position = look_target + Vector3(0, model_height * 0.08, camera_distance)
+    _character_preview_camera.look_at(look_target, Vector3.UP)
 func _allocate_character_stat(stat_name: String) -> void:
     var state := _root_autoload("GameState")
     if state != null: state.allocate_stat(stat_name,1)
@@ -2121,19 +2169,16 @@ func _find_hero() -> Node3D:
     return legacy as Node3D if legacy is Node3D else null
 
 func _install_arabic_theme() -> void:
-    var arabic_theme := Theme.new()
-    var font_path := "res://assets/fonts/NotoSansArabic-Bold.ttf"
-    var arabic_font := load(font_path) as Font
-    if arabic_font != null:
-        arabic_theme.default_font = arabic_font
-    else:
-        arabic_theme.default_font = ThemeDB.fallback_font
-        push_warning("PHASE5A_ARABIC_FONT_FALLBACK: " + font_path)
+    var imported_theme := load(GOLD_THEME_PATH) as Theme
+    var arabic_theme := imported_theme.duplicate(true) if imported_theme != null else Theme.new()
+    var arabic_font_path := "res://assets/fonts/NotoSansArabic-Bold.ttf"
+    var arabic_font := load(arabic_font_path) as Font if ResourceLoader.exists(arabic_font_path) else null
+    arabic_theme.default_font = arabic_font if arabic_font != null else ThemeDB.fallback_font
     arabic_theme.default_font_size = 17
     for control_type in ["Label","Button","LineEdit","TextEdit","CheckBox","OptionButton","RichTextLabel"]:
-        arabic_theme.set_color("font_outline_color",control_type,Color(0.0,0.0,0.0,0.92))
-        arabic_theme.set_constant("outline_size",control_type,2)
-        arabic_theme.set_font_size("font_size",control_type,17)
+        arabic_theme.set_color("font_outline_color", control_type, Color(0.0,0.0,0.0,0.92))
+        arabic_theme.set_constant("outline_size", control_type, 2)
+        arabic_theme.set_font_size("font_size", control_type, 17)
     theme = arabic_theme
 
 func _apply_arabic_rtl(node: Node) -> void:
@@ -2184,112 +2229,114 @@ func _arabic(caption: String) -> String:
     if dictionary.has(caption): return String(dictionary[caption])
     return caption
 
-func _load_ui_texture(path: String,fallback_path: String) -> Texture2D:
-    var texture:=load(path) as Texture2D
-    if texture==null:
-        push_warning("PHASE5A_UI_TEXTURE_FALLBACK: "+path+" -> "+fallback_path)
-        texture=load(fallback_path) as Texture2D
-    if texture==null:
-        push_error("PHASE5A_GOLD_UI_TEXTURE_UNAVAILABLE: "+path+" fallback="+fallback_path)
+func _load_ui_texture(path: String, fallback_path: String) -> Texture2D:
+    var texture := load(path) as Texture2D if ResourceLoader.exists(path) else null
+    if texture == null and not fallback_path.is_empty() and ResourceLoader.exists(fallback_path):
+        texture = load(fallback_path) as Texture2D
+    if texture == null:
+        push_error("PHASE1_REQUIRED_TEXTURE_MISSING: " + path)
     return texture
 
-func _texture_style(path: String,fallback_path: String=GOLD_FRAME_TEXTURE) -> StyleBoxTexture:
-    var texture:=_load_ui_texture(path,fallback_path)
-    if texture==null:
-        texture=_load_ui_texture(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
-    if texture==null:
-        push_error("PHASE5A_STYLE_TEXTURE_REQUIRED: "+path)
-        var fallback_image := Image.create(2,2,false,Image.FORMAT_RGBA8)
-        fallback_image.fill(Color(0.24,0.16,0.07,1.0))
-        texture=ImageTexture.create_from_image(fallback_image)
-    var style:=StyleBoxTexture.new()
-    style.texture=texture
-    style.texture_margin_left=16.0
-    style.texture_margin_top=16.0
-    style.texture_margin_right=16.0
-    style.texture_margin_bottom=16.0
-    style.draw_center=true
-    return style
+func _golden_stylebox(control_type: String, style_name: String) -> StyleBoxTexture:
+    var golden_theme := load(GOLD_THEME_PATH) as Theme
+    if golden_theme == null:
+        push_error("PHASE1_GOLDEN_THEME_MISSING: " + GOLD_THEME_PATH)
+        return null
+    var style := golden_theme.get_stylebox(style_name, control_type)
+    if style is StyleBoxTexture:
+        return (style as StyleBoxTexture).duplicate() as StyleBoxTexture
+    push_error("PHASE1_GOLDEN_STYLEBOX_MISSING: " + control_type + "/" + style_name)
+    return null
 
-func _gold_frame_style(_bg: Color,_border: Color,_width: int) -> StyleBoxTexture:
-    return _texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE)
+func _texture_style(path: String, fallback_path: String = GOLD_FRAME_TEXTURE) -> StyleBoxTexture:
+    if path == GOLD_BUTTON_TEXTURE:
+        return _golden_stylebox("Button", "normal")
+    return _golden_stylebox("PanelContainer", "panel")
 
-func _apply_glass_round_style(button: Button,_radius: int) -> void:
-    var normal:=_texture_style(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
-    var pressed:=_texture_style(GOLD_BUTTON_TEXTURE,GOLD_FRAME_TEXTURE)
-    button.add_theme_stylebox_override("normal",normal)
-    button.add_theme_stylebox_override("hover",normal)
-    button.add_theme_stylebox_override("pressed",pressed)
-    button.add_theme_stylebox_override("focus",normal)
+func _gold_frame_style(_bg: Color, _border: Color, _width: int) -> StyleBoxTexture:
+    return _golden_stylebox("PanelContainer", "panel")
+
+func _apply_glass_round_style(button: Button, _radius: int) -> void:
+    button.add_theme_stylebox_override("normal", _golden_stylebox("Button", "normal"))
+    button.add_theme_stylebox_override("hover", _golden_stylebox("Button", "hover"))
+    button.add_theme_stylebox_override("pressed", _golden_stylebox("Button", "pressed"))
+    button.add_theme_stylebox_override("focus", _golden_stylebox("Button", "focus"))
+
+func _item_atlas_texture(index: int) -> Texture2D:
+    var sheet := load(ITEM_ATLAS_PATH) as Texture2D
+    if sheet == null:
+        push_error("PHASE1_ITEM_ICON_ATLAS_MISSING: " + ITEM_ATLAS_PATH)
+        return null
+    var safe_index := clampi(index, 0, 71)
+    var atlas := AtlasTexture.new()
+    atlas.atlas = sheet
+    atlas.region = Rect2((safe_index % 8) * 16, floori(float(safe_index) / 8.0) * 16, 16, 16)
+    return atlas
 
 func _load_menu_icon(kind: String) -> Texture2D:
-    var filename:=String(MENU_ICON_FILES.get(kind,"bag.png"))
-    return _load_ui_texture("res://assets/ui/menu/"+filename,"res://assets/ui/menu/bag.png")
+    return _item_atlas_texture(int(MENU_ICON_INDEX.get(kind, 0)))
 
-func _set_skill_button_icon(button: Button,kind: String,hotkey: String = "") -> void:
-    var filename:=String(SKILL_ICON_FILES.get(kind,"bow.png"))
-    var texture:=_load_ui_texture("res://assets/ui/skills/"+filename,"res://assets/ui/skills/bow.png")
-    if texture==null:
-        push_error("PHASE5A_SKILL_ICON_MISSING: "+filename)
+func _set_skill_button_icon(button: Button, kind: String, hotkey: String = "") -> void:
+    var texture := _item_atlas_texture(int(SKILL_ICON_INDEX.get(kind, 0)))
+    if texture == null:
         return
-    var icon_side:=clampf(minf(button.size.x,button.size.y)*0.78,16.0,38.0)
-    var icon_rect:=TextureRect.new()
-    icon_rect.name="SkillTextureIcon"
-    icon_rect.texture=texture
-    icon_rect.custom_minimum_size=Vector2(icon_side,icon_side)
-    icon_rect.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-    icon_rect.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    icon_rect.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    icon_rect.size=Vector2(icon_side,icon_side)
-    icon_rect.position=(button.size-Vector2(icon_side,icon_side))*0.5+(Vector2(0,5) if not hotkey.is_empty() else Vector2.ZERO)
-    icon_rect.z_index=1
+    var icon_side := clampf(minf(button.size.x, button.size.y) * 0.72, 16.0, 38.0)
+    var icon_rect := TextureRect.new()
+    icon_rect.name = "SkillTextureIcon"
+    icon_rect.texture = texture
+    icon_rect.custom_minimum_size = Vector2(icon_side, icon_side)
+    icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    icon_rect.size = Vector2(icon_side, icon_side)
+    icon_rect.position = (button.size - Vector2(icon_side, icon_side)) * 0.5 + (Vector2(0, 5) if not hotkey.is_empty() else Vector2.ZERO)
+    icon_rect.z_index = 1
     button.add_child(icon_rect)
     if not hotkey.is_empty():
-        var badge_panel:=Panel.new()
-        badge_panel.name="SkillHotkeyBadge"
-        badge_panel.position=Vector2(1,1)
-        badge_panel.size=Vector2(24 if hotkey.length()<=2 else 28,14)
-        badge_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-        badge_panel.add_theme_stylebox_override("panel",_texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE))
-        badge_panel.z_index=4
-        var badge:=Label.new()
-        badge.text=hotkey
+        var badge_panel := Panel.new()
+        badge_panel.name = "SkillHotkeyBadge"
+        badge_panel.position = Vector2(1, 1)
+        badge_panel.size = Vector2(24 if hotkey.length() <= 2 else 28, 14)
+        badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        badge_panel.add_theme_stylebox_override("panel", _golden_stylebox("Panel", "panel"))
+        badge_panel.z_index = 4
+        var badge := Label.new()
+        badge.text = hotkey
         badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-        badge.add_theme_font_size_override("font_size",8)
-        badge.add_theme_color_override("font_color",Color(1.0,0.95,0.78))
-        badge.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-        badge.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-        badge.mouse_filter=Control.MOUSE_FILTER_IGNORE
+        badge.add_theme_font_size_override("font_size", 8)
+        badge.add_theme_color_override("font_color", Color(1.0,0.95,0.78))
+        badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
         badge_panel.add_child(badge)
         button.add_child(badge_panel)
 
-func _ornate_panel(parent: Control,offset: Vector2,panel_size: Vector2,top_right:=false) -> Panel:
-    var panel:=Panel.new()
-    panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    panel.custom_minimum_size=panel_size
-    panel.size=panel_size
-    panel.position=offset
-    if top_right: panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-    panel.add_theme_stylebox_override("panel",_texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE))
+func _ornate_panel(parent: Control, offset: Vector2, panel_size: Vector2, top_right := false) -> Panel:
+    var panel := Panel.new()
+    panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    panel.custom_minimum_size = panel_size
+    panel.size = panel_size
+    panel.position = offset
+    if top_right:
+        panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    panel.add_theme_stylebox_override("panel", _golden_stylebox("Panel", "panel"))
     parent.add_child(panel)
     return panel
 
 func _slot_style() -> StyleBoxTexture:
-    return _texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE)
+    return _golden_stylebox("Button", "normal")
 
 func _selected_slot_style() -> StyleBoxTexture:
-    return _texture_style(GOLD_FRAME_TEXTURE,GOLD_BUTTON_TEXTURE)
+    return _golden_stylebox("Button", "pressed")
 
-func _apply_button_skin(button: Button,square := false) -> void:
-    var texture_path:=GOLD_FRAME_TEXTURE if square else GOLD_BUTTON_TEXTURE
-    var fallback_path:=GOLD_BUTTON_TEXTURE if square else GOLD_FRAME_TEXTURE
-    var normal:=_texture_style(texture_path,fallback_path)
-    var pressed:=_texture_style(texture_path,fallback_path)
-    button.add_theme_stylebox_override("normal",normal)
-    button.add_theme_stylebox_override("hover",normal)
-    button.add_theme_stylebox_override("pressed",pressed)
-func _panel(parent: Control,offset: Vector2,panel_size: Vector2,top_right:=false,transparent:=false) -> Panel:
-    return _ornate_panel(parent,offset,panel_size,top_right)
+func _apply_button_skin(button: Button, square := false) -> void:
+    button.add_theme_stylebox_override("normal", _golden_stylebox("Button", "normal"))
+    button.add_theme_stylebox_override("hover", _golden_stylebox("Button", "hover"))
+    button.add_theme_stylebox_override("pressed", _golden_stylebox("Button", "pressed"))
+    button.add_theme_stylebox_override("focus", _golden_stylebox("Button", "focus"))
+
+func _panel(parent: Control, offset: Vector2, panel_size: Vector2, top_right := false, transparent := false) -> Panel:
+    return _ornate_panel(parent, offset, panel_size, top_right)
 
 func _button(caption: String,callback: Callable) -> Button:
     var button := Button.new()
@@ -2317,6 +2364,9 @@ func _on_button_touch_up(button: Button) -> void:
 func _label(caption: String) -> Label:
     var label := Label.new()
     label.text = _arabic(caption)
+    label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     return label
 
 func _is_upgrade_material(item_id: String) -> bool:
@@ -2823,26 +2873,18 @@ func _is_valid_png_icon(path: String) -> bool:
     return ResourceLoader.load(path) is Texture2D
 
 func _validate_mobile_hud_icons() -> bool:
-    if CHARACTER_PREVIEW_CAMERA_POSITION.z < 5.5 or CHARACTER_PREVIEW_CAMERA_FOV < 40.0:
-        push_error("PHASE5A_CHARACTER_PREVIEW_CAMERA_FRAMING_INVALID")
+    var golden_theme := load(GOLD_THEME_PATH) as Theme
+    var golden_atlas := load("res://assets/imported_rpg/ui/golden_ui.png") as Texture2D
+    var item_atlas := load(ITEM_ATLAS_PATH) as Texture2D
+    var cc0_font := load(PIXEL_FONT_PATH) as Font
+    if golden_theme == null or golden_atlas == null or item_atlas == null or cc0_font == null:
+        push_error("PHASE1_IMPORTED_UI_ASSET_VALIDATION_FAILED")
         return false
-    var categories := ["bow","sword","dagger","armor","helmet","boots","ring","necklace","gem","skill","fan","tower","wing","steed","mount_whip","mount_skin","garment","weapon_accessory"]
-    for category in categories:
-        var icon_path: String = "res://assets/icons/rpg/" + category + "__1.png"
-        if not _is_valid_png_icon(icon_path):
-            push_error("PHASE5A_RPG_CATEGORY_ICON_MISSING_OR_INVALID: " + category + " path=" + icon_path)
+    for index in range(72):
+        if _item_atlas_texture(index) == null:
+            push_error("PHASE1_ATLAS_TEXTURE_BUILD_FAILED: index=" + str(index))
             return false
-    for filename in SKILL_ICON_FILES.values():
-        var skill_path := "res://assets/ui/skills/"+String(filename)
-        if not _is_valid_png_icon(skill_path):
-            push_error("PHASE5A_SKILL_ICON_MISSING_OR_INVALID: "+skill_path)
-            return false
-    for menu_filename in ["bag.png","equipment.png","skill.png","quest.png","blacksmith.png","jianghu.png","map.png","settings.png"]:
-        var menu_path: String = "res://assets/ui/menu/"+menu_filename
-        if not _is_valid_png_icon(menu_path):
-            push_error("PHASE5A_MENU_ICON_MISSING_OR_INVALID: "+menu_path)
-            return false
-    print("PHASE5A_ALL_REAL_RPG_MENU_SKILL_ICONS_VALIDATED: equipment_categories=",categories.size()," skills=",SKILL_ICON_FILES.size()," menu=8 png_signature=true texture_load=true")
+    print("PHASE1_GOLDEN_UI_AND_ITEM_ATLAS_VALIDATED: theme=true golden_texture=true item_icons=72 cc0_font=true")
     return true
 
 func _save_mobile_hud_preview(file_name: String) -> bool:

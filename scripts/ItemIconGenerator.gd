@@ -1,113 +1,153 @@
 extends Control
-## Displays real, full-colour RPG artwork loaded by the CI asset step. No primitive placeholder icons.
+## Texture-backed inventory icon. All icon pixels come from the licensed 16x16 RPG Item Pack atlas.
+const ITEM_ATLAS_PATH := "res://assets/imported_rpg/ui/item_icons/Sheet.png"
+const GOLD_THEME_PATH := "res://assets/imported_rpg/ui/GoldenTheme.tres"
+
 var item_data: Dictionary = {}
 var enhancement_level: int = 0
 var _aura_color: Color = Color.TRANSPARENT
 var _aura_intensity: float = 0.0
-var _rpg_texture: Texture2D
+var _frame: Panel
+var _icon: TextureRect
+var _plus_label: Label
 
 func _ready() -> void:
- _refresh_aura()
- _rpg_texture = _find_rpg_texture(_item_kind(item_data))
- queue_redraw()
+    custom_minimum_size = Vector2(40, 40)
+    mouse_filter = Control.MOUSE_FILTER_IGNORE
+    _build_icon_view()
+    _refresh_aura()
+    _refresh_icon()
+
+func _build_icon_view() -> void:
+    var frame := Panel.new()
+    frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    var golden_theme := load(GOLD_THEME_PATH) as Theme
+    if golden_theme != null:
+        var style := golden_theme.get_stylebox("panel", "Panel") as StyleBoxTexture
+        if style != null:
+            frame.add_theme_stylebox_override("panel", style.duplicate() as StyleBoxTexture)
+    add_child(frame)
+    _frame = frame
+    var icon := TextureRect.new()
+    icon.name = "ItemAtlasTexture"
+    icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    icon.offset_left = 4
+    icon.offset_top = 4
+    icon.offset_right = -4
+    icon.offset_bottom = -4
+    icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(icon)
+    _icon = icon
+    var plus := Label.new()
+    plus.name = "EnhancementLabel"
+    plus.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+    plus.position = Vector2(-28, -16)
+    plus.size = Vector2(27, 16)
+    plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    plus.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    plus.add_theme_font_size_override("font_size", 10)
+    plus.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
+    plus.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+    plus.add_theme_constant_override("outline_size", 2)
+    plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    add_child(plus)
+    _plus_label = plus
 
 func _refresh_aura() -> void:
- if not is_inside_tree(): return
- var scene_root: Window = get_tree().root
- if scene_root == null: return
- var aura: Node = scene_root.get_node_or_null("AuraAndVFXManager")
- if aura != null and aura.has_method("get_slot_enhancement_aura"):
-  var presentation: Dictionary = aura.get_slot_enhancement_aura(enhancement_level)
-  _aura_color = presentation.get("color",Color.TRANSPARENT)
-  _aura_intensity = float(presentation.get("intensity",0.0))
+    if not is_inside_tree():
+        return
+    var scene_root: Window = get_tree().root
+    if scene_root == null:
+        return
+    var aura: Node = scene_root.get_node_or_null("AuraAndVFXManager")
+    if aura != null and aura.has_method("get_slot_enhancement_aura"):
+        var presentation: Dictionary = aura.get_slot_enhancement_aura(enhancement_level)
+        _aura_color = presentation.get("color", Color.TRANSPARENT)
+        _aura_intensity = float(presentation.get("intensity", 0.0))
+    if is_instance_valid(_frame) and enhancement_level > 0 and _aura_color.a > 0.0:
+        _frame.modulate = _aura_color.lerp(Color.WHITE, 0.35)
 
-func _find_rpg_texture(kind: String) -> Texture2D:
- var candidates: Array[String] = []
- match kind:
-  "blade": candidates = ["dagger__1.png","sword__1.png"]
-  "armor": candidates = ["armor__1.png"]
-  "orb", "gem": candidates = ["gem__1.png"]
-  "scroll": candidates = ["skill__1.png","potion__1.png"]
-  _: candidates = [kind+"__1.png"]
- for file_name in candidates:
-  var path := "res://assets/icons/rpg/" + file_name
-  if not ResourceLoader.exists(path): continue
-  var texture := ResourceLoader.load(path) as Texture2D
-  if texture != null: return texture
- return null
+func configure(data: Dictionary, plus_level: int = -1) -> void:
+    item_data = data.duplicate(true)
+    enhancement_level = int(data.get("plus", 0)) if plus_level < 0 else clampi(plus_level, 0, 12)
+    _refresh_aura()
+    _refresh_icon()
 
-func configure(data: Dictionary,plus_level: int = -1) -> void:
- item_data = data.duplicate(true)
- enhancement_level = int(data.get("plus",0)) if plus_level < 0 else clampi(plus_level,0,12)
- _refresh_aura()
- _rpg_texture = _find_rpg_texture(_item_kind(item_data))
- queue_redraw()
+func _refresh_icon() -> void:
+    if not is_instance_valid(_icon):
+        return
+    var sheet := load(ITEM_ATLAS_PATH) as Texture2D
+    if sheet == null:
+        push_error("PHASE1_ITEM_ICON_ATLAS_MISSING: " + ITEM_ATLAS_PATH)
+        return
+    var index := clampi(int(item_data.get("icon_index", _default_icon_index(_item_kind(item_data)))), 0, 71)
+    var atlas := AtlasTexture.new()
+    atlas.atlas = sheet
+    atlas.region = Rect2((index % 8) * 16, floori(float(index) / 8.0) * 16, 16, 16)
+    _icon.texture = atlas
+    if is_instance_valid(_plus_label):
+        _plus_label.text = "+" + str(enhancement_level) if enhancement_level > 0 else ""
+        _plus_label.visible = enhancement_level > 0
 
-func _draw() -> void:
- var bounds := Rect2(Vector2.ZERO,size)
- var center := size*0.5
- var side := minf(size.x,size.y)
- var rank := _rank_color(enhancement_level)
- draw_rect(bounds,Color(0.055,0.075,0.12,0.98),true)
- draw_rect(bounds,rank,false,2.0)
- if enhancement_level > 0:
-  var glow := _aura_color if _aura_color.a > 0.0 else rank
-  draw_rect(bounds.grow(-3.0),Color(glow.r,glow.g,glow.b,clampf(0.30+_aura_intensity*0.18,0.35,0.9)),false,2.0+_aura_intensity)
- if _rpg_texture != null:
-  var icon_side := side*0.86
-  draw_texture_rect(_rpg_texture,Rect2(center-Vector2.ONE*icon_side*0.5,Vector2.ONE*icon_side),false)
- else:
-  push_warning("PHASE5A_RPG_ICON_MISSING: "+_item_kind(item_data))
- if enhancement_level > 0:
-  draw_string(ThemeDB.fallback_font,Vector2(3.0,size.y-4.0),"★"+str(enhancement_level),HORIZONTAL_ALIGNMENT_LEFT,-1,10,rank)
+func _default_icon_index(kind: String) -> int:
+    var mapping := {
+        "blade": 12, "armor": 8, "orb": 35, "gem": 35, "scroll": 42,
+        "bow": 3, "dagger": 14, "sword": 12, "helmet": 7, "boots": 10,
+        "ring": 18, "necklace": 19, "fan": 24, "tower": 25, "wing": 26,
+        "mount_whip": 28, "steed": 29, "mount_skin": 30, "garment": 8,
+        "weapon_accessory": 31, "potion": 4, "skill": 42
+    }
+    return int(mapping.get(kind, 0))
 
 func _rank_color(plus: int) -> Color:
- if plus >= 12: return Color(1.0,0.78,0.20)
- if plus >= 10: return Color(1.0,0.78,0.20)
- if plus >= 8: return Color(0.95,0.20,0.24)
- if plus >= 5: return Color(0.16,0.38,1.0)
- if plus >= 3: return Color(0.12,0.88,0.95)
- if plus >= 1: return Color(0.20,0.86,0.35)
- return Color.WHITE
+    if plus >= 10: return Color(1.0, 0.78, 0.20)
+    if plus >= 8: return Color(0.95, 0.20, 0.24)
+    if plus >= 5: return Color(0.16, 0.38, 1.0)
+    if plus >= 3: return Color(0.12, 0.88, 0.95)
+    if plus >= 1: return Color(0.20, 0.86, 0.35)
+    return Color.WHITE
 
 func _item_kind(data: Dictionary) -> String:
- var text: String = " ".join([String(data.get("type","")),String(data.get("slot","")),String(data.get("equipment_slot","")),String(data.get("family","")),String(data.get("id","")),String(data.get("name",""))]).to_lower()
- var slot := String(data.get("slot",data.get("equipment_slot",""))).to_lower()
- match slot:
-  "helmet", "headgear": return "helmet"
-  "necklace": return "necklace"
-  "armor": return "armor"
-  "ring": return "ring"
-  "boots": return "boots"
-  "fan": return "fan"
-  "tower": return "tower"
-  "wing": return "wing"
-  "mount_whip": return "mount_whip"
-  "steed": return "steed"
-  "mount_skin": return "mount_skin"
-  "garment": return "garment"
-  "weapon_accessory": return "weapon_accessory"
-  "weapon":
-   if text.contains("dagger"): return "dagger"
-   if text.contains("sword") or text.contains("blade"): return "sword"
-   return "bow"
- if text.contains("bow"): return "bow"
- if text.contains("steed") or text.contains("horse") or text.contains("mount"): return "steed"
- if text.contains("fan"): return "fan"
- if text.contains("tower"): return "tower"
- if text.contains("wing"): return "wing"
- if text.contains("whip"): return "mount_whip"
- if text.contains("garment") or text.contains("robe") or text.contains("clothing"): return "garment"
- if text.contains("accessory") and text.contains("weapon"): return "weapon_accessory"
- if text.contains("dagger") or text.contains("knife"): return "dagger"
- if text.contains("sword") or text.contains("blade"): return "sword"
- if text.contains("armor") or text.contains("shield") or text.contains("body"): return "armor"
- if text.contains("helmet") or text.contains("headgear") or text.contains("hood"): return "helmet"
- if text.contains("ring"): return "ring"
- if text.contains("necklace") or text.contains("amulet"): return "necklace"
- if text.contains("boot") or text.contains("shoe"): return "boots"
- if text.contains("potion") or text.contains("vial") or text.contains("flask"): return "potion"
- if text.contains("meteor") or text.contains("dragonball") or text.contains("dragon_ball") or text.contains("anima"): return "gem"
- if text.contains("gem") or text.contains("jewel") or text.contains("stone"): return "gem"
- if text.contains("quest") or text.contains("scroll"): return "skill"
- return "gem"
+    var text_value: String = " ".join([String(data.get("type","")), String(data.get("slot","")), String(data.get("equipment_slot","")), String(data.get("family","")), String(data.get("id","")), String(data.get("name",""))]).to_lower()
+    var slot := String(data.get("slot", data.get("equipment_slot", ""))).to_lower()
+    match slot:
+        "helmet", "headgear": return "helmet"
+        "necklace": return "necklace"
+        "armor": return "armor"
+        "ring": return "ring"
+        "boots": return "boots"
+        "fan": return "fan"
+        "tower": return "tower"
+        "wing": return "wing"
+        "mount_whip": return "mount_whip"
+        "steed": return "steed"
+        "mount_skin": return "mount_skin"
+        "garment": return "garment"
+        "weapon_accessory": return "weapon_accessory"
+        "weapon":
+            if text_value.contains("dagger"): return "dagger"
+            if text_value.contains("sword") or text_value.contains("blade"): return "sword"
+            return "bow"
+    if text_value.contains("bow"): return "bow"
+    if text_value.contains("steed") or text_value.contains("horse") or text_value.contains("mount"): return "steed"
+    if text_value.contains("fan"): return "fan"
+    if text_value.contains("tower"): return "tower"
+    if text_value.contains("wing"): return "wing"
+    if text_value.contains("whip"): return "mount_whip"
+    if text_value.contains("garment") or text_value.contains("robe") or text_value.contains("clothing"): return "garment"
+    if text_value.contains("accessory") and text_value.contains("weapon"): return "weapon_accessory"
+    if text_value.contains("dagger") or text_value.contains("knife"): return "dagger"
+    if text_value.contains("sword") or text_value.contains("blade"): return "sword"
+    if text_value.contains("armor") or text_value.contains("shield") or text_value.contains("body"): return "armor"
+    if text_value.contains("helmet") or text_value.contains("headgear") or text_value.contains("hood"): return "helmet"
+    if text_value.contains("ring"): return "ring"
+    if text_value.contains("necklace") or text_value.contains("amulet"): return "necklace"
+    if text_value.contains("boot") or text_value.contains("shoe"): return "boots"
+    if text_value.contains("potion") or text_value.contains("vial") or text_value.contains("flask"): return "potion"
+    if text_value.contains("meteor") or text_value.contains("dragonball") or text_value.contains("dragon_ball") or text_value.contains("anima"): return "gem"
+    if text_value.contains("gem") or text_value.contains("jewel") or text_value.contains("stone"): return "gem"
+    if text_value.contains("quest") or text_value.contains("scroll"): return "skill"
+    return "gem"
