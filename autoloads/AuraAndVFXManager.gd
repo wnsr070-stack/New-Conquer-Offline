@@ -174,6 +174,7 @@ func _make_sprite(effect_type: String, variant: int, tint: Color, scale_value: f
  sprite.speed_scale = fps/18.0
  sprite.transparent = true
  sprite.shaded = false
+ sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
  sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
  sprite.modulate = Color(minf(tint.r, 1.0), minf(tint.g, 1.0), minf(tint.b, 1.0), 0.9)

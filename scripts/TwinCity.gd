@@ -25,6 +25,10 @@ const MOBILE_HUD_SCENE := preload("res://scenes/MobileHUD.tscn")
 var _is_shutting_down := false
 var phase5d_keep_alive := false
 var is_world_ready: bool = false
+var _android_building_nodes: Array[Node3D] = []
+var _android_decoration_nodes: Array[Node3D] = []
+var _android_static_nodes: Array[Node] = []
+var _android_culling_clock: float = 0.0
 
 func _write_boot_trace(step: String) -> void:
     var trace_path := "user://last_boot_trace.txt"
@@ -40,6 +44,7 @@ func _write_boot_trace(step: String) -> void:
     file.close()
 
 func _ready() -> void:
+    set_process(OS.get_name() == "Android")
     var ready_started_ms: int = Time.get_ticks_msec()
     if OS.get_cmdline_user_args().has("--preview-mobile-hud"):
         _write_boot_trace("TC_STEP_8_HUD")
@@ -220,6 +225,53 @@ func _set_boot_progress(value: float, message: String, complete: bool = false) -
 func _log_stage_timing(stage: String, started_ms: int) -> void:
     print("TWIN_CITY_STAGE_TIMING: stage=", stage, " elapsed_ms=", Time.get_ticks_msec() - started_ms)
 
+func _process(delta: float) -> void:
+    if OS.get_name() != "Android":
+        return
+    _android_culling_clock += delta
+    if _android_culling_clock < 0.20:
+        return
+    _android_culling_clock = 0.0
+    var hero: Node3D = get_tree().get_first_node_in_group("player") as Node3D
+    if hero == null:
+        hero = find_child("TwinCityPlayableHero", true, false) as Node3D
+    if hero == null or not is_instance_valid(hero):
+        return
+    var hero_position: Vector3 = hero.global_position
+    for building in _android_building_nodes:
+        if is_instance_valid(building):
+            building.visible = building.global_position.distance_squared_to(hero_position) <= 4225.0
+    for decoration in _android_decoration_nodes:
+        if is_instance_valid(decoration):
+            decoration.visible = decoration.global_position.distance_squared_to(hero_position) <= 1225.0
+
+func _cache_android_distance_culling_targets() -> void:
+    _android_building_nodes.clear()
+    _android_decoration_nodes.clear()
+    _android_static_nodes.clear()
+    for child in get_children():
+        if not child is Node3D:
+            continue
+        var kind := String(child.get_meta("android_cull_kind", ""))
+        if kind == "building":
+            _android_building_nodes.append(child as Node3D)
+        elif kind == "decoration":
+            _android_decoration_nodes.append(child as Node3D)
+    _cache_android_static_nodes(self, false)
+    print("ANDROID_SPATIAL_CULL_CACHE_READY: buildings=", _android_building_nodes.size(), " decorations=", _android_decoration_nodes.size(), " static_nodes=", _android_static_nodes.size(), " building_range_m=65 decoration_range_m=35 interval_s=0.20")
+
+func _cache_android_static_nodes(node: Node, inside_decoration: bool) -> void:
+    if node == null or not is_instance_valid(node):
+        return
+    var decoration_scope: bool = inside_decoration or String(node.get_meta("android_cull_kind", "")) == "decoration"
+    if node is StaticBody3D or (decoration_scope and node is MeshInstance3D):
+        if not _android_static_nodes.has(node):
+            _android_static_nodes.append(node)
+        node.set_process(false)
+        node.set_physics_process(false)
+    for child in node.get_children():
+        _cache_android_static_nodes(child, decoration_scope)
+
 func _is_mobile_profile_enabled() -> bool:
     return bool(get_meta("force_mobile_profile", false)) or OS.has_feature("mobile") or OS.has_feature("android")
 
@@ -230,7 +282,11 @@ func apply_redmi_note11_profile() -> void:
     var sun := get_node_or_null("TwinCitySun") as DirectionalLight3D
     if sun != null and OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive:
         sun.shadow_enabled = true
-        sun.directional_shadow_max_distance = 45.0
+        sun.directional_shadow_max_distance = 18.0 if OS.get_name() == "Android" else 45.0
+        if OS.get_name() == "Android":
+            sun.directional_shadow_blend_splits = false
+    if OS.get_name() == "Android":
+        _cache_android_distance_culling_targets()
     print("REDMI_NOTE11_RUNTIME_PROFILE_APPLIED: is_mobile=true active_monsters=6 radius_m=25 resolution=1600x900 fps_cap=60")
 
 func _apply_mobile_performance_profile() -> void:
@@ -238,9 +294,14 @@ func _apply_mobile_performance_profile() -> void:
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
     var is_mobile := _is_mobile_profile_enabled()
     var android_profile := OS.has_feature("android") or bool(get_meta("force_mobile_profile", false))
-    var target_3d_scale := 0.55 if android_profile else (0.70 if is_mobile else 0.85)
+    var target_3d_scale: float = 0.55 if android_profile else (0.70 if is_mobile else 0.85)
     var viewport := get_viewport()
+    if OS.get_name() == "Android":
+        target_3d_scale = 0.70
     if viewport != null:
+        if OS.get_name() == "Android":
+            viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+            viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
         viewport.scaling_3d_scale = target_3d_scale
         viewport.msaa_3d = Viewport.MSAA_DISABLED
     ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/size", 2048)
@@ -360,14 +421,27 @@ func _is_under_player_actor(node: Node) -> bool:
         ancestor = ancestor.get_parent()
     return false
 
+func _is_android_non_hero_attachment(node: Node, hero_root: Node) -> bool:
+    var ancestor: Node = node
+    while ancestor != null and ancestor != hero_root:
+        if ancestor.has_meta("non_hero_shadow_attachment"):
+            return true
+        var lower_name := String(ancestor.name).to_lower()
+        if lower_name.contains("mount") or lower_name.contains("aura") or ancestor is SpriteBase3D or ancestor is Label3D:
+            return true
+        ancestor = ancestor.get_parent()
+    return false
+
 func _apply_hero_shadow_policy(hero: Node) -> int:
     var casters := 0
     for child in hero.get_children():
         if child is GeometryInstance3D:
             var geometry := child as GeometryInstance3D
-            geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+            var keep_hero_shadow: bool = OS.get_name() != "Android" or not _is_android_non_hero_attachment(child, hero)
+            geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if keep_hero_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
             geometry.visibility_range_end = 45.0
-            casters += 1
+            if keep_hero_shadow:
+                casters += 1
         casters += _apply_hero_shadow_policy(child)
     return casters
 
@@ -419,7 +493,9 @@ func _lighting() -> void:
     sun.light_energy = 0.52
     print("TWIN_CITY_LIGHTING_POLISH_OK: ambient=0.12 sun=0.52 exposure=0.92")
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-    sun.directional_shadow_max_distance = 45.0
+    sun.directional_shadow_max_distance = 18.0 if OS.get_name() == "Android" else 45.0
+    if OS.get_name() == "Android":
+        sun.directional_shadow_blend_splits = false
     var is_mobile := _is_mobile_profile_enabled()
     sun.shadow_enabled = OS.get_environment("CI_CAPTURE") != "1" and not phase5d_keep_alive
     print("TC_TRACE_SUN_SHADOWS: enabled=", sun.shadow_enabled, " mobile=", is_mobile, " ci_capture=", OS.get_environment("CI_CAPTURE"), " ticks_ms=", Time.get_ticks_msec())
@@ -662,6 +738,7 @@ func _place_width(asset_id: String, position: Vector3, target_width: float, rota
     node.position.y -= bounds.position.y * factor
     node.position += position
     node.rotation.y = rotation_y
+    node.set_meta("android_cull_kind", "decoration" if asset_id == "boulder_01" else "building")
     add_child(node)
     var building_body := StaticBody3D.new()
     building_body.name = "CityBuildingCollision"
@@ -686,6 +763,7 @@ func _place_height(asset_id: String, position: Vector3, target_height: float, ro
     Assets.fit_height(node, target_height)
     node.position += position
     node.rotation.y = rotation_y
+    node.set_meta("android_cull_kind", "decoration" if asset_id == "innerscene-japanese-maple-tree-565c1604" else "building")
     add_child(node)
     return node
 func _build_plaza_and_palace() -> bool:
@@ -860,6 +938,7 @@ func _build_house_blocks() -> bool:
                     var house := prototype.duplicate(true) as Node3D
                     house.position = placement["pos"]
                     house.rotation.y = rotation
+                    house.set_meta("android_cull_kind", "building")
                     add_child(house)
                     occupied.append(bounds)
                     count += 1
@@ -939,6 +1018,8 @@ func _build_city() -> bool:
     stage_started_ms = Time.get_ticks_msec()
     _write_boot_trace("TC_3_7_TEA_GARDEN")
     _build_tea_house_garden()
+    if OS.get_name() == "Android":
+        _cache_android_distance_culling_targets()
     _log_stage_timing("build_tea_house_garden", stage_started_ms)
     print("CHECKPOINT1_GEOMETRY_BUILD_COMPLETE: complete 320m city, 108 wall pieces, 18m moat, 4 bridges, palace and 4 landmarks")
     _log_stage_timing("build_city_total", total_started_ms)

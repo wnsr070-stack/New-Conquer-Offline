@@ -1,6 +1,9 @@
 extends RefCounted
 ## Transactional live-player journey diagnostics. Restores player data and the exact save file after probing.
 const SAVE_PATH := "user://conquer_save_v6.cfg"
+const MONSTER_ACTOR_SCRIPT = preload("res://scripts/MonsterActor.gd")
+const MONSTER_TABLE = preload("res://scripts/MonsterGeneratorTable.gd")
+const SKILL_TEST_MONSTER_MODEL := "res://assets/phase3b/monsters/normal/chicken.glb"
 const SYSTEM_NAMES := ["GameSettings","GlobalEconomy","GameState","GearDatabase","ClassSystem","GearSystem","EquipmentVisualManager","CombatSystem","SkillSystem","ForgingSystem","MountSystem","QuestSystem","NPCMerchantSystem","LootDropManager","WorldNavigationSystem","WorldMapManager","AuraAndVFXManager","AudioManager","SimulatedPlayersSystem","ItemUseSystem"]
 var _checks: Array = []
 var _errors: Array = []
@@ -16,7 +19,7 @@ func _restore_snapshot(state: Node, gear: Node, economy: Node, classes: Node, sk
  if hero != null and is_instance_valid(hero):
   if hero.has_method("set_virtual_joystick_input"): hero.call("set_virtual_joystick_input",Vector2.ZERO)
   if snapshot.has("hero_transform"): hero.global_transform = snapshot.hero_transform
-  for key in ["velocity","current_hp","max_hp","current_mana","max_mana"]:
+  for key in ["velocity","current_hp","max_hp","current_mana","max_mana","active_class","archer_dual_knives"]:
    if snapshot.hero_properties.has(key) and _has_property(hero,key): hero.set(key,snapshot.hero_properties[key])
  state.player_data = snapshot.player_data.duplicate(true)
  state.inventory_slots = snapshot.inventory_slots.duplicate(true)
@@ -47,6 +50,41 @@ func _restore_snapshot(state: Node, gear: Node, economy: Node, classes: Node, sk
    backup.close()
  else:
   DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+func _create_skill_test_monster(tree: SceneTree, hero: Node3D) -> Node3D:
+ if hero == null or not is_instance_valid(hero):
+  return null
+ var monster_data: Dictionary = {}
+ for row in MONSTER_TABLE.MONSTERS:
+  if String(row.get("id","")) == "Chicken":
+   monster_data = row.duplicate(true)
+   break
+ if monster_data.is_empty():
+  return null
+ monster_data["hp"] = 5000
+ var model_scene: PackedScene = load(SKILL_TEST_MONSTER_MODEL) as PackedScene
+ if model_scene == null:
+  return null
+ var monster_actor: Node3D = MONSTER_ACTOR_SCRIPT.new() as Node3D
+ if monster_actor == null:
+  return null
+ monster_actor.name = "MobileSelfTestSkillTarget"
+ monster_actor.set_meta("mobile_self_test_target",true)
+ var parent: Node = tree.current_scene if tree.current_scene != null else tree.root
+ parent.add_child(monster_actor)
+ var configured: bool = bool(monster_actor.call("configure",monster_data,SKILL_TEST_MONSTER_MODEL,false,false,hero.global_position,model_scene))
+ if not configured:
+  monster_actor.queue_free()
+  return null
+ var forward: Vector3 = -hero.global_transform.basis.z
+ forward.y = 0.0
+ if forward.length_squared() <= 0.001:
+  forward = Vector3.FORWARD
+ forward = forward.normalized()
+ monster_actor.global_position = hero.global_position + forward * 6.0
+ monster_actor.visible = true
+ print("MOBILE_SELF_TEST_SKILL_TARGET_READY: monster=Chicken hp=",monster_actor.get("current_hp")," distance_m=",snappedf(hero.global_position.distance_to(monster_actor.global_position),0.01))
+ return monster_actor
+
 func run(hud: Node) -> Dictionary:
  _checks.clear()
  _errors.clear()
@@ -59,6 +97,9 @@ func run(hud: Node) -> Dictionary:
  var economy := root.get_node_or_null("GlobalEconomy")
  var classes := root.get_node_or_null("ClassSystem")
  var skills := root.get_node_or_null("SkillSystem")
+ var combat := root.get_node_or_null("CombatSystem")
+ var previous_combat_target: Node3D = combat.get("current_target") as Node3D if combat != null else null
+ var previous_combat_active: bool = bool(combat.get("combat_active")) if combat != null else false
  var hero: Node3D = hud.call("_find_hero") as Node3D if hud.has_method("_find_hero") else null
  var save_existed := FileAccess.file_exists(SAVE_PATH)
  var save_bytes := FileAccess.get_file_as_bytes(SAVE_PATH) if save_existed else PackedByteArray()
@@ -66,7 +107,7 @@ func run(hud: Node) -> Dictionary:
  if state != null:
   var hero_properties := {}
   if hero != null:
-   for key in ["velocity","current_hp","max_hp","current_mana","max_mana"]:
+   for key in ["velocity","current_hp","max_hp","current_mana","max_mana","active_class","archer_dual_knives"]:
     if _has_property(hero,key): hero_properties[key] = hero.get(key)
   snapshot = {"player_data":state.player_data.duplicate(true),"inventory_slots":state.inventory_slots.duplicate(true),"warehouse_slots":state.warehouse_slots.duplicate(true),"inventory":state.inventory.duplicate(true),"gold":state.gold,"exp":state.exp,"xp":state.xp,"xp_ready_time_left":state.xp_ready_time_left,"anima_phase":state.anima_phase,"weapon_proficiency":state.weapon_proficiency.duplicate(true),"skill_proficiency":state.skill_proficiency.duplicate(true),"equipped":gear.equipped.duplicate(true) if gear != null else {},"economy_gold":economy.gold if economy != null else 0,"active_class":classes.active_class if classes != null else "archer","class_level":classes.player_level if classes != null else 1,"class_rebirth_count":classes.rebirth_count if classes != null else 0,"cooldowns":skills.cooldowns.duplicate(true) if skills != null else {},"hero_transform":hero.global_transform if hero != null else Transform3D.IDENTITY,"hero_properties":hero_properties}
  var linked := 0
@@ -170,14 +211,38 @@ func run(hud: Node) -> Dictionary:
    _record("VISIBLE_360_ROTATION",rotation_ok,"half_turn_dot="+str(snappedf(start_forward.dot(halfway_forward),0.001))+" full_turn_dot="+str(snappedf(start_forward.dot(final_forward),0.001)))
   else:
    _record("VISIBLE_360_ROTATION",false,"hero missing")
-  var combat := root.get_node_or_null("CombatSystem")
-  var target: Node3D = combat.call("find_nearest_target",hero,18.0) as Node3D if combat != null and hero != null and combat.has_method("find_nearest_target") else null
-  if skills != null and hero != null and target != null and skills.has_method("use_skill"):
+  if hero != null and _has_property(hero,"active_class"):
+   hero.set("active_class","archer")
+  if hero != null and _has_property(hero,"archer_dual_knives"):
+   hero.set("archer_dual_knives",false)
+  state.player_data["mana"] = maxi(100,int(state.player_data.get("mana",100)))
+  if skills != null:
+   skills.cooldowns.erase("scatter")
+  var target: Node3D = _create_skill_test_monster(tree,hero) if hero != null else null
+  var skill_api_available: bool = skills != null and skills.has_method("use_skill")
+  if skill_api_available and hero != null and combat != null and target != null:
+   var target_hp_before: int = int(target.get("current_hp"))
    var skill_result: Dictionary = skills.call("use_skill",hero,"scatter",target)
-   var cooldown_value := float(skills.cooldowns.get("scatter",0.0)) if _has_property(skills,"cooldowns") else 0.0
-   _record("SKILL_CAST_AND_COOLDOWN",bool(skill_result.get("ok",false)) and cooldown_value > 0.0,"cast="+str(skill_result)+" cooldown_s="+str(cooldown_value))
+   var target_hp_after: int = int(target.get("current_hp")) if is_instance_valid(target) else target_hp_before
+   var cooldown_value: float = float(skills.cooldowns.get("scatter",0.0)) if _has_property(skills,"cooldowns") else 0.0
+   var hit_count: int = int(skill_result.get("targets_hit",0))
+   var damage_applied: bool = target_hp_after < target_hp_before
+   var skill_passed: bool = bool(skill_result.get("ok",false)) and hit_count > 0 and damage_applied and cooldown_value > 0.0
+   _record("SKILL_CAST_AND_COOLDOWN",skill_passed,"cast="+str(skill_result)+" hits="+str(hit_count)+" hp_before="+str(target_hp_before)+" hp_after="+str(target_hp_after)+" cooldown_s="+str(cooldown_value))
   else:
-   _record("SKILL_CAST_AND_COOLDOWN",false,"live monster target or skill API unavailable")
+   _record("SKILL_CAST_AND_COOLDOWN",false,"skill_test_target_or_skill_api_unavailable target_created="+str(target != null)+" skill_api="+str(skill_api_available))
+  if combat != null:
+   combat.combat_active = false
+   if is_instance_valid(target):
+    if combat.current_target == target:
+     combat.current_target = null
+    await tree.create_timer(1.0).timeout
+    if is_instance_valid(target):
+     target.queue_free()
+   combat.current_target = previous_combat_target if is_instance_valid(previous_combat_target) else null
+   combat.combat_active = previous_combat_active
+  elif is_instance_valid(target):
+   target.queue_free()
  else:
   _record("TRANSACTIONAL_GAMEPLAY_JOURNEY",false,"GameState, GearSystem or GearDatabase unavailable")
  # Restore player save, inventory, equipment, class, cooldowns and hero transform before measuring steady-state FPS.

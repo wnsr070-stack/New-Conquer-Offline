@@ -65,7 +65,6 @@ var _hero_scene: PackedScene
 var _mount_scenes: Dictionary = {}
 var _pending_actor_spawns: Array[Dictionary] = []
 var _pending_spawn_hero: Node3D
-var _shadow_policy_clock: float = 0.25
 var _last_spawn_frame: int = -1
 var _ai_update_cursor: int = 0
 var _spawns_this_frame: int = 0
@@ -152,12 +151,6 @@ func _process(delta: float) -> void:
 	var hero := _find_hero()
 	if hero == null or not _world_ready():
 		return
-	_shadow_policy_clock += delta
-	if _shadow_policy_clock >= 0.25:
-		_shadow_policy_clock = 0.0
-		var active_scene: Node = get_tree().current_scene
-		if active_scene != null:
-			_apply_non_hero_scene_shadow_policy(active_scene, hero)
 	_simulation_clock += delta
 	_sync_clock += delta
 	_chat_clock += delta
@@ -269,6 +262,7 @@ func _sync_active_actors(hero: Node3D, city: String) -> void:
 				sleeping_actor.visible = true
 				sleeping_actor.set_process(true)
 				sleeping_actor.set_physics_process(true)
+				_apply_simulated_render_policy(sleeping_actor)
 				_active_actors[actor_id] = sleeping_actor
 				entry.actor = sleeping_actor
 				entry.active = true
@@ -354,7 +348,6 @@ func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
 		return false
 	model.name = "OrientalAssassinRig"
 	actor.add_child(model)
-	_apply_simulated_render_policy(actor)
 	AssetLoader.fit_height(model, 1.75)
 	var animation_nodes: Array[Node] = model.find_children("*", "AnimationPlayer", true, false)
 	if not animation_nodes.is_empty():
@@ -380,6 +373,8 @@ func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
 	return true
 
 func _apply_simulated_render_policy(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
 	if node is GeometryInstance3D:
 		var geometry: GeometryInstance3D = node as GeometryInstance3D
 		geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -387,17 +382,10 @@ func _apply_simulated_render_policy(node: Node) -> void:
 	for child in node.get_children():
 		_apply_simulated_render_policy(child)
 
-func _apply_non_hero_scene_shadow_policy(node: Node, hero: Node3D) -> void:
-	if node == hero:
+func apply_non_hero_shadow_policy(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
 		return
-	if node is GeometryInstance3D:
-		var geometry: GeometryInstance3D = node as GeometryInstance3D
-		if geometry.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
-			if OS.get_environment("CI_CAPTURE") == "1":
-				print("NON_HERO_SHADOW_DISABLED: path=", str(node.get_path()), " type=", node.get_class())
-			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for child in node.get_children():
-		_apply_non_hero_scene_shadow_policy(child, hero)
+	_apply_simulated_render_policy(node)
 
 func _attach_mount(actor: Node3D, mount_type: String) -> void:
 	var path := String(MOUNT_MODELS.get(mount_type, ""))

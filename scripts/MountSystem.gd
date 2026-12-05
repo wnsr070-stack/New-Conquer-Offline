@@ -182,6 +182,7 @@ func _refresh_visual() -> void:
    stack.append(child)
  var mount_root := Node3D.new()
  mount_root.name = "MountRoot_"+kind.capitalize()
+ mount_root.set_meta("non_hero_shadow_attachment",true)
  hero.add_child(mount_root)
  mount_root.add_child(instance)
  _fit_mount_model(instance,kind)
@@ -196,6 +197,9 @@ func _refresh_visual() -> void:
  var aura := get_node_or_null("/root/AuraAndVFXManager")
  if aura != null and aura.has_method("attach_equipment_aura"):
   aura.attach_equipment_aura(mount_root,int(steed.get("plus",0)),false)
+ var render_policy := get_node_or_null("/root/SimulatedPlayersSystem")
+ if render_policy != null and render_policy.has_method("apply_non_hero_shadow_policy"):
+  render_policy.call("apply_non_hero_shadow_policy",mount_root)
  _apply_speed()
  print("MOUNT_MODEL_RUNTIME_READY: kind=",kind," path=",path," meshes=",_count_mount_meshes(instance))
  print("MOUNT_VISUAL_SWAPPED: model=",kind," steed_plus=",int(steed.get("plus",0))," aura_inherited=true")

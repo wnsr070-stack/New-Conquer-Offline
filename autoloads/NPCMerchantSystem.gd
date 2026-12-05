@@ -172,6 +172,9 @@ func spawn_city_npcs(city_root: Node3D) -> void:
   _fit_character_height(character,2.8)
   _add_name_label(npc,npc_id)
   _add_interaction_prompt(npc,npc_id,String(definition.role),String(definition.prompt))
+  var render_policy := get_node_or_null("/root/SimulatedPlayersSystem")
+  if render_policy != null and render_policy.has_method("apply_non_hero_shadow_policy"):
+   render_policy.call("apply_non_hero_shadow_policy",npc)
   _npc_nodes[npc_id] = npc
   spawned_count += 1
   print("PHASE4D_QUEST_NPC_SPAWNED: id=",npc_id," role=",definition.role," pos=",definition.position," source=res://assets/phase3b/characters/Male_Ranger.glb")
