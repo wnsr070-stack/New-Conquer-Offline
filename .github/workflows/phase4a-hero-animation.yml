@@ -34,13 +34,11 @@ jobs:
           unzip -o .cache/godot/godot.zip -d .cache/godot
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --version
-      - name: Extract clean world and RPG assets, validate, and commit
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Normalize extracted assets, validate references, and commit
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, pathlib, re, shutil, struct, subprocess, sys, textwrap
+          import json, pathlib, re, shutil, struct, textwrap
 
           repo = pathlib.Path.cwd()
           world_src = repo / "assets/imported_world/jdungeon3d"
@@ -49,130 +47,119 @@ jobs:
           models = repo / "assets/imported_rpg/models"
           ui = repo / "assets/imported_rpg/ui"
           allowed = {".tscn", ".tres", ".glb", ".gltf", ".png", ".jpg", ".gdshader"}
-          if not world_src.is_dir():
-              raise SystemExit(f"Expected source world is missing: {world_src}")
-          shutil.rmtree(world_dst, ignore_errors=True)
-          world_dst.mkdir(parents=True)
 
-          copied = []
-          for src in sorted(world_src.rglob("*")):
-              if not src.is_file():
-                  continue
-              rel = src.relative_to(world_src)
-              if any(part.startswith(".") for part in rel.parts):
-                  continue
-              if src.suffix.lower() not in allowed or src.name.endswith(".import"):
-                  continue
-              dst = world_dst / rel
-              dst.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copy2(src, dst)
-              copied.append(rel.as_posix())
-          if not any(p.endswith("scenes/maps/coast/Coast.tscn") for p in copied):
-              raise SystemExit("Coast.tscn was not copied into assets/world_clean")
+          if world_src.is_dir():
+              shutil.rmtree(world_dst, ignore_errors=True)
+              world_dst.mkdir(parents=True)
+              for src in sorted(world_src.rglob("*")):
+                  if not src.is_file():
+                      continue
+                  rel = src.relative_to(world_src)
+                  if any(part.startswith(".") for part in rel.parts):
+                      continue
+                  if src.suffix.lower() not in allowed or src.name.endswith(".import"):
+                      continue
+                  dst = world_dst / rel
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dst)
+              nested_coast = world_dst / "scenes/maps/coast/Coast.tscn"
+              if not nested_coast.is_file():
+                  raise SystemExit("Coast.tscn missing from extracted source")
+              (world_dst / "Coast.tscn").write_text(
+                  '[gd_scene load_steps=2 format=3]\\n\\n'
+                  '[ext_resource type="PackedScene" path="res://assets/world_clean/scenes/maps/coast/Coast.tscn" id="1_coast"]\\n\\n'
+                  '[node name="Coast" instance=ExtResource("1_coast")]\\n',
+                  encoding="utf-8"
+              )
+          if not (world_dst / "Coast.tscn").is_file():
+              raise SystemExit("Clean world entry scene assets/world_clean/Coast.tscn is missing")
 
-          # Convert project-root-relative references that belong to the extracted source tree.
+          # Resolve every project-root-relative scene reference against the extracted tree.
           path_re = re.compile(r'res://([^"]+)')
           text_ext = {".tscn", ".tres", ".gdshader"}
-          for dst in world_dst.rglob("*"):
-              if not dst.is_file() or dst.suffix.lower() not in text_ext:
+          for scene in world_dst.rglob("*"):
+              if not scene.is_file() or scene.suffix.lower() not in text_ext:
                   continue
-              text = dst.read_text(encoding="utf-8")
+              content = scene.read_text(encoding="utf-8")
               def remap(match):
                   rel = match.group(1)
-                  candidate = world_src.joinpath(*rel.split("/"))
-                  if candidate.exists() and candidate.is_file() and candidate.suffix.lower() in allowed:
+                  candidate = world_dst.joinpath(*rel.split("/"))
+                  if candidate.is_file():
                       return "res://assets/world_clean/" + rel
                   return match.group(0)
-              dst.write_text(path_re.sub(remap, text), encoding="utf-8")
+              scene.write_text(path_re.sub(remap, content), encoding="utf-8")
 
-          # Stable public entry point without duplicating the original scene UID.
-          (world_dst / "Coast.tscn").write_text(
-              '[gd_scene load_steps=2 format=3]\n\n'
-              '[ext_resource type="PackedScene" path="res://assets/world_clean/scenes/maps/coast/Coast.tscn" id="1_coast"]\n\n'
-              '[node name="Coast" instance=ExtResource("1_coast")]\n',
-              encoding="utf-8"
-          )
-
-          # Verify every resource reference redirected into the clean tree exists.
           missing = []
           for scene in world_dst.rglob("*"):
               if not scene.is_file() or scene.suffix.lower() not in text_ext:
                   continue
-              text = scene.read_text(encoding="utf-8")
-              for rel in re.findall(r'res://assets/world_clean/([^"]+)', text):
-                  if not (repo / "assets/world_clean" / rel).is_file():
+              content = scene.read_text(encoding="utf-8")
+              for rel in re.findall(r'res://assets/world_clean/([^"]+)', content):
+                  if not (world_dst / rel).is_file():
                       missing.append((scene.relative_to(repo).as_posix(), rel))
           if missing:
               raise SystemExit("Missing remapped world dependencies: " + repr(missing[:30]))
 
-          # Validate the existing weapon/loot/UI collections before removing the duplicate starter.
-          if not any((models / "weapons").glob("*.gltf")):
-              raise SystemExit("Existing imported_rpg/models/weapons assets are missing")
-          if not any((models / "loot").glob("*.glb")):
-              raise SystemExit("Existing imported_rpg/models/loot assets are missing")
-          for required in (ui / "GoldenTheme.tres", ui / "PixelOperator8.ttf", ui / "golden_ui.png"):
-              if not required.is_file():
-                  raise SystemExit(f"Required Golden UI asset missing: {required}")
+          # If the source RPG folder still exists, extract the five animated characters and icons.
+          char_dst = models / "characters"
+          icon_dst = ui / "item_icons"
+          if starter.is_dir():
+              char_dst.mkdir(parents=True, exist_ok=True)
+              icon_dst.mkdir(parents=True, exist_ok=True)
+              for name in ["Knight.glb", "Barbarian.glb", "Mage.glb", "Rogue.glb", "Rogue_Hooded.glb"]:
+                  matches = list(starter.rglob(name))
+                  if len(matches) != 1:
+                      raise SystemExit(f"Expected exactly one {name}, found {len(matches)}")
+                  shutil.copy2(matches[0], char_dst / name)
+              for i in range(72):
+                  name = f"Item__{i:02d}.png"
+                  matches = list(starter.rglob(name))
+                  if len(matches) != 1:
+                      raise SystemExit(f"Expected exactly one {name}, found {len(matches)}")
+                  shutil.copy2(matches[0], icon_dst / name)
 
-          character_names = ["Knight.glb", "Barbarian.glb", "Mage.glb", "Rogue.glb", "Rogue_Hooded.glb"]
-          character_sources = {}
-          if not starter.is_dir():
-              raise SystemExit(f"Expected RPG starter source is missing: {starter}")
-          for name in character_names:
-              matches = list(starter.rglob(name))
-              if len(matches) != 1:
-                  raise SystemExit(f"Expected exactly one {name}, found {len(matches)}")
-              src = matches[0]
-              data = src.read_bytes()
+          for name in ["Knight.glb", "Barbarian.glb", "Mage.glb", "Rogue.glb", "Rogue_Hooded.glb"]:
+              path = char_dst / name
+              if not path.is_file():
+                  raise SystemExit(f"Missing extracted character {name}")
+              data = path.read_bytes()
               if len(data) < 20 or data[:4] != b"glTF":
-                  raise SystemExit(f"Invalid GLB: {src}")
+                  raise SystemExit(f"Invalid character GLB: {name}")
               total = struct.unpack_from("<I", data, 8)[0]
               chunk_len, chunk_type = struct.unpack_from("<II", data, 12)
               if total != len(data) or chunk_type != 0x4E4F534A:
-                  raise SystemExit(f"Invalid GLB container: {src}")
+                  raise SystemExit(f"Invalid GLB container: {name}")
               doc = json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \\0"))
               if not doc.get("meshes") or not doc.get("animations"):
-                  raise SystemExit(f"Character GLB lacks mesh or embedded animation: {name}")
-              character_sources[name] = (src, [a.get("name", "") for a in doc["animations"]])
-
-          icon_sources = []
+                  raise SystemExit(f"Character GLB lacks embedded animation: {name}")
+              print(f"RPG_CHARACTER_OK: {name}; animation_count={len(doc['animations'])}")
           for i in range(72):
               name = f"Item__{i:02d}.png"
-              matches = list(starter.rglob(name))
-              if len(matches) != 1:
-                  raise SystemExit(f"Expected exactly one {name}, found {len(matches)}")
-              data = matches[0].read_bytes()
-              if len(data) < 16 or data[:8] != bytes.fromhex("89504e470d0a1a0a"):
-                  raise SystemExit(f"Invalid PNG icon: {matches[0]}")
-              icon_sources.append((name, matches[0]))
+              path = icon_dst / name
+              if not path.is_file() or path.stat().st_size < 16 or path.read_bytes()[:8] != bytes.fromhex("89504e470d0a1a0a"):
+                  raise SystemExit(f"Missing or invalid item icon: {name}")
+          if not any((models / "weapons").rglob("*.gltf")):
+              raise SystemExit("Existing weapon models are missing")
+          if not any((models / "loot").rglob("*.glb")):
+              raise SystemExit("Existing loot models are missing")
+          for required in [ui / "GoldenTheme.tres", ui / "PixelOperator8.ttf", ui / "golden_ui.png"]:
+              if not required.is_file():
+                  raise SystemExit(f"Required Golden UI asset missing: {required}")
+          print("RPG_ASSET_VALIDATION_OK: 5 animated characters, 72 icons, weapons, loot, Golden UI, Pixel Operator 8")
 
-          char_dst = models / "characters"
-          icon_dst = ui / "item_icons"
-          char_dst.mkdir(parents=True, exist_ok=True)
-          icon_dst.mkdir(parents=True, exist_ok=True)
-          for name, (src, animations) in character_sources.items():
-              shutil.copy2(src, char_dst / name)
-              print(f"RPG_CHARACTER_OK: {name}; embedded_animations={animations}")
-          for name, src in icon_sources:
-              shutil.copy2(src, icon_dst / name)
-          print(f"RPG_ITEM_ICONS_OK: {len(icon_sources)} files, Item__00.png through Item__71.png")
-          print(f"RPG_EXISTING_COLLECTIONS_OK: weapons={sum(1 for _ in (models/'weapons').rglob('*') if _.is_file())}; loot={sum(1 for _ in (models/'loot').rglob('*') if _.is_file())}")
-          print(f"GOLDEN_UI_OK: GoldenTheme.tres, PixelOperator8.ttf, golden_ui.png")
-          print(f"WORLD_CLEAN_COPY_OK: files={len(copied)}; extensions={sorted({pathlib.Path(p).suffix.lower() for p in copied})}")
-
-          # Update all project text references before removing the old source tree.
+          # Normalize direct references in scripts and update the world builder constants.
           old_prefix = "res://assets/imported_world/jdungeon3d/"
-          coast_old = old_prefix + "scenes/maps/coast/Coast.tscn"
+          old_coast = old_prefix + "scenes/maps/coast/Coast.tscn"
           for file in repo.rglob("*"):
               if not file.is_file() or any(part in {".git", ".godot", ".cache"} for part in file.parts):
                   continue
               if file.suffix.lower() not in {".gd", ".tscn", ".tres", ".cfg", ".yml", ".yaml", ".json"}:
                   continue
               try:
-                  text = file.read_text(encoding="utf-8")
+                  content = file.read_text(encoding="utf-8")
               except (UnicodeDecodeError, OSError):
                   continue
-              updated = text.replace(coast_old, "res://assets/world_clean/Coast.tscn")
+              updated = content.replace(old_coast, "res://assets/world_clean/Coast.tscn")
               updated = updated.replace(old_prefix, "res://assets/world_clean/")
               if file.as_posix().endswith("scripts/JDungeonTwinCityBuilder.gd"):
                   updated = updated.replace(
@@ -180,22 +167,19 @@ jobs:
                       'const WORLD_SCENE := "res://assets/world_clean/Coast.tscn"'
                   )
                   updated = updated.replace(
-                      'const MODEL_ROOT := "res://assets/world_clean/assets/models/"',
+                      'const MODEL_ROOT := "res://assets/imported_world/jdungeon3d/assets/models/"',
                       'const MODEL_ROOT := "res://assets/world_clean/assets/models/"'
                   )
-              if updated != text:
+              if updated != content:
                   file.write_text(updated, encoding="utf-8")
 
           builder = repo / "scripts/JDungeonTwinCityBuilder.gd"
-          if not builder.is_file():
-              raise SystemExit("JDungeonTwinCityBuilder.gd is missing")
           builder_text = builder.read_text(encoding="utf-8")
           if 'const WORLD_SCENE := "res://assets/world_clean/Coast.tscn"' not in builder_text:
-              raise SystemExit("JDungeonTwinCityBuilder WORLD_SCENE was not updated")
+              raise SystemExit("JDungeonTwinCityBuilder WORLD_SCENE is not updated")
           if 'const MODEL_ROOT := "res://assets/world_clean/assets/models/"' not in builder_text:
-              raise SystemExit("JDungeonTwinCityBuilder MODEL_ROOT was not updated")
+              raise SystemExit("JDungeonTwinCityBuilder MODEL_ROOT is not updated")
 
-          # Retain a repeatable bounds utility that measures transformed VisualInstance3D AABBs.
           measure = repo / "scripts/tools/measure_world_clean_bounds.gd"
           measure.parent.mkdir(parents=True, exist_ok=True)
           measure.write_text(textwrap.dedent('''extends SceneTree
@@ -223,7 +207,7 @@ jobs:
               _collect_bounds(instance, acc)
               var bounds_min: Vector3 = acc["min"]
               var bounds_max: Vector3 = acc["max"]
-              var visual_count: int = acc["count"]
+              var visual_count: int = int(acc["count"])
               if visual_count <= 0:
                   push_error("WORLD_BOUNDS_NO_VISUAL_INSTANCES_FOUND")
                   quit(1)
@@ -263,20 +247,21 @@ jobs:
                   _collect_bounds(child, acc)
           '''), encoding="utf-8")
 
-          # Destructive cleanup is deliberately last, after all source assets pass validation.
-          shutil.rmtree(world_src)
-          shutil.rmtree(starter)
-          print("RAW_SOURCE_TREES_REMOVED: imported_world/jdungeon3d; imported_rpg/3d-action-rpg-starter-project")
+          # Delete the raw folders only after all clean assets and references pass validation.
+          shutil.rmtree(world_src, ignore_errors=True)
+          shutil.rmtree(starter, ignore_errors=True)
+          print(f"WORLD_CLEAN_VALIDATED: files={sum(1 for p in world_dst.rglob('*') if p.is_file())}")
+          print("RAW_SOURCE_TREES_ABSENT: imported_world/jdungeon3d; imported_rpg/3d-action-rpg-starter-project")
           PY
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A assets/world_clean assets/imported_world/jdungeon3d assets/imported_rpg/3d-action-rpg-starter-project assets/imported_rpg/models/characters assets/imported_rpg/ui/item_icons scripts/JDungeonTwinCityBuilder.gd scripts/tools/measure_world_clean_bounds.gd
           if ! git diff --cached --quiet; then
-            git commit -m "Extract clean open-world scene, measure world bounds, and remove raw repos"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git commit -m "Repair extracted world resource paths and bounds measurement"
+            git push origin "${GITHUB_REF_NAME}"
           else
-            echo "CLEAN_EXTRACTION_NO_CHANGES"
+            echo "CLEAN_EXTRACTION_ALREADY_COMMITTED"
           fi
       - name: Fetch approved native Assassin rig with embedded animations
         run: |
