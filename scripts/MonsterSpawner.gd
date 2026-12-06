@@ -287,9 +287,9 @@ func _update_distance_activation() -> void:
 
 func _wake_point_population(point: Node3D) -> void:
 	for child in point.get_children():
-		if child is MonsterActor:
+		if child.get_script() == MonsterActorScript:
 			child.process_mode = Node.PROCESS_MODE_INHERIT
-			(child as MonsterActor).set_sleeping(false)
+			child.call("set_sleeping", false)
 	point.set_meta("sleeping", false)
 
 func _ensure_point_population(point: Node3D) -> void:
@@ -394,14 +394,14 @@ func _count_active_monsters() -> int:
 		if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
 			continue
 		for child in point.get_children():
-			if child is MonsterActor:
+			if child.get_script() == MonsterActorScript:
 				total += 1
 	return total
 
 func _release_point_population(point: Node3D) -> void:
 	for child in point.get_children():
-		if child is MonsterActor:
-			(child as MonsterActor).set_sleeping(true)
+		if child.get_script() == MonsterActorScript:
+			child.call("set_sleeping", true)
 			child.process_mode = Node.PROCESS_MODE_DISABLED
 	point.set_meta("sleeping", true)
 	# Retain sleeping actors and partial spawn jobs for allocation-free re-entry.
@@ -421,7 +421,7 @@ func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool,
 			push_error("MonsterSpawner: Phase 3B GLB failed to load: " + path)
 			return false
 		_model_cache[monster_id] = packed
-	var actor := MonsterActorScript.new() as MonsterActor
+	var actor: Variant = MonsterActorScript.new()
 	actor.name = ("King_" if king else ("Boss_" if boss else "Mob_")) + monster_id.replace(" ", "")
 	actor.process_mode = Node.PROCESS_MODE_INHERIT
 	actor.set_meta("_owd_last_scale",actor.scale)

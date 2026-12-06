@@ -1,4 +1,5 @@
 extends Node
+const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
 signal target_changed(target: Node3D)
 signal damage_dealt(target: Node3D, amount: int, critical: bool)
 signal monster_killed(monster: Node3D)

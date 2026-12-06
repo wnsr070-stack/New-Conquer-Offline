@@ -1,5 +1,7 @@
 extends SceneTree
 
+const MonsterSpawnerScript = preload("res://scripts/MonsterSpawner.gd")
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 const MonsterTable = preload("res://scripts/MonsterGeneratorTable.gd")
 
 var _loot_manager: Variant = null
@@ -97,7 +99,7 @@ func _run() -> void:
 	gear.equipped = original_equipment
 	gear._persist_equipment()
 
-	var monster_spawner_script: Script = load("res://scripts/MonsterSpawner.gd") as Script
+	var monster_spawner_script: Script = MonsterSpawnerScript
 	if monster_spawner_script == null:
 		_fail("monster_spawner_script_missing")
 		return
@@ -251,7 +253,7 @@ func _fail(reason: String) -> void:
 
 func _finish_with_cleanup(exit_code: int) -> void:
 	_cleanup_test_state()
-	AssetLoader.clear_cached_prototypes()
+	AssetLoaderScript.clear_cached_prototypes()
 	await _free_root_children()
 	_loot_manager = null
 	_gear_system = null

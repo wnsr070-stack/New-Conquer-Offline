@@ -1,5 +1,6 @@
 extends SceneTree
 
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 var _audio_manager: Node = null
 var _game_settings: Node = null
 
@@ -68,7 +69,7 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	if manager_to_shutdown != null and manager_to_shutdown.has_method("shutdown_audio"):
 		manager_to_shutdown.call("shutdown_audio")
 	manager_to_shutdown = null
-	AssetLoader.clear_cached_prototypes()
+	AssetLoaderScript.clear_cached_prototypes()
 	await _free_root_children()
 	for frame in range(3):
 		await process_frame

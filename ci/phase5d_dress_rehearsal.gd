@@ -1,5 +1,8 @@
 extends SceneTree
 
+const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
+const MonsterSpawnerScript = preload("res://scripts/MonsterSpawner.gd")
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 const HERO_GROUP := "player"
 const WING_ID := "wing_sky_feather_p12"
 const STEED_ID := "preview_steed_p0"
@@ -190,9 +193,9 @@ func _run() -> void:
     _set_world_runtime_processing(true)
 
     # Reposition only the rehearsal hero; authored world camp coordinates remain unchanged.
-    var positioning_spawner := _scene.get_node_or_null("MonsterSpawner") as MonsterSpawner
+    var positioning_spawner: Variant = _scene.get_node_or_null("MonsterSpawner")
     if positioning_spawner == null and is_instance_valid(_scene):
-        positioning_spawner = _scene.find_child("MonsterSpawner", true, false) as MonsterSpawner
+        positioning_spawner = _scene.find_child("MonsterSpawner", true, false) as Node
     if positioning_spawner == null or not is_instance_valid(positioning_spawner):
         _fail("MonsterSpawner missing or freed before rehearsal positioning", original_equipment)
         return
@@ -390,19 +393,19 @@ func _run() -> void:
     print("PHASE5D_DRESS_REHEARSAL_PASS=true")
     quit(0)
 
-func _get_live_spawner() -> MonsterSpawner:
+func _get_live_spawner() -> Variant:
     if not is_instance_valid(_scene):
         _fail("TwinCity scene freed unexpectedly", _original_equipment)
         return null
-    var spawner := _scene.get_node_or_null("MonsterSpawner") as MonsterSpawner
+    var spawner: Variant = _scene.get_node_or_null("MonsterSpawner")
     if spawner == null:
-        spawner = _scene.find_child("MonsterSpawner", true, false) as MonsterSpawner
+        spawner = _scene.find_child("MonsterSpawner", true, false) as Node
     if spawner == null or not is_instance_valid(spawner):
         _fail("MonsterSpawner missing or freed", _original_equipment)
         return null
     return spawner
 
-func _collect_active_monsters(spawner: MonsterSpawner) -> Array[Node3D]:
+func _collect_active_monsters(spawner: Variant) -> Array[Node3D]:
     var result: Array[Node3D] = []
     if not is_instance_valid(_scene):
         _fail("TwinCity scene freed unexpectedly", _original_equipment)
@@ -414,7 +417,7 @@ func _collect_active_monsters(spawner: MonsterSpawner) -> Array[Node3D]:
         if not is_instance_valid(point) or not bool(point.get_meta("distance_active", false)):
             continue
         for child in point.get_children():
-            if child is MonsterActor and int(child.get("current_hp")) > 0:
+            if child.get_script() == MonsterActorScript and int(child.get("current_hp")) > 0:
                 result.append(child as Node3D)
     return result
 
@@ -461,7 +464,7 @@ func _cleanup_rehearsal_runtime() -> void:
         if node.has_method("clear_weapon_resources"):
             node.call("clear_weapon_resources")
 
-    AssetLoader.clear_cached_prototypes()
+    AssetLoaderScript.clear_cached_prototypes()
 
     var visual_manager: Node = root.get_node_or_null("EquipmentVisualManager")
     if visual_manager != null and visual_manager.has_method("clear_cache"):

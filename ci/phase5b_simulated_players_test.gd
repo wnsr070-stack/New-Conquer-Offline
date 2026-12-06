@@ -1,5 +1,6 @@
 extends SceneTree
 
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 const SimulatedPlayers = preload("res://scripts/SimulatedPlayersSystem.gd")
 
 var chat_events: Array[Dictionary] = []
@@ -103,7 +104,7 @@ func _fail(reason: String) -> void:
 
 func _finish_with_cleanup(exit_code: int) -> void:
 	_clear_autoload_runtime_references()
-	AssetLoader.clear_cached_prototypes()
+	AssetLoaderScript.clear_cached_prototypes()
 	if is_instance_valid(_created_system) and _created_system is Object and not (_created_system is RefCounted):
 		var created_node := _created_system as Node
 		if created_node.get_parent() == root:

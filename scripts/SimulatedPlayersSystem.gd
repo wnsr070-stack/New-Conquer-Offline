@@ -1,4 +1,5 @@
 extends Node
+const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
 ## Phase 5B: offline simulated players. Actors are data-only while distant and
 ## instantiate the approved rigged assassin GLB only inside the active radius.
 signal simulated_chat_message(channel: String, speaker: String, message: String)

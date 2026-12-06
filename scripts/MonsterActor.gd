@@ -1,5 +1,6 @@
 extends Node3D
 class_name MonsterActor
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 # Step 3 visual proof uses the measured 5.0m World Boss runtime height.
 
 signal respawned(actor: MonsterActor)
@@ -83,7 +84,7 @@ func configure(data: Dictionary, model_path: String, king: bool, boss: bool, cen
 		_model_height *= KING_SCALE
 	elif is_boss:
 		_model_height *= BOSS_SCALE
-	var fit_factor := AssetLoader.fit_height(_model, _model_height)
+	var fit_factor: float = AssetLoaderScript.fit_height(_model, _model_height)
 	if fit_factor <= 0.0:
 		push_error("MonsterActor: could not normalize model height: " + model_path)
 		return false
@@ -443,7 +444,7 @@ func get_model_height() -> float:
 func get_model_ground_offset() -> float:
 	if _model == null:
 		return INF
-	return AssetLoader._measure_bounds(_model, Transform3D.IDENTITY).position.y
+	return AssetLoaderScript._measure_bounds(_model, Transform3D.IDENTITY).position.y
 
 func get_nameplate() -> Label3D:
 	return _nameplate

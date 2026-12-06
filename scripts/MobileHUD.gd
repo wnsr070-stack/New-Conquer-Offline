@@ -1,4 +1,5 @@
 extends Control
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 ## Touch-first 2D HUD. All 3D presentation remains imported assets; this UI owns no 3D nodes.
 const ICON_SCRIPT = preload("res://scripts/ItemIconGenerator.gd")
 const MOBILE_SELF_TEST_SCRIPT = preload("res://scripts/MobileSelfTest.gd")
@@ -2772,7 +2773,7 @@ func _finish_mobile_hud_preview(exit_code: int) -> void:
     var tree := get_tree()
     _cleanup_character_preview()
     _prepare_autoload_runtime_cleanup(tree)
-    AssetLoader.clear_cached_prototypes()
+    AssetLoaderScript.clear_cached_prototypes()
     _clear_mobile_hud_member_references()
     _free_preview_root_children(tree)
     for frame in range(4):

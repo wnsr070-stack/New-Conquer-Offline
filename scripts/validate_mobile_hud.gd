@@ -1,5 +1,7 @@
 extends SceneTree
 
+const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 var MOBILE_HUD_SCRIPT: Script
 var GAME_SETTINGS_SCRIPT: Script
 var HERO_CONTROLLER_SCRIPT: Script
@@ -45,7 +47,7 @@ func _run_functional_tests() -> void:
     MOBILE_HUD_SCRIPT = _timed_load_script("res://scripts/MobileHUD.gd", "MobileHUD")
     GAME_SETTINGS_SCRIPT = _timed_load_script("res://scripts/GameSettings.gd", "GameSettings")
     HERO_CONTROLLER_SCRIPT = _timed_load_script("res://scripts/HeroController.gd", "HeroController")
-    MONSTER_ACTOR_SCRIPT = _timed_load_script("res://scripts/MonsterActor.gd", "MonsterActor")
+    MONSTER_ACTOR_SCRIPT = MonsterActorScript
     COMBAT_SYSTEM_SCRIPT = _timed_load_script("res://scripts/CombatSystem.gd", "CombatSystem")
     LOOT_DROP_MANAGER_SCRIPT = _timed_load_script("res://autoloads/LootDropManager.gd", "LootDropManager")
     MOBILE_SELF_TEST_SCRIPT = _timed_load_script("res://scripts/MobileSelfTest.gd", "MobileSelfTest")
@@ -496,7 +498,7 @@ func _finish_with_cleanup(exit_code: int) -> void:
     print("SETTINGS_ROOT_CLEANUP_BEGIN: ticks_ms=", cleanup_started_ms)
     await _free_root_children()
     print("SETTINGS_ROOT_CLEANUP_END: elapsed_ms=", Time.get_ticks_msec() - cleanup_started_ms)
-    AssetLoader.clear_cached_prototypes()
+    AssetLoaderScript.clear_cached_prototypes()
     for frame in range(2):
         await _await_process_frame("process_frame_9")
     print("PHASE5A_SETTINGS_TEST_RESOURCE_RELEASE_SETTLED: cached_prototypes=cleared post_scene_frames=2")
