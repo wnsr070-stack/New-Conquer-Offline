@@ -243,7 +243,7 @@ func _run() -> void:
     var active_monsters: Array[Node3D] = []
     for frame in range(15):
         await process_frame
-        var live_spawner := _get_live_spawner()
+        var live_spawner: Variant = _get_live_spawner()
         if live_spawner == null:
             return
         active_points = 0
@@ -259,7 +259,7 @@ func _run() -> void:
         _fail("no real monster spawn point activated within 45m of the hero", original_equipment)
         return
     print("PHASE5D_MONSTER_CULLING_ACTIVE_OK: radius_m=45 active_spawn_points=" + str(active_points) + " active_monsters=" + str(active_monsters.size()))
-    var verified_spawner := _get_live_spawner()
+    var verified_spawner: Variant = _get_live_spawner()
     if verified_spawner == null:
         return
     if verified_spawner.ACTIVATION_DISTANCE_M != 45.0:
@@ -279,7 +279,7 @@ func _run() -> void:
     var gold_collected := false
     var kill_count := 0
     for attempt in range(GOLD_RETRY_LIMIT):
-        var live_spawner := _get_live_spawner()
+        var live_spawner: Variant = _get_live_spawner()
         if live_spawner == null:
             return
         active_monsters = _collect_active_monsters(live_spawner)
