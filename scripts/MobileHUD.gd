@@ -1359,7 +1359,7 @@ func _build_character(layout: VBoxContainer) -> void:
     world.add_child(rim_light)
     var class_id := String(GameState.player_data.get("class", "archer")) if GameState != null else "archer"
     var class_files := {"archer":"Rogue.glb","oriental_assassin":"Rogue_Hooded.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
-    var model_path := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/KayKit_Adventurers_1.0_FREE/KayKit_Adventurers_1.0_FREE/Characters/gltf/" + String(class_files.get(class_id, "Rogue.glb"))
+    var model_path := "res://assets/imported_rpg/models/characters/" + String(class_files.get(class_id, "Rogue.glb"))
     if ResourceLoader.exists(model_path):
         var packed_model := load(model_path) as PackedScene
         _character_preview_model = packed_model.instantiate() as Node3D if packed_model != null else null

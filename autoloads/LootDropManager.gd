@@ -242,7 +242,7 @@ func _loot_icon_index(data:Dictionary)->int:
 
 func _add_floating_icon(model:Node3D,data:Dictionary)->void:
 	var index:=clampi(_loot_icon_index(data),0,71)
-	var icon_path := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/16x16 RPG Item Pack/Item__%02d.png" % index
+	var icon_path := "res://assets/imported_rpg/ui/item_icons/Item__%02d.png" % index
 	var icon_texture := load(icon_path) as Texture2D
 	if icon_texture == null: return
 	var icon:=Sprite3D.new()

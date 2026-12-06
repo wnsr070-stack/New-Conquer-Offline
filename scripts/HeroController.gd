@@ -4,7 +4,7 @@ class_name HeroController
 signal gameplay_camera_ready(camera: Camera3D)
 
 const ASSASSIN_HERO := "res://assets/mounts/hero_assassin.glb"
-const CLASS_MODEL_ROOT := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/KayKit_Adventurers_1.0_FREE/KayKit_Adventurers_1.0_FREE/Characters/gltf/"
+const CLASS_MODEL_ROOT := "res://assets/imported_rpg/models/characters/"
 const CLASS_MODEL_FILES := {"archer":"Rogue.glb","oriental_assassin":"Rogue_Hooded.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
 const WEAPON_ROOT := "res://assets/phase3b/weapons/"
 const CLASS_ORDER := ["archer", "trojan", "warrior", "taoist"]

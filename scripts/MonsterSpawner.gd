@@ -29,6 +29,30 @@ const BOSS_MODEL_FILES := {
 	"Reborn Guardian":"res://assets/phase3b/monsters/bosses/dragon_evolved.glb"
 }
 
+# Compatibility surface for legacy Phase 4B validation scripts.
+# Normal monster paths are sourced from MonsterGeneratorTable; boss paths
+# are merged from the approved boss model mapping.
+static var MODEL_FILES: Dictionary = _build_model_files()
+
+static func _build_model_files() -> Dictionary:
+	var result: Dictionary = {}
+	for definition in TABLE.MONSTERS:
+		var monster_id := String(definition.get("id", ""))
+		var model_path := String(definition.get("model_file", ""))
+		if not monster_id.is_empty() and not model_path.is_empty():
+			result[monster_id] = model_path
+	for definition in TABLE.WORLD_BOSSES:
+		var boss_id := String(definition.get("id", ""))
+		var boss_path := String(BOSS_MODEL_FILES.get(boss_id, ""))
+		if not boss_id.is_empty() and not boss_path.is_empty():
+			result[boss_id] = boss_path
+	for definition in TABLE.QUEST_BOSSES:
+		var boss_id := String(definition.get("id", ""))
+		var boss_path := String(BOSS_MODEL_FILES.get(boss_id, ""))
+		if not boss_id.is_empty() and not boss_path.is_empty():
+			result[boss_id] = boss_path
+	return result
+
 var hero: Node3D
 var current_city := "TwinCity"
 var spawn_points: Array[Node3D] = []

@@ -442,7 +442,7 @@ func _apply_mobile_performance_profile() -> void:
         viewport.scaling_3d_scale = target_3d_scale
         viewport.msaa_3d = Viewport.MSAA_DISABLED
     ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/size", 2048)
-    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=60 vsync=enabled scaling_3d=", target_3d_scale, " mobile=", is_mobile, " msaa=disabled shadow_size=2048")
+    print("MOBILE_PERFORMANCE_PROFILE_APPLIED: max_fps=30 vsync=enabled scaling_3d=", target_3d_scale, " mobile=", is_mobile, " msaa=disabled shadow_size=2048")
 
 func _remove_stray_origin_giant_visuals() -> int:
     var removed := 0

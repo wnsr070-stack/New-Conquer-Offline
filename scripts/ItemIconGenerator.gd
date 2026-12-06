@@ -1,6 +1,6 @@
 extends Control
 ## Texture-backed inventory icon. All icon pixels come from the licensed 16x16 RPG Item Pack atlas.
-const ITEM_ICON_ROOT := "res://assets/imported_rpg/3d-action-rpg-starter-project/Assets/16x16 RPG Item Pack/"
+const ITEM_ICON_ROOT := "res://assets/imported_rpg/ui/item_icons/"
 const GOLD_THEME_PATH := "res://assets/imported_rpg/ui/GoldenTheme.tres"
 
 var item_data: Dictionary = {}
