@@ -124,7 +124,7 @@ func _run() -> void:
 		_fail("PHASE4B_STEP2_ANIMATION_COUNTS_FAILED")
 		return
 
-	var probe := actors[0]
+	var probe: Variant = actors[0]
 	probe.rest_secs = 0.15
 	probe.die()
 	if not probe.is_dead() or probe.current_hp != 0:
@@ -149,7 +149,7 @@ func _run() -> void:
 		_fail("PHASE4B_STEP2_CITY_SPAWNER_SCOPE_FAILED: " + str(spawner.spawn_points.size()))
 		return
 	spawner.set_world_simulation_enabled(true)
-	var active_camp := spawner.spawn_points[0]
+	var active_camp: Node = spawner.spawn_points[0]
 	for frame_index in range(20):
 		if bool(active_camp.get_meta("actors_spawned", false)):
 			break

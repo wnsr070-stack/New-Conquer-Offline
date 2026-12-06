@@ -150,7 +150,7 @@ func _run() -> void:
  var bosses := _actors(boss_point)
  if bosses.size()!=1:
   _fail("PHASE4B_STEP3_MUSHROOM_KING_NOT_SPAWNED: "+str(bosses.size())); return
- var boss:=bosses[0]
+ var boss: Variant = bosses[0]
  if not boss.is_boss or absf(boss.get_model_height()-5.0)>0.03:
   _fail("PHASE4B_STEP3_WORLD_BOSS_HEIGHT_INVALID: "+str(boss.get_model_height())); return
  if absf(boss.global_position.y-(-1.35))>0.02:
