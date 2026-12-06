@@ -271,7 +271,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .godot/imported
-          key: godot43-imported-assets-v4-${{ hashFiles('assets/**') }}
+          key: godot43-imported-v3-${{ github.sha }}
       - name: Verify prepared cache
         run: |
           set -euo pipefail
@@ -1023,7 +1023,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .godot/imported
-          key: godot43-imported-assets-v4-${{ hashFiles('assets/**') }}
+          key: godot43-imported-v3-${{ github.sha }}
       - name: Restore Godot 4.3 executable
         uses: actions/cache@v4
         with:
@@ -1443,7 +1443,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .godot/imported
-          key: godot43-imported-assets-v4-${{ hashFiles('assets/**') }}
+          key: godot43-imported-v3-${{ github.sha }}
       - name: Restore Godot 4.3 executable
         uses: actions/cache@v4
         with:

@@ -1,4 +1,6 @@
 extends SceneTree
+
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
 class AuditCombatMob extends Node3D:
  var definition: Dictionary = {"id":"AuditCombatMonster","defense":0,"exp":0}
  var current_hp: int = 1000000
@@ -1050,7 +1052,7 @@ func _audit_full_touch_behavior() -> void:
  _touch_audit_failures = 0
 
 func _finish() -> void:
- AssetLoader.clear_cached_prototypes()
+ AssetLoaderScript.clear_cached_prototypes()
  var players: Node = _root_node("SimulatedPlayersSystem")
  if players != null and players.has_method("clear_cache"):
   players.call("clear_cache")

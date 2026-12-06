@@ -3,6 +3,8 @@ extends Node
 ## instantiate the approved rigged assassin GLB only inside the active radius.
 signal simulated_chat_message(channel: String, speaker: String, message: String)
 
+const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
+
 const HERO_MODEL := "res://assets/mounts/hero_assassin.glb"
 const ACTIVATION_RADIUS_M := 55.0
 const MAX_ACTIVE_PLAYERS := 30
@@ -348,7 +350,7 @@ func _spawn_actor(entry: Dictionary, hero: Node3D) -> bool:
 		return false
 	model.name = "OrientalAssassinRig"
 	actor.add_child(model)
-	AssetLoader.fit_height(model, 1.75)
+	AssetLoaderScript.fit_height(model, 1.75)
 	var animation_nodes: Array[Node] = model.find_children("*", "AnimationPlayer", true, false)
 	if not animation_nodes.is_empty():
 		var animation_player: AnimationPlayer = animation_nodes[0] as AnimationPlayer
@@ -410,7 +412,7 @@ func _attach_mount(actor: Node3D, mount_type: String) -> void:
 		return
 	mount.name = "SimulatedMount_" + mount_type
 	actor.add_child(mount)
-	AssetLoader.fit_height(mount, 1.45)
+	AssetLoaderScript.fit_height(mount, 1.45)
 	mount.position = Vector3(0.0, 0.0, 0.35)
 
 func _add_nameplate(actor: Node3D, entry: Dictionary) -> void:
