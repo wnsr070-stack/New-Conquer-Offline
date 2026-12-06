@@ -224,7 +224,7 @@ func _run_capture() -> void:
   actors[i].set("_target",actors[i].global_position)
   actors[i].set_process(true)
   actors[i].set_physics_process(false)
-  var plate := actors[i].get_nameplate()
+  var plate: Variant = actors[i].get_nameplate()
   if plate != null: plate.visible = i < 2
  for i in range(8,actors.size()):
   actors[i].visible = false
