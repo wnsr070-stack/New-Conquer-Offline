@@ -20,29 +20,13 @@ const BOSS_OFFSETS := {
 	"DesertCity": Vector3(0.0, 0.0, 380.0),
 	"BirdIsland": Vector3(50.0, 0.0, -25.0)
 }
-const ASSET_ROOT := "res://assets/phase3b/"
-const MODEL_FILES := {
-	"Bunny": "monsters/normal/bunny.glb",
-	"Chicken": "monsters/normal/chicken.glb",
-	"Dog": "monsters/normal/dog.glb",
-	"Cactoro": "monsters/normal/cactoro.glb",
-	"Orc": "monsters/normal/orc.glb",
-	"Demon": "monsters/normal/demon.glb",
-	"Ghost": "monsters/normal/ghost.glb",
-	"Blob": "monsters/normal/blob.glb",
-	"Dino": "monsters/normal/dino.glb",
-	"Birb": "monsters/normal/birb.glb",
-	"Pigeon": "monsters/normal/pigeon.glb",
-	"Frog": "monsters/normal/frog.glb",
-	"Yeti": "monsters/normal/yeti.glb",
-	"Alien": "monsters/normal/alien.glb",
-	"Armabee": "monsters/normal/armabee.glb",
-	"Alpaking Evolved": "monsters/bosses/alpaking_evolved.glb",
-	"Mushroom King": "monsters/bosses/mushroom_king.glb",
-	"Blue Demon": "monsters/bosses/blue_demon.glb",
-	"Orc Skull": "monsters/bosses/orc_skull.glb",
-	"Dragon Evolved": "monsters/bosses/dragon_evolved.glb",
-	"Reborn Guardian": "monsters/bosses/dragon_evolved.glb"
+const BOSS_MODEL_FILES := {
+	"Mushroom King":"res://assets/phase3b/monsters/bosses/mushroom_king.glb",
+	"Orc Skull":"res://assets/phase3b/monsters/bosses/orc_skull.glb",
+	"Alpaking Evolved":"res://assets/phase3b/monsters/bosses/alpaking_evolved.glb",
+	"Blue Demon":"res://assets/phase3b/monsters/bosses/blue_demon.glb",
+	"Dragon Evolved":"res://assets/phase3b/monsters/bosses/dragon_evolved.glb",
+	"Reborn Guardian":"res://assets/phase3b/monsters/bosses/dragon_evolved.glb"
 }
 
 var hero: Node3D
@@ -71,87 +55,91 @@ func _ready() -> void:
 		_definitions[String(item.id)] = item
 	for item in TABLE.QUEST_BOSSES:
 		_definitions[String(item.id)] = item
-	build_spawn_points()
+	call_deferred("build_spawn_points")
 	var initial_hero := _find_hero()
 	if initial_hero is Node3D:
 		hero = initial_hero
 	_update_distance_activation()
 
 func build_spawn_points() -> void:
-	for child in get_children():
+	var scene := get_tree().current_scene
+	var owdb := scene.find_child("OpenWorldDatabase",true,false) if scene != null else null
+	var continent := owdb != null
+	var parent: Node = owdb if continent else self
+	for child in parent.get_children():
 		if child.is_in_group("monster_spawn_point"):
-			remove_child(child)
+			parent.remove_child(child)
 			child.queue_free()
 	spawn_points.clear()
 	var centers := _city_centers()
 	for monster in TABLE.MONSTERS:
-		if String(monster.city) != current_city:
-			continue
+		if not continent and String(monster.city) != current_city: continue
 		var city: String = monster.city
 		var offsets: Array = TABLE.CAMP_OFFSETS[city]
 		var center: Vector3 = centers[city]
-		for camp_index in range(monster.camp_sizes.size()):
-			var camp_size: int = int(monster.camp_sizes[camp_index])
-			var camp_position: Vector3 = center + offsets[camp_index]
-			var camp := _make_spawn_point(monster, camp_index, camp_size, camp_position)
-			add_child(camp)
-			spawn_points.append(camp)
+		for i in range(monster.camp_sizes.size()):
+			var point := _make_spawn_point(monster,i,int(monster.camp_sizes[i]),center+offsets[i])
+			_stamp_owdb_chunk(point,24.0)
+			parent.add_child(point)
+			spawn_points.append(point)
 	for boss in TABLE.WORLD_BOSSES:
-		if String(boss.city) != current_city:
-			continue
-		var city: String = boss.city
-		var center: Vector3 = centers[city]
-		var boss_position: Vector3 = center + BOSS_OFFSETS.get(city, Vector3(0.0, 0.0, 330.0))
+		if not continent and String(boss.city) != current_city: continue
+		var center: Vector3 = centers[String(boss.city)]
 		var point := Node3D.new()
-		point.name = "WorldBoss_" + String(boss.id).replace(" ", "")
-		point.position = boss_position
+		point.name = "WorldBoss_"+String(boss.id).replace(" ","")
+		point.position = center+BOSS_OFFSETS.get(String(boss.city),Vector3(0,0,500))
 		point.add_to_group("monster_spawn_point")
-		point.set_meta("spawn_kind", "world_boss")
-		point.set_meta("monster_id", boss.id)
-		point.set_meta("level", boss.level)
-		point.set_meta("hp", boss.hp)
-		point.set_meta("damage", boss.damage)
-		point.set_meta("exp", boss.exp)
-		point.set_meta("max_npc", boss.max_npc)
-		point.set_meta("scale", boss.scale)
-		point.set_meta("rest_secs", boss.rest_secs)
-		add_child(point)
+		point.set_meta("spawn_kind","world_boss")
+		point.set_meta("monster_id",boss.id)
+		point.set_meta("level",boss.level)
+		point.set_meta("hp",boss.hp)
+		point.set_meta("damage",boss.damage)
+		point.set_meta("exp",boss.exp)
+		point.set_meta("max_npc",boss.max_npc)
+		point.set_meta("scale",boss.scale)
+		point.set_meta("rest_secs",boss.rest_secs)
+		_stamp_owdb_chunk(point,24.0)
+		parent.add_child(point)
 		spawn_points.append(point)
 	for boss in TABLE.QUEST_BOSSES:
-		if String(boss.city) != current_city:
-			continue
-		var city: String = boss.city
-		var center: Vector3 = centers[city]
+		if not continent and String(boss.city) != current_city: continue
+		var center: Vector3 = centers[String(boss.city)]
 		var point := Node3D.new()
-		point.name = "QuestZone_" + String(boss.id).replace(" ", "")
-		point.position = center + Vector3(130.0, 0.0, -75.0)
+		point.name = "QuestZone_"+String(boss.id).replace(" ","")
+		point.position = center+Vector3(130,0,-75)
 		point.add_to_group("monster_spawn_point")
-		point.set_meta("spawn_kind", "quest_boss")
-		point.set_meta("quest_zone", "RebornQuestZone")
-		var zone_marker := Label3D.new()
-		zone_marker.name = "RebornQuestZoneMarker"
-		zone_marker.text = "REBORN QUEST ZONE  •  Lv.130+"
-		zone_marker.font_size = 48
-		zone_marker.pixel_size = 0.012
-		zone_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		zone_marker.no_depth_test = true
-		zone_marker.modulate = Color(0.25, 0.85, 1.0, 1.0)
-		zone_marker.position = Vector3(0.0, 8.0, 0.0)
-		point.add_child(zone_marker)
-		point.set_meta("monster_id", boss.id)
-		point.set_meta("level", boss.level)
-		point.set_meta("hp", boss.hp)
-		point.set_meta("damage", boss.damage)
-		point.set_meta("exp", boss.exp)
-		point.set_meta("max_npc", boss.max_npc)
-		point.set_meta("scale", boss.scale)
-		point.set_meta("rest_secs", boss.rest_secs)
-		add_child(point)
+		point.set_meta("spawn_kind","quest_boss")
+		point.set_meta("quest_zone","RebornQuestZone")
+		var marker := Label3D.new()
+		marker.name = "RebornQuestZoneMarker"
+		marker.text = "REBORN QUEST ZONE  •  Lv.130+"
+		marker.font_size = 48
+		marker.pixel_size = 0.012
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		marker.no_depth_test = true
+		marker.modulate = Color(0.25,0.85,1.0,1.0)
+		marker.position = Vector3(0,8,0)
+		point.add_child(marker)
+		point.set_meta("monster_id",boss.id)
+		point.set_meta("level",boss.level)
+		point.set_meta("hp",boss.hp)
+		point.set_meta("damage",boss.damage)
+		point.set_meta("exp",boss.exp)
+		point.set_meta("max_npc",boss.max_npc)
+		point.set_meta("scale",boss.scale)
+		point.set_meta("rest_secs",boss.rest_secs)
+		_stamp_owdb_chunk(point,24.0)
+		parent.add_child(point)
 		spawn_points.append(point)
-	print("PHASE4B_SPAWN_POINTS_BUILT: camps=", TABLE.camp_count(),
-		" bosses=", TABLE.WORLD_BOSSES.size(),
-		" normal_population=", TABLE.scheduled_normal_count(),
-		" total_scheduled=", TABLE.scheduled_world_count())
+	print("CONTINENT_MONSTER_ZONES_REGISTERED: camps=",TABLE.camp_count()," definitions=",TABLE.MONSTERS.size()," chunk=24 direct_owdb_children=",continent)
+
+func _stamp_owdb_chunk(node: Node,size_m: float) -> void:
+	if node is Node3D:
+		var spatial := node as Node3D
+		spatial.set_meta("_owd_last_scale",spatial.scale)
+		spatial.set_meta("_owd_last_size",size_m)
+	for child in node.get_children():
+		_stamp_owdb_chunk(child,size_m)
 
 func _make_spawn_point(monster: Dictionary, camp_index: int, camp_size: int, camp_position: Vector3) -> Node3D:
 	var point := Node3D.new()
@@ -396,11 +384,10 @@ func _release_point_population(point: Node3D) -> void:
 
 func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool, center: Vector3) -> bool:
 	var monster_id := String(definition.get("id", ""))
-	var relative := String(MODEL_FILES.get(monster_id, ""))
-	if relative.is_empty():
-		push_error("MonsterSpawner: no Phase 3B GLB mapping for " + monster_id)
+	var path := String(definition.get("model_file",BOSS_MODEL_FILES.get(monster_id,"")))
+	if path.is_empty():
+		push_error("MonsterSpawner: no unique approved GLB mapping for " + monster_id)
 		return false
-	var path := ASSET_ROOT + relative
 	if not _model_cache.has(monster_id):
 		if not ResourceLoader.exists(path):
 			push_error("MonsterSpawner: Phase 3B model missing: " + path)
@@ -413,6 +400,8 @@ func _spawn_actor(point: Node3D, definition: Dictionary, king: bool, boss: bool,
 	var actor := MonsterActorScript.new() as MonsterActor
 	actor.name = ("King_" if king else ("Boss_" if boss else "Mob_")) + monster_id.replace(" ", "")
 	actor.process_mode = Node.PROCESS_MODE_INHERIT
+	actor.set_meta("_owd_last_scale",actor.scale)
+	actor.set_meta("_owd_last_size",24.0)
 	point.add_child(actor)
 	var actor_data := definition.duplicate(true)
 	var packed_scene := _model_cache.get(monster_id) as PackedScene

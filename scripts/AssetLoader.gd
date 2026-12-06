@@ -96,7 +96,7 @@ static func _apply_vertex_color_pbr(root: Node) -> void:
      # Preserve imported PBR albedo and textures. Vertex colors are only an albedo
      # source when this exact mesh surface actually contains a color array.
      if source is StandardMaterial3D:
-      var material := (source as StandardMaterial3D).duplicate() as StandardMaterial3D
+      var material := source as StandardMaterial3D
       material.vertex_color_use_as_albedo = has_vertex_colors
       material.metallic = maxf(material.metallic, 0.22)
       material.roughness = clampf(material.roughness, 0.16, 0.82)

@@ -936,7 +936,7 @@ jobs:
       - name: Import Godot project
         run: |
           set -euo pipefail
-          timeout -v 180s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
+          xvfb-run -a -s "-screen 0 1920x1080x24" timeout -v 300s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
           if git check-ignore -q --no-index assets/runtime_hf_cache/twin_city_runtime_assets.json; then
             echo "::error::Runtime HF catalog is excluded by .gitignore"

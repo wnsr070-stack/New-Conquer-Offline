@@ -429,7 +429,7 @@ jobs:
           for file in assets/ui/borders/ornate_panel.png assets/icons/rpg/helmet.png assets/fonts/NotoSansArabic-Bold.ttf; do
             if [ -s "$file" ]; then echo "PHASE5A_UI_ASSET_VERIFY_PRESENT: $file bytes=$(stat -c%s "$file")"; else echo "::error::PHASE5A_UI_ASSET_VERIFY_MISSING: $file"; exit 1; fi
           done
-          timeout -v 180s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
+          xvfb-run -a -s "-screen 0 1920x1080x24" timeout -v 300s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
 
       - name: Render MobileHUD inventory and character preview
         run: |

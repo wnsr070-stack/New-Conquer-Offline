@@ -324,7 +324,7 @@ func _cache_android_static_nodes(node: Node, inside_decoration: bool) -> void:
 func _android_simplify_material(material: Material) -> Material:
     if not material is StandardMaterial3D:
         return material
-    var simplified: StandardMaterial3D = (material as StandardMaterial3D).duplicate() as StandardMaterial3D
+    var simplified: StandardMaterial3D = material as StandardMaterial3D
     simplified.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
     simplified.normal_enabled = false
     simplified.normal_texture = null
@@ -427,7 +427,7 @@ func apply_redmi_note11_profile() -> void:
     print("REDMI_NOTE11_RUNTIME_PROFILE_APPLIED: is_mobile=true active_monsters=6 radius_m=25 resolution=1600x900 fps_cap=", 30 if OS.get_name() == "Android" else 60)
 
 func _apply_mobile_performance_profile() -> void:
-    Engine.max_fps = 30 if OS.get_name() == "Android" else 60
+    Engine.max_fps = 30
     DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
     var is_mobile := _is_mobile_profile_enabled()
     var android_profile := OS.has_feature("android") or bool(get_meta("force_mobile_profile", false))
@@ -1277,11 +1277,17 @@ func _spawn_playable_hero() -> void:
     var spawn_position := HERO_PLAZA_SPAWN
     hero.position = spawn_position
     hero.add_to_group("player")
+    var owdb_position := Node3D.new()
+    owdb_position.name = "OWDBPosition"
+    owdb_position.set_script(load("res://addons/open-world-database/src/OWDBPosition.gd"))
+    hero.add_child(owdb_position)
     hero.connect("gameplay_camera_ready", _on_playable_hero_camera_ready.bind(hero), CONNECT_ONE_SHOT)
     add_child(hero)
     print("TWIN_CITY_PLAYABLE_HERO_SPAWNED: position=", spawn_position, " camera=Conquer45Iso")
 
 func _on_playable_hero_camera_ready(_camera: Camera3D, hero: Node) -> void:
+    if is_instance_valid(_camera):
+        _camera.far = 75.0
     if not is_instance_valid(hero) or not hero.is_inside_tree() or not hero.has_method("_activate_gameplay_camera"):
         return
     hero.call("_activate_gameplay_camera")

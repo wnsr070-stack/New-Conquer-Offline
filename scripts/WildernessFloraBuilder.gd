@@ -116,7 +116,7 @@ static func _mesh_with_flora_materials(source_mesh: Mesh, node_name: String, tin
             else:
                 var original: Material = array_mesh.surface_get_material(surface_index)
                 if original is StandardMaterial3D:
-                    material = (original as StandardMaterial3D).duplicate() as StandardMaterial3D
+                    material = original as StandardMaterial3D
                     material.vertex_color_use_as_albedo = false
                     material.roughness = maxf(material.roughness, 0.88)
             array_mesh.surface_set_material(surface_index, material)

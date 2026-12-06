@@ -2,14 +2,7 @@ extends Node
 const CITY_SCENES={"TwinCity":"res://scenes/TwinCity.tscn","PhoenixCastle":"res://scenes/cities/PhoenixCastle.tscn","ApeMountain":"res://scenes/cities/ApeMountain.tscn","DesertCity":"res://scenes/cities/DesertCity.tscn","BirdIsland":"res://scenes/cities/BirdIsland.tscn","Market":"res://scenes/cities/Market.tscn"}
 
 # Scene-local city centers used by Phase 4B monster camps and world bosses.
-const CITY_CENTERS := {
-    "TwinCity": Vector3(0.0, -1.35, 0.0),
-    "PhoenixCastle": Vector3(0.0, 0.0, 0.0),
-    "ApeMountain": Vector3(0.0, 0.0, 0.0),
-    "DesertCity": Vector3(0.0, 0.0, 0.0),
-    "BirdIsland": Vector3(0.0, 4.6, 0.0),
-    "Market": Vector3(0.0, 0.0, 0.0)
-}
+const CITY_CENTERS := {"TwinCity":Vector3(0,0,0),"PhoenixCastle":Vector3(950,0,950),"ApeMountain":Vector3(0,0,-1150),"DesertCity":Vector3(-1150,0,150),"BirdIsland":Vector3(1150,0,-350),"Market":Vector3(-850,0,950)}
 func get_city_center(city_id: String) -> Vector3:
     return CITY_CENTERS.get(city_id, Vector3.ZERO)
 
@@ -18,6 +11,18 @@ var pending_spawn=Vector3.ZERO
 var transition_in_progress=false
 func travel_to_city(city_id: String, spawn: Vector3=Vector3.ZERO) -> void:
     if transition_in_progress or not CITY_SCENES.has(city_id): return
+    var active_scene := get_tree().current_scene
+    var continent_db := active_scene.find_child("OpenWorldDatabase",true,false) if active_scene != null else null
+    if continent_db != null:
+        current_city = city_id
+        var player := get_tree().get_first_node_in_group("player")
+        if player is Node3D:
+            var offset := spawn if spawn != Vector3.ZERO else Vector3(0.0,0.2,35.0)
+            (player as Node3D).global_position = CITY_CENTERS[city_id]+offset
+            if player is CharacterBody3D: (player as CharacterBody3D).velocity = Vector3.ZERO
+        transition_in_progress = false
+        print("WORLD_MAP_CONTINENT_TRAVEL_OK: city=",city_id," scene_reload=false")
+        return
     var packed=load(CITY_SCENES[city_id]) as PackedScene
     if packed==null:
         push_error("WORLD_MAP_SCENE_LOAD_FAILED: "+city_id)
@@ -86,9 +91,7 @@ func _ensure_city_physics(city_root: Node3D) -> void:
         floor_body.name = "WorldMapCityGroundCollider"
         floor_body.collision_layer = 1
         floor_body.collision_mask = 1
-        var city_size := 320.0 if String(city_root.name) == "TwinCity" else 640.0
-        if String(city_root.name) == "Market":
-            city_size = 120.0
+        var city_size := 220.0
         var center: Vector3 = CITY_CENTERS.get(String(city_root.name), Vector3.ZERO)
         floor_body.position = Vector3(0.0, center.y - 0.1, 0.0)
         var floor_collision := CollisionShape3D.new()

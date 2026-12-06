@@ -75,6 +75,7 @@ func configure(data: Dictionary, model_path: String, king: bool, boss: bool, cen
 	empty_mesh_nodes_removed = _prune_empty_mesh_instances(_model)
 	if empty_mesh_nodes_removed > 0:
 		print("PHASE4B_EMPTY_GLTF_MESH_NODES_PRUNED: model=", definition.get("id", ""), " count=", empty_mesh_nodes_removed)
+	_stamp_owdb_chunk(_model,24.0)
 	add_child(_model)
 
 	_model_height = _target_height(String(definition.get("id", "")))
@@ -124,6 +125,14 @@ func configure(data: Dictionary, model_path: String, king: bool, boss: bool, cen
 	_play_idle()
 	return true
 
+func _stamp_owdb_chunk(node: Node,size_m: float) -> void:
+	if node is Node3D:
+		var spatial := node as Node3D
+		spatial.set_meta("_owd_last_scale",spatial.scale)
+		spatial.set_meta("_owd_last_size",size_m)
+	for child in node.get_children():
+		_stamp_owdb_chunk(child,size_m)
+
 func _prune_empty_mesh_instances(root: Node) -> int:
 	var removed := 0
 	for child in root.get_children():
@@ -136,7 +145,7 @@ func _prune_empty_mesh_instances(root: Node) -> int:
 	return removed
 
 func _target_height(monster_id: String) -> float:
-	var normal_ids := ["Chicken", "Pigeon", "Birb", "Ghost", "Blob", "Bunny", "Dog", "Frog", "Orc", "Yeti", "Cactoro", "Dino", "Armabee", "Demon", "Alien"]
+	var normal_ids := ["Pheasant","Turtledove","Robin","Apparition","Bandit","Ratling","Macaque","Giant Ape","Thunder Ape","Snakeman","Sand Monster","Hill Monster","Blade Ghost","Birdman","HawKing","Senior Birdman"]
 	var index := normal_ids.find(monster_id)
 	if index >= 0:
 		return lerpf(NORMAL_MIN_HEIGHT, NORMAL_MAX_HEIGHT, float(index) / float(normal_ids.size() - 1))
