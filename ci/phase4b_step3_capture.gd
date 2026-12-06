@@ -203,7 +203,7 @@ func _probe_city(item:Dictionary,manager:Node)->bool:
  if String(item.id)=="BirdIsland":
   for point in spawner.spawn_points:
    if String(point.get_meta("spawn_kind",""))!="monster_camp": continue
-   var p:=point.global_position
+   var p: Vector3 = point.global_position
    var sand_ok=p.x-20.0>=-145.0 and p.x+20.0<=-40.0 and p.z-20.0>=-45.0 and p.z+20.0<=47.0
    var ice_ok=p.x-20.0>=-4.0 and p.x+20.0<=108.0 and p.z-20.0>=-45.0 and p.z+20.0<=50.0
    if not sand_ok and not ice_ok:
