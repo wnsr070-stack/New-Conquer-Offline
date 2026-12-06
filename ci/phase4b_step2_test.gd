@@ -62,7 +62,7 @@ func _run() -> void:
 	]
 	for city_case in city_cases:
 		manager.set("current_city", String(city_case.id))
-		var city_probe := SpawnerScript.new() as MonsterSpawner
+		var city_probe: Variant = SpawnerScript.new()
 		root.add_child(city_probe)
 		await process_frame
 		if city_probe.spawn_points.size() != int(city_case.count):
@@ -74,14 +74,14 @@ func _run() -> void:
 
 	var embedded_count := 0
 	var procedural_count := 0
-	var actors: Array[MonsterActor] = []
+	var actors: Array = []
 	for definition in definitions:
 		var monster_id := String(definition.id)
 		var path := String(SpawnerScript.MODEL_FILES.get(monster_id, ""))
 		if path.is_empty() or not ResourceLoader.exists(path):
 			_fail("PHASE4B_STEP2_MODEL_MISSING: " + monster_id + " " + path)
 			return
-		var actor := MonsterActorScript.new() as MonsterActor
+		var actor: Variant = MonsterActorScript.new()
 		root.add_child(actor)
 		var is_boss: bool = definition.has("max_npc")
 		if not actor.configure(definition, path, false, is_boss, Vector3.ZERO):
@@ -142,7 +142,7 @@ func _run() -> void:
 	test_hero.add_to_group("player")
 	test_hero.position = Vector3(0.0, 0.0, -500.0)
 	test_world.add_child(test_hero)
-	var spawner := SpawnerScript.new() as MonsterSpawner
+	var spawner: Variant = SpawnerScript.new()
 	test_world.add_child(spawner)
 	await process_frame
 	if spawner.spawn_points.size() != 9:
@@ -157,10 +157,10 @@ func _run() -> void:
 	if not bool(active_camp.get_meta("actors_spawned", false)) or active_camp.get_child_count() != 15:
 		_fail("PHASE4B_STEP2_REAL_CAMP_POPULATION_FAILED: children=" + str(active_camp.get_child_count()))
 		return
-	var king_actor: MonsterActor
+	var king_actor: Variant
 	for child in active_camp.get_children():
-		if child is MonsterActor and (child as MonsterActor).is_king:
-			king_actor = child as MonsterActor
+		if child.get_script() == MonsterActorScript and child.is_king:
+			king_actor = child
 			break
 	if king_actor == null or absf(king_actor.get_model_height() - 2.08) > 0.02:
 		_fail("PHASE4B_STEP2_KING_SCALE_FAILED")

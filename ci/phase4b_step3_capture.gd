@@ -65,14 +65,14 @@ func _run() -> void:
  await process_frame
  print("PHASE4B_STEP3_TRACE: MAIN_TWIN_CITY_FRAME_2_END")
  var hero: CharacterBody3D
- var spawner: MonsterSpawner
+ var spawner: Variant
  print("PHASE4B_STEP3_TRACE: MAIN_SCENE_HERO_SPAWNER_LOOKUP")
  var hero_node := city.find_child("PlayableHero", true, false)
  var spawner_node := city.find_child("MonsterSpawner", true, false)
  if hero_node is CharacterBody3D:
   hero = hero_node as CharacterBody3D
- if spawner_node is MonsterSpawner:
-  spawner = spawner_node as MonsterSpawner
+ if spawner_node != null and spawner_node.get_script() == SpawnerScript:
+  spawner = spawner_node
  if hero == null or spawner == null:
   _fail("PHASE4B_STEP3_REAL_TWIN_CITY_HERO_OR_SPAWNER_MISSING: hero="+str(hero_node!=null)+" spawner="+str(spawner_node!=null)+" city_inside_tree="+str(city.is_inside_tree())); return
  print("PHASE4B_STEP3_REAL_TWIN_CITY_RUNTIME_FOUND: hero_path=",hero.get_path()," spawner_path=",spawner.get_path())
@@ -110,7 +110,7 @@ func _run() -> void:
  var chicken_actors := _actors(chicken_point)
  if chicken_actors.size()!=20:
   _fail("PHASE4B_STEP3_CHICKEN_CAMP_NOT_20: "+str(chicken_actors.size())); return
- var king: MonsterActor
+ var king: Variant
  var regular_seen:=0
  for actor in chicken_actors:
   if actor.is_king: king=actor
@@ -188,7 +188,7 @@ func _probe_city(item:Dictionary,manager:Node)->bool:
  print("PHASE4B_STEP3_TRACE: CITY_PROBE_FRAME_2_BEGIN ",item.id)
  await process_frame
  print("PHASE4B_STEP3_TRACE: CITY_PROBE_FRAME_2_END ",item.id)
- var spawner:=city.get_node_or_null("MonsterSpawner") as MonsterSpawner
+ var spawner: Variant = city.get_node_or_null("MonsterSpawner")
  if spawner==null or spawner.spawn_points.size()!=int(item.points):
   _fail("PHASE4B_STEP3_CITY_SPAWNER_POINTS_FAILED: "+String(item.id)+" actual="+str(spawner.spawn_points.size() if spawner else -1)); return false
  var camp:Node3D
@@ -226,10 +226,10 @@ func _probe_city(item:Dictionary,manager:Node)->bool:
  print("PHASE4B_STEP3_TRACE: CITY_CLEANUP_FRAME_END ",item.id)
  return true
 
-func _actors(point:Node3D)->Array[MonsterActor]:
- var result:Array[MonsterActor]=[]
+func _actors(point:Node3D)->Array:
+ var result: Array = []
  for child in point.get_children():
-  if child is MonsterActor: result.append(child as MonsterActor)
+  if child.get_script() == MonsterActorScript: result.append(child)
  return result
 
 func _capture_camp(city:Node3D,hero:CharacterBody3D,camp:Node3D)->void:
@@ -252,7 +252,7 @@ func _capture_camp(city:Node3D,hero:CharacterBody3D,camp:Node3D)->void:
  _save_png(camera,"phase4b_step3_01_twin_city_chicken_camp.png")
  print("PHASE4B_STEP3_TRACE: CAMP_PNG_SAVE_END")
 
-func _capture_boss(city:Node3D,hero:CharacterBody3D,boss:MonsterActor)->void:
+func _capture_boss(city:Node3D,hero:CharacterBody3D,boss:Variant)->void:
  print("PHASE4B_STEP3_TRACE: BOSS_CAPTURE_BEGIN")
  var camera:=Camera3D.new()
  camera.name="Phase4B_WorldBossProofCamera"

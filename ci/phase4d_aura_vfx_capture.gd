@@ -1,4 +1,7 @@
 extends SceneTree
+
+const MonsterSpawnerScript = preload("res://scripts/MonsterSpawner.gd")
+const MonsterActorScript = preload("res://scripts/MonsterActor.gd")
 # Zero Procedural Geometry: approved GLB weapon assets only; no generated projectile meshes.
 var _capture_failed := false
 func _initialize() -> void:
@@ -51,11 +54,11 @@ func _run_capture() -> void:
  root.add_child(city)
  current_scene = city
  var hero: CharacterBody3D
- var spawner: MonsterSpawner
+ var spawner: Variant
  for i in range(240):
   await process_frame
   hero = city.find_child("PlayableHero",true,false) as CharacterBody3D
-  spawner = city.find_child("MonsterSpawner",true,false) as MonsterSpawner
+  spawner = city.find_child("MonsterSpawner",true,false)
   if hero != null and spawner != null and hero.get("hero_model") != null: break
  if hero == null or spawner == null or hero.get("hero_model") == null:
   _fail("approved_hero_or_monster_spawner_not_ready"); return
@@ -199,16 +202,16 @@ func _run_capture() -> void:
  for other_point in spawner.spawn_points:
   if other_point == camp: continue
   for other_actor in other_point.get_children():
-   if other_actor is MonsterActor:
+   if other_actor.get_script() == MonsterActorScript:
     # Hidden off-camp actors must not remain valid Scatter targets in this proof.
     other_actor.set("_dead",true)
     other_actor.set("current_hp",0)
     other_actor.visible = false
     other_actor.set_process(false)
     other_actor.set_physics_process(false)
- var actors: Array[MonsterActor] = []
+ var actors: Array = []
  for child in camp.get_children():
-  if child is MonsterActor and not child.is_dead(): actors.append(child as MonsterActor)
+  if child.get_script() == MonsterActorScript and not child.is_dead(): actors.append(child)
  if actors.size() < 8: _fail("chicken_camp_population_less_than_8: "+str(actors.size())); return
  var slots := [Vector3(2.0,0,-5.5),Vector3(4.0,0,-6.0),Vector3(6.0,0,-5.4),Vector3(8.0,0,-6.2),Vector3(3.0,0,-8.0),Vector3(5.0,0,-8.4),Vector3(7.0,0,-8.0),Vector3(9.0,0,-8.5)]
  for i in range(8):
