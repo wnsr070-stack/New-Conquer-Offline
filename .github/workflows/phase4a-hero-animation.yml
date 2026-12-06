@@ -172,6 +172,133 @@ jobs:
           echo "=== DIRECTORY_BISECT_REPORT ==="
           cat "$report"
 
+      - name: Deep bisect imported RPG and world assets
+        id: imported-assets-bisect
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          report="artifacts/imported_assets_bisect_report.txt"
+          inventory="artifacts/imported_assets_inventory.txt"
+          : > "$report"
+          : > "$inventory"
+
+          for root in assets/imported_rpg assets/imported_world; do
+            {
+              echo "===== INVENTORY: $root (maxdepth 3) ====="
+              find "$root" -maxdepth 3 -print 2>&1 | sort
+              echo "===== HIDDEN DIRECTORIES: $root ====="
+              find "$root" -type d -name '.*' -print 2>&1 | sort
+              echo "===== FILE EXTENSION COUNTS: $root ====="
+              find "$root" -type f | sed 's/.*\.//' | sort | uniq -c
+              echo "===== FILE SIZES: $root ====="
+              du -ah "$root" | sort -h
+              echo
+            } | tee -a "$inventory"
+          done
+
+          base_dirs=(scripts autoloads scenes tests addons)
+          if [ -d "$GITHUB_WORKSPACE/.cache" ]; then base_dirs+=(.cache); fi
+
+          # Copy the baseline and one selected subtree into a clean temporary project.
+          # exclude_kind=none, extension (pattern is e.g. *.blend), or hidden_dirs.
+          run_sub_bisect() {
+            local label="$1" source="$2" exclude_kind="${3:-none}" pattern="${4:-}"
+            rm -rf /tmp/sub_bisect
+            mkdir -p /tmp/sub_bisect
+            cp "$GITHUB_WORKSPACE/project.godot" /tmp/sub_bisect/project.godot
+            local item
+            for item in "${base_dirs[@]}"; do
+              if [ -e "$GITHUB_WORKSPACE/$item" ]; then
+                mkdir -p "/tmp/sub_bisect/$(dirname "$item")"
+                cp -a "$GITHUB_WORKSPACE/$item" "/tmp/sub_bisect/$(dirname "$item")/"
+              fi
+            done
+            if [ -e "$GITHUB_WORKSPACE/$source" ]; then
+              local parent base dest
+              parent="$(dirname "$source")"
+              base="$(basename "$source")"
+              dest="/tmp/sub_bisect/$parent"
+              mkdir -p "$dest"
+              case "$exclude_kind" in
+                none)
+                  cp -a "$GITHUB_WORKSPACE/$source" "$dest/"
+                  ;;
+                extension)
+                  tar -C "$GITHUB_WORKSPACE/$parent" --exclude="$pattern" -cf - "$base" | tar -C "$dest" -xf -
+                  ;;
+                hidden_dirs)
+                  tar -C "$GITHUB_WORKSPACE/$parent" --exclude='*/.*' --exclude='.*' -cf - "$base" | tar -C "$dest" -xf -
+                  ;;
+                *) echo "Unknown exclusion mode: $exclude_kind" >&2; return 2 ;;
+              esac
+            fi
+            echo "=== SUB_BISECT_START: $label source=$source exclusion=$exclude_kind:$pattern ==="
+            set +e
+            timeout -v 15s "$GODOT_BIN" --headless --path /tmp/sub_bisect --import >/dev/null 2>&1
+            local status=$?
+            set -e
+            local result
+            if [ "$status" -eq 0 ]; then result="PASS"
+            elif [ "$status" -eq 124 ]; then result="HANG_EXIT_124"
+            else result="ERROR_EXIT_$status"; fi
+            echo "IMPORTED_ASSET_BISECT_RESULT[$label]=$result"
+            printf '%s | source=%s | exclusion=%s:%s | %s | exit=%s\n' "$label" "$source" "$exclude_kind" "$pattern" "$result" "$status" | tee -a "$report"
+            echo "=== SUB_BISECT_END: $label ==="
+            printf '%s' "$result"
+          }
+
+          extensions=(blend glb gltf tscn tres import)
+          for root in assets/imported_rpg assets/imported_world; do
+            [ -d "$root" ] || { echo "SKIP missing $root" | tee -a "$report"; continue; }
+            echo "===== CHILD DIRECTORY TESTS: $root =====" | tee -a "$report"
+            mapfile -d '' children < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
+            if [ "${#children[@]}" -eq 0 ]; then
+              children=("$root")
+            fi
+            for child_abs in "${children[@]}"; do
+              child="${child_abs#"$GITHUB_WORKSPACE/"}"
+              safe="${child//\//_}"
+              baseline="$(run_sub_bisect "CHILD_$safe" "$child" none)"
+              if [ "$baseline" = "HANG_EXIT_124" ]; then
+                echo "===== TYPE EXCLUSION TESTS: $child =====" | tee -a "$report"
+                for ext in "${extensions[@]}"; do
+                  filtered="$(run_sub_bisect "CHILD_${safe}_WITHOUT_$ext" "$child" extension "*.$ext")"
+                  if [ "$filtered" = "PASS" ]; then
+                    echo "POTENTIAL_CAUSE[$child]=*.$ext (excluding this extension changed HANG to PASS)" | tee -a "$report"
+                    # Isolate individual files of the implicated extension.
+                    mapfile -d '' files < <(find "$GITHUB_WORKSPACE/$child" -type f -name "*.$ext" -print0 | sort -z)
+                    for file_abs in "${files[@]}"; do
+                      file="${file_abs#"$GITHUB_WORKSPACE/"}"
+                      rel_parent="$(dirname "$file")"
+                      rel_base="$(basename "$file")"
+                      rm -rf /tmp/sub_bisect_file
+                      mkdir -p /tmp/sub_bisect_file
+                      cp "$GITHUB_WORKSPACE/project.godot" /tmp/sub_bisect_file/project.godot
+                      for item in "${base_dirs[@]}"; do
+                        if [ -e "$GITHUB_WORKSPACE/$item" ]; then mkdir -p "/tmp/sub_bisect_file/$(dirname "$item")"; cp -a "$GITHUB_WORKSPACE/$item" "/tmp/sub_bisect_file/$(dirname "$item")/"; fi
+                      done
+                      mkdir -p "/tmp/sub_bisect_file/$rel_parent"
+                      cp -a "$GITHUB_WORKSPACE/$file" "/tmp/sub_bisect_file/$rel_parent/"
+                      set +e
+                      timeout -v 15s "$GODOT_BIN" --headless --path /tmp/sub_bisect_file --import >/dev/null 2>&1
+                      file_status=$?
+                      set -e
+                      if [ "$file_status" -eq 124 ]; then file_result="HANG_EXIT_124"; elif [ "$file_status" -eq 0 ]; then file_result="PASS"; else file_result="ERROR_EXIT_$file_status"; fi
+                      printf 'FILE_TEST %s | %s | exit=%s\n' "$file_result" "$file" "$file_status" | tee -a "$report"
+                    done
+                  fi
+                done
+                hidden="$(run_sub_bisect "CHILD_${safe}_WITHOUT_HIDDEN_DIRS" "$child" hidden_dirs)"
+                if [ "$hidden" = "PASS" ]; then
+                  echo "POTENTIAL_CAUSE[$child]=hidden directories (excluding hidden dirs changed HANG to PASS)" | tee -a "$report"
+                fi
+              fi
+            done
+          done
+          echo "===== IMPORTED ASSETS BISECT REPORT ====="
+          cat "$report"
+          echo "===== IMPORTED ASSETS INVENTORY ARTIFACT: $inventory ====="
+
       - name: Diagnose editor initialization, then project scan/import
         run: |
           set -euo pipefail
@@ -255,3 +382,5 @@ jobs:
             artifacts/track_last_file.awk
             artifacts/native_animation_render.log
             artifacts/directory_bisect_report.txt
+            artifacts/imported_assets_inventory.txt
+            artifacts/imported_assets_bisect_report.txt
