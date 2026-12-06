@@ -256,7 +256,7 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A assets/world_clean assets/imported_world/jdungeon3d assets/imported_rpg/3d-action-rpg-starter-project assets/imported_rpg/models/characters assets/imported_rpg/ui/item_icons scripts/JDungeonTwinCityBuilder.gd scripts/tools/measure_world_clean_bounds.gd
+          git add -A -- assets/world_clean assets/imported_rpg/models/characters assets/imported_rpg/ui/item_icons scripts/JDungeonTwinCityBuilder.gd scripts/tools/measure_world_clean_bounds.gd
           if ! git diff --cached --quiet; then
             git commit -m "Repair extracted world resource paths and bounds measurement"
             git push origin "${GITHUB_REF_NAME}"
