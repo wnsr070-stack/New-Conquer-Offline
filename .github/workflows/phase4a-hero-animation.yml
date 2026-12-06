@@ -9,7 +9,7 @@ on:
       - 'scripts/HeroController.gd'
       - '.github/workflows/phase4a-hero-animation.yml'
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: native-assassin-animation
   cancel-in-progress: true
@@ -34,6 +34,246 @@ jobs:
           unzip -o .cache/godot/godot.zip -d .cache/godot
           chmod +x "$GODOT_BIN"
           "$GODOT_BIN" --version
+      - name: Extract clean world and RPG assets, validate, and commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, pathlib, re, shutil, struct, subprocess, sys
+
+          repo = pathlib.Path.cwd()
+          world_src = repo / "assets/imported_world/jdungeon3d"
+          world_dst = repo / "assets/world_clean"
+          starter = repo / "assets/imported_rpg/3d-action-rpg-starter-project"
+          models = repo / "assets/imported_rpg/models"
+          ui = repo / "assets/imported_rpg/ui"
+          allowed = {".tscn", ".tres", ".glb", ".gltf", ".png", ".jpg", ".gdshader"}
+          if not world_src.is_dir():
+              raise SystemExit(f"Expected source world is missing: {world_src}")
+          shutil.rmtree(world_dst, ignore_errors=True)
+          world_dst.mkdir(parents=True)
+
+          copied = []
+          for src in sorted(world_src.rglob("*")):
+              if not src.is_file():
+                  continue
+              rel = src.relative_to(world_src)
+              if any(part.startswith(".") for part in rel.parts):
+                  continue
+              if src.suffix.lower() not in allowed or src.name.endswith(".import"):
+                  continue
+              dst = world_dst / rel
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(src, dst)
+              copied.append(rel.as_posix())
+          if not any(p.endswith("scenes/maps/coast/Coast.tscn") for p in copied):
+              raise SystemExit("Coast.tscn was not copied into assets/world_clean")
+
+          # Convert project-root-relative references that belong to the extracted source tree.
+          path_re = re.compile(r'res://([^"\\s]+)')
+          text_ext = {".tscn", ".tres", ".gdshader"}
+          for dst in world_dst.rglob("*"):
+              if not dst.is_file() or dst.suffix.lower() not in text_ext:
+                  continue
+              text = dst.read_text(encoding="utf-8")
+              def remap(match):
+                  rel = match.group(1)
+                  candidate = world_src.joinpath(*rel.split("/"))
+                  if candidate.exists() and candidate.is_file() and candidate.suffix.lower() in allowed:
+                      return "res://assets/world_clean/" + rel
+                  return match.group(0)
+              dst.write_text(path_re.sub(remap, text), encoding="utf-8")
+
+          # Stable public entry point without duplicating the original scene UID.
+          (world_dst / "Coast.tscn").write_text(
+              '[gd_scene load_steps=2 format=3]\n\n'
+              '[ext_resource type="PackedScene" path="res://assets/world_clean/scenes/maps/coast/Coast.tscn" id="1_coast"]\n\n'
+              '[node name="Coast" instance=ExtResource("1_coast")]\n',
+              encoding="utf-8"
+          )
+
+          # Verify every resource reference redirected into the clean tree exists.
+          missing = []
+          for scene in world_dst.rglob("*"):
+              if not scene.is_file() or scene.suffix.lower() not in text_ext:
+                  continue
+              text = scene.read_text(encoding="utf-8")
+              for rel in re.findall(r'res://assets/world_clean/([^"\\s]+)', text):
+                  if not (repo / "assets/world_clean" / rel).is_file():
+                      missing.append((scene.relative_to(repo).as_posix(), rel))
+          if missing:
+              raise SystemExit("Missing remapped world dependencies: " + repr(missing[:30]))
+
+          # Validate the existing weapon/loot/UI collections before removing the duplicate starter.
+          if not any((models / "weapons").glob("*.gltf")):
+              raise SystemExit("Existing imported_rpg/models/weapons assets are missing")
+          if not any((models / "loot").glob("*.glb")):
+              raise SystemExit("Existing imported_rpg/models/loot assets are missing")
+          for required in (ui / "GoldenTheme.tres", ui / "PixelOperator8.ttf", ui / "golden_ui.png"):
+              if not required.is_file():
+                  raise SystemExit(f"Required Golden UI asset missing: {required}")
+
+          character_names = ["Knight.glb", "Barbarian.glb", "Mage.glb", "Rogue.glb", "Rogue_Hooded.glb"]
+          character_sources = {}
+          if not starter.is_dir():
+              raise SystemExit(f"Expected RPG starter source is missing: {starter}")
+          for name in character_names:
+              matches = list(starter.rglob(name))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {name}, found {len(matches)}")
+              src = matches[0]
+              data = src.read_bytes()
+              if len(data) < 20 or data[:4] != b"glTF":
+                  raise SystemExit(f"Invalid GLB: {src}")
+              total = struct.unpack_from("<I", data, 8)[0]
+              chunk_len, chunk_type = struct.unpack_from("<II", data, 12)
+              if total != len(data) or chunk_type != 0x4E4F534A:
+                  raise SystemExit(f"Invalid GLB container: {src}")
+              doc = json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \\0"))
+              if not doc.get("meshes") or not doc.get("animations"):
+                  raise SystemExit(f"Character GLB lacks mesh or embedded animation: {name}")
+              character_sources[name] = (src, [a.get("name", "") for a in doc["animations"]])
+
+          icon_sources = []
+          for i in range(72):
+              name = f"Item__{i:02d}.png"
+              matches = list(starter.rglob(name))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {name}, found {len(matches)}")
+              data = matches[0].read_bytes()
+              if len(data) < 16 or data[:8] != bytes.fromhex("89504e470d0a1a0a"):
+                  raise SystemExit(f"Invalid PNG icon: {matches[0]}")
+              icon_sources.append((name, matches[0]))
+
+          char_dst = models / "characters"
+          icon_dst = ui / "item_icons"
+          char_dst.mkdir(parents=True, exist_ok=True)
+          icon_dst.mkdir(parents=True, exist_ok=True)
+          for name, (src, animations) in character_sources.items():
+              shutil.copy2(src, char_dst / name)
+              print(f"RPG_CHARACTER_OK: {name}; embedded_animations={animations}")
+          for name, src in icon_sources:
+              shutil.copy2(src, icon_dst / name)
+          print(f"RPG_ITEM_ICONS_OK: {len(icon_sources)} files, Item__00.png through Item__71.png")
+          print(f"RPG_EXISTING_COLLECTIONS_OK: weapons={sum(1 for _ in (models/'weapons').rglob('*') if _.is_file())}; loot={sum(1 for _ in (models/'loot').rglob('*') if _.is_file())}")
+          print(f"GOLDEN_UI_OK: GoldenTheme.tres, PixelOperator8.ttf, golden_ui.png")
+          print(f"WORLD_CLEAN_COPY_OK: files={len(copied)}; extensions={sorted({pathlib.Path(p).suffix.lower() for p in copied})}")
+
+          # Update all project text references before removing the old source tree.
+          old_prefix = "res://assets/imported_world/jdungeon3d/"
+          coast_old = old_prefix + "scenes/maps/coast/Coast.tscn"
+          for file in repo.rglob("*"):
+              if not file.is_file() or any(part in {".git", ".godot", ".cache"} for part in file.parts):
+                  continue
+              if file.suffix.lower() not in {".gd", ".tscn", ".tres", ".cfg", ".yml", ".yaml", ".json"}:
+                  continue
+              try:
+                  text = file.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              updated = text.replace(coast_old, "res://assets/world_clean/Coast.tscn")
+              updated = updated.replace(old_prefix, "res://assets/world_clean/")
+              if file.as_posix().endswith("scripts/JDungeonTwinCityBuilder.gd"):
+                  updated = updated.replace(
+                      'const WORLD_SCENE := "res://assets/world_clean/scenes/maps/coast/Coast.tscn"',
+                      'const WORLD_SCENE := "res://assets/world_clean/Coast.tscn"'
+                  )
+                  updated = updated.replace(
+                      'const MODEL_ROOT := "res://assets/world_clean/assets/models/"',
+                      'const MODEL_ROOT := "res://assets/world_clean/assets/models/"'
+                  )
+              if updated != text:
+                  file.write_text(updated, encoding="utf-8")
+
+          builder = repo / "scripts/JDungeonTwinCityBuilder.gd"
+          if not builder.is_file():
+              raise SystemExit("JDungeonTwinCityBuilder.gd is missing")
+          builder_text = builder.read_text(encoding="utf-8")
+          if 'const WORLD_SCENE := "res://assets/world_clean/Coast.tscn"' not in builder_text:
+              raise SystemExit("JDungeonTwinCityBuilder WORLD_SCENE was not updated")
+          if 'const MODEL_ROOT := "res://assets/world_clean/assets/models/"' not in builder_text:
+              raise SystemExit("JDungeonTwinCityBuilder MODEL_ROOT was not updated")
+
+          # Retain a repeatable bounds utility that measures transformed VisualInstance3D AABBs.
+          measure = repo / "scripts/tools/measure_world_clean_bounds.gd"
+          measure.parent.mkdir(parents=True, exist_ok=True)
+          measure.write_text('''extends SceneTree
+
+          const WORLD_SCENE := "res://assets/world_clean/Coast.tscn"
+
+          func _initialize() -> void:
+              call_deferred("_measure_world")
+
+          func _measure_world() -> void:
+              var packed := load(WORLD_SCENE) as PackedScene
+              if packed == null:
+                  push_error("WORLD_BOUNDS_SCENE_LOAD_FAILED: " + WORLD_SCENE)
+                  quit(1)
+                  return
+              var instance := packed.instantiate()
+              if instance == null:
+                  push_error("WORLD_BOUNDS_SCENE_INSTANTIATE_FAILED")
+                  quit(1)
+                  return
+              root.add_child(instance)
+              await process_frame
+              await process_frame
+              var bounds_min := Vector3(INF, INF, INF)
+              var bounds_max := Vector3(-INF, -INF, -INF)
+              var visual_count := _collect_bounds(instance, bounds_min, bounds_max)
+              if visual_count <= 0:
+                  push_error("WORLD_BOUNDS_NO_VISUAL_INSTANCES_FOUND")
+                  quit(1)
+                  return
+              var size_x := bounds_max.x - bounds_min.x
+              var size_z := bounds_max.z - bounds_min.z
+              print("WORLD_BOUNDS_METERS: Min_X=", bounds_min.x, " Max_X=", bounds_max.x,
+                  " Min_Z=", bounds_min.z, " Max_Z=", bounds_max.z,
+                  " Length_X=", size_x, " Width_Z=", size_z,
+                  " VisualInstances=", visual_count)
+              quit(0)
+
+          func _collect_bounds(node: Node, initial_min: Vector3, initial_max: Vector3) -> int:
+              var count := 0
+              if node is VisualInstance3D:
+                  var visual := node as VisualInstance3D
+                  var aabb := visual.get_aabb()
+                  if aabb.size.length() > 0.0001:
+                      for corner_index in range(8):
+                          var corner := Vector3(
+                              aabb.position.x + (aabb.size.x if (corner_index & 1) != 0 else 0.0),
+                              aabb.position.y + (aabb.size.y if (corner_index & 2) != 0 else 0.0),
+                              aabb.position.z + (aabb.size.z if (corner_index & 4) != 0 else 0.0)
+                          )
+                          var world_point := visual.global_transform * corner
+                          initial_min.x = minf(initial_min.x, world_point.x)
+                          initial_min.y = minf(initial_min.y, world_point.y)
+                          initial_min.z = minf(initial_min.z, world_point.z)
+                          initial_max.x = maxf(initial_max.x, world_point.x)
+                          initial_max.y = maxf(initial_max.y, world_point.y)
+                          initial_max.z = maxf(initial_max.z, world_point.z)
+                      count += 1
+              for child in node.get_children():
+                  count += _collect_bounds(child, initial_min, initial_max)
+              return count
+          ''', encoding="utf-8")
+
+          # Destructive cleanup is deliberately last, after all source assets pass validation.
+          shutil.rmtree(world_src)
+          shutil.rmtree(starter)
+          print("RAW_SOURCE_TREES_REMOVED: imported_world/jdungeon3d; imported_rpg/3d-action-rpg-starter-project")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A assets/world_clean assets/imported_world/jdungeon3d assets/imported_rpg/3d-action-rpg-starter-project assets/imported_rpg/models/characters assets/imported_rpg/ui/item_icons scripts/JDungeonTwinCityBuilder.gd scripts/tools/measure_world_clean_bounds.gd
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract clean open-world scene, measure world bounds, and remove raw repos"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "CLEAN_EXTRACTION_NO_CHANGES"
+          fi
       - name: Fetch approved native Assassin rig with embedded animations
         run: |
           set -euo pipefail
@@ -77,227 +317,6 @@ jobs:
           else
             echo "EMPTY_PROJECT_STARTUP_RESULT: EXITED_WITH_ERROR code=$status"
           fi
-
-      - name: Directory bisect to pinpoint Godot scan hang
-        id: directory-bisect
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          report="artifacts/directory_bisect_report.txt"
-          : > "$report"
-
-          run_bisect() {
-            local label="$1"
-            shift
-            rm -rf /tmp/dir_bisect
-            mkdir -p /tmp/dir_bisect
-            cp "$GITHUB_WORKSPACE/project.godot" /tmp/dir_bisect/project.godot
-
-            local item
-            for item in "$@"; do
-              if [ -e "$GITHUB_WORKSPACE/$item" ]; then
-                destination_parent="/tmp/dir_bisect/$(dirname "$item")"
-                mkdir -p "$destination_parent"
-                cp -a "$GITHUB_WORKSPACE/$item" "$destination_parent/"
-              fi
-            done
-
-            echo "=== DIRECTORY_BISECT_START: $label ==="
-            printf 'START %s\n' "$label" >> "$report"
-            set +e
-            timeout -v 15s "$GODOT_BIN" --headless --path /tmp/dir_bisect --import >/dev/null 2>&1
-            local status=$?
-            set -e
-
-            local result
-            if [ "$status" -eq 0 ]; then
-              result="PASS"
-            elif [ "$status" -eq 124 ]; then
-              result="HANG_EXIT_124"
-            else
-              result="ERROR_EXIT_$status"
-            fi
-            echo "DIRECTORY_BISECT_RESULT[$label]=$result"
-            printf 'RESULT %s %s (exit_code=%s)\n' "$label" "$result" "$status" >> "$report"
-            echo "=== DIRECTORY_BISECT_END: $label ==="
-          }
-
-          core_dirs=(scripts autoloads scenes tests)
-          run_bisect "STAGE_1_CORE" "${core_dirs[@]}"
-
-          stage2_dirs=("${core_dirs[@]}" addons)
-          run_bisect "STAGE_2_WITH_ADDONS" "${stage2_dirs[@]}"
-
-          stage3_dirs=("${stage2_dirs[@]}")
-          if [ -d "$GITHUB_WORKSPACE/.cache" ]; then
-            stage3_dirs+=(.cache)
-            run_bisect "STAGE_3_WITH_CACHE" "${stage3_dirs[@]}"
-          else
-            echo "DIRECTORY_BISECT_RESULT[STAGE_3_CACHE]=SKIP_NOT_PRESENT"
-            echo "RESULT STAGE_3_CACHE SKIP_NOT_PRESENT" >> "$report"
-          fi
-
-          if [ -d "$GITHUB_WORKSPACE/assets" ]; then
-            run_bisect "STAGE_4_WITH_ASSETS" "${stage3_dirs[@]}" assets
-            if grep -q '^RESULT STAGE_4_WITH_ASSETS HANG_EXIT_124 ' "$report"; then
-              echo "=== ASSETS_SUBDIRECTORY_BISECT_START ==="
-              printf 'ASSETS_SUBDIRECTORY_BISECT_START\n' >> "$report"
-
-              root_asset_files=()
-              while IFS= read -r -d '' file; do
-                root_asset_files+=("${file#"$GITHUB_WORKSPACE/"}")
-              done < <(find "$GITHUB_WORKSPACE/assets" -mindepth 1 -maxdepth 1 -type f -print0 | sort -z)
-
-              asset_dirs=()
-              while IFS= read -r -d '' dir; do
-                asset_dirs+=("${dir#"$GITHUB_WORKSPACE/"}")
-              done < <(find "$GITHUB_WORKSPACE/assets" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
-
-              if [ "${#asset_dirs[@]}" -eq 0 ]; then
-                echo "DIRECTORY_BISECT_RESULT[ASSETS_SUBDIRECTORIES]=NO_SUBDIRECTORIES_FOUND"
-                echo "RESULT ASSETS_SUBDIRECTORIES NO_SUBDIRECTORIES_FOUND" >> "$report"
-              else
-                for asset_dir in "${asset_dirs[@]}"; do
-                  asset_name="${asset_dir#assets/}"
-                  run_bisect "ASSET_CHILD_$asset_name" "${stage3_dirs[@]}" "${root_asset_files[@]}" "$asset_dir"
-                done
-              fi
-              echo "=== ASSETS_SUBDIRECTORY_BISECT_END ==="
-            fi
-          else
-            echo "DIRECTORY_BISECT_RESULT[STAGE_4_ASSETS]=SKIP_NOT_PRESENT"
-            echo "RESULT STAGE_4_ASSETS SKIP_NOT_PRESENT" >> "$report"
-          fi
-
-          echo "=== DIRECTORY_BISECT_REPORT ==="
-          cat "$report"
-
-      - name: Deep bisect imported RPG and world assets
-        id: imported-assets-bisect
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          report="artifacts/imported_assets_bisect_report.txt"
-          inventory="artifacts/imported_assets_inventory.txt"
-          : > "$report"
-          : > "$inventory"
-
-          for root in assets/imported_rpg assets/imported_world; do
-            {
-              echo "===== INVENTORY: $root (maxdepth 3) ====="
-              find "$root" -maxdepth 3 -print 2>&1 | sort
-              echo "===== HIDDEN DIRECTORIES: $root ====="
-              find "$root" -type d -name '.*' -print 2>&1 | sort
-              echo "===== FILE EXTENSION COUNTS: $root ====="
-              find "$root" -type f | sed 's/.*\.//' | sort | uniq -c
-              echo "===== FILE SIZES: $root ====="
-              du -ah "$root" | sort -h
-              echo
-            } | tee -a "$inventory"
-          done
-
-          base_dirs=(scripts autoloads scenes tests addons)
-          if [ -d "$GITHUB_WORKSPACE/.cache" ]; then base_dirs+=(.cache); fi
-
-          # Copy the baseline and one selected subtree into a clean temporary project.
-          # exclude_kind=none, extension (pattern is e.g. *.blend), or hidden_dirs.
-          run_sub_bisect() {
-            local label="$1" source="$2" exclude_kind="${3:-none}" pattern="${4:-}"
-            rm -rf /tmp/sub_bisect
-            mkdir -p /tmp/sub_bisect
-            cp "$GITHUB_WORKSPACE/project.godot" /tmp/sub_bisect/project.godot
-            local item
-            for item in "${base_dirs[@]}"; do
-              if [ -e "$GITHUB_WORKSPACE/$item" ]; then
-                mkdir -p "/tmp/sub_bisect/$(dirname "$item")"
-                cp -a "$GITHUB_WORKSPACE/$item" "/tmp/sub_bisect/$(dirname "$item")/"
-              fi
-            done
-            if [ -e "$GITHUB_WORKSPACE/$source" ]; then
-              local parent base dest
-              parent="$(dirname "$source")"
-              base="$(basename "$source")"
-              dest="/tmp/sub_bisect/$parent"
-              mkdir -p "$dest"
-              case "$exclude_kind" in
-                none)
-                  cp -a "$GITHUB_WORKSPACE/$source" "$dest/"
-                  ;;
-                extension)
-                  tar -C "$GITHUB_WORKSPACE/$parent" --exclude="$pattern" -cf - "$base" | tar -C "$dest" -xf -
-                  ;;
-                hidden_dirs)
-                  tar -C "$GITHUB_WORKSPACE/$parent" --exclude='*/.*' --exclude='.*' -cf - "$base" | tar -C "$dest" -xf -
-                  ;;
-                *) echo "Unknown exclusion mode: $exclude_kind" >&2; return 2 ;;
-              esac
-            fi
-            echo "=== SUB_BISECT_START: $label source=$source exclusion=$exclude_kind:$pattern ==="
-            set +e
-            timeout -v 15s "$GODOT_BIN" --headless --path /tmp/sub_bisect --import >/dev/null 2>&1
-            local status=$?
-            set -e
-            local result
-            if [ "$status" -eq 0 ]; then result="PASS"
-            elif [ "$status" -eq 124 ]; then result="HANG_EXIT_124"
-            else result="ERROR_EXIT_$status"; fi
-            echo "IMPORTED_ASSET_BISECT_RESULT[$label]=$result"
-            printf '%s | source=%s | exclusion=%s:%s | %s | exit=%s\n' "$label" "$source" "$exclude_kind" "$pattern" "$result" "$status" | tee -a "$report"
-            echo "=== SUB_BISECT_END: $label ==="
-            printf '%s' "$result"
-          }
-
-          extensions=(blend glb gltf tscn tres import)
-          for root in assets/imported_rpg assets/imported_world; do
-            [ -d "$root" ] || { echo "SKIP missing $root" | tee -a "$report"; continue; }
-            echo "===== CHILD DIRECTORY TESTS: $root =====" | tee -a "$report"
-            mapfile -d '' children < <(find "$root" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
-            if [ "${#children[@]}" -eq 0 ]; then
-              children=("$root")
-            fi
-            for child_abs in "${children[@]}"; do
-              child="${child_abs#"$GITHUB_WORKSPACE/"}"
-              safe="${child//\//_}"
-              baseline="$(run_sub_bisect "CHILD_$safe" "$child" none)"
-              if [ "$baseline" = "HANG_EXIT_124" ]; then
-                echo "===== TYPE EXCLUSION TESTS: $child =====" | tee -a "$report"
-                for ext in "${extensions[@]}"; do
-                  filtered="$(run_sub_bisect "CHILD_${safe}_WITHOUT_$ext" "$child" extension "*.$ext")"
-                  if [ "$filtered" = "PASS" ]; then
-                    echo "POTENTIAL_CAUSE[$child]=*.$ext (excluding this extension changed HANG to PASS)" | tee -a "$report"
-                    # Isolate individual files of the implicated extension.
-                    mapfile -d '' files < <(find "$GITHUB_WORKSPACE/$child" -type f -name "*.$ext" -print0 | sort -z)
-                    for file_abs in "${files[@]}"; do
-                      file="${file_abs#"$GITHUB_WORKSPACE/"}"
-                      rel_parent="$(dirname "$file")"
-                      rel_base="$(basename "$file")"
-                      rm -rf /tmp/sub_bisect_file
-                      mkdir -p /tmp/sub_bisect_file
-                      cp "$GITHUB_WORKSPACE/project.godot" /tmp/sub_bisect_file/project.godot
-                      for item in "${base_dirs[@]}"; do
-                        if [ -e "$GITHUB_WORKSPACE/$item" ]; then mkdir -p "/tmp/sub_bisect_file/$(dirname "$item")"; cp -a "$GITHUB_WORKSPACE/$item" "/tmp/sub_bisect_file/$(dirname "$item")/"; fi
-                      done
-                      mkdir -p "/tmp/sub_bisect_file/$rel_parent"
-                      cp -a "$GITHUB_WORKSPACE/$file" "/tmp/sub_bisect_file/$rel_parent/"
-                      set +e
-                      timeout -v 15s "$GODOT_BIN" --headless --path /tmp/sub_bisect_file --import >/dev/null 2>&1
-                      file_status=$?
-                      set -e
-                      if [ "$file_status" -eq 124 ]; then file_result="HANG_EXIT_124"; elif [ "$file_status" -eq 0 ]; then file_result="PASS"; else file_result="ERROR_EXIT_$file_status"; fi
-                      printf 'FILE_TEST %s | %s | exit=%s\n' "$file_result" "$file" "$file_status" | tee -a "$report"
-                    done
-                  fi
-                done
-                hidden="$(run_sub_bisect "CHILD_${safe}_WITHOUT_HIDDEN_DIRS" "$child" hidden_dirs)"
-                if [ "$hidden" = "PASS" ]; then
-                  echo "POTENTIAL_CAUSE[$child]=hidden directories (excluding hidden dirs changed HANG to PASS)" | tee -a "$report"
-                fi
-              fi
-            done
-          done
-          echo "===== IMPORTED ASSETS BISECT REPORT ====="
-          cat "$report"
-          echo "===== IMPORTED ASSETS INVENTORY ARTIFACT: $inventory ====="
 
       - name: Diagnose editor initialization, then project scan/import
         run: |
@@ -352,6 +371,8 @@ jobs:
             xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --import --verbose
 
           cp artifacts/project_import_xvfb.log artifacts/import_debug.log
+          xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://scripts/tools/measure_world_clean_bounds.gd 2>&1 | tee artifacts/world_clean_bounds.log
+          grep -q "WORLD_BOUNDS_METERS:" artifacts/world_clean_bounds.log
           xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --script res://scripts/animation/ConquerHeroPoseRenderer.gd 2>&1 | tee artifacts/native_animation_render.log
           test -s artifacts/hero_pose_review.png
           grep -q "NATIVE_ASSASSIN_POSE_RENDER_OK" artifacts/native_animation_render.log
@@ -381,6 +402,5 @@ jobs:
             artifacts/project_import_xvfb_last_file.txt
             artifacts/track_last_file.awk
             artifacts/native_animation_render.log
-            artifacts/directory_bisect_report.txt
-            artifacts/imported_assets_inventory.txt
-            artifacts/imported_assets_bisect_report.txt
+            artifacts/world_clean_bounds.log
+            scripts/tools/measure_world_clean_bounds.gd
