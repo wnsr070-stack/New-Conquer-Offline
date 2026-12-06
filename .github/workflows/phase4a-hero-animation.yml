@@ -287,27 +287,7 @@ jobs:
               raise SystemExit("NATIVE_ASSASSIN_GLB_MESH_SKIN_OR_EMBEDDED_ANIMATIONS_MISSING")
           print("NATIVE_ASSASSIN_GLB_OK: bytes=", len(data), "animations=", [a.get("name", "") for a in doc["animations"]])
           PY
-      - name: Isolate Godot startup with an empty project
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/empty_proj artifacts
-          printf 'config_version=5\n' > /tmp/empty_proj/project.godot
-          echo "=== EMPTY_PROJECT_GODOT_START ==="
-          set +e
-          GODOT_SILENCE_ROOT_WARNING=1 timeout -v 30s "$GODOT_BIN" --headless --path /tmp/empty_proj --import --verbose > artifacts/empty_project_startup.log 2>&1
-          status=$?
-          set -e
-          echo "=== EMPTY_PROJECT_GODOT_END: exit_code=$status ==="
-          cat artifacts/empty_project_startup.log
-          if [ "$status" -eq 124 ]; then
-            echo "EMPTY_PROJECT_STARTUP_RESULT: TIMEOUT (Godot headless startup hangs even on an empty project)"
-          elif [ "$status" -eq 0 ]; then
-            echo "EMPTY_PROJECT_STARTUP_RESULT: PASS (Godot headless startup/import works on an empty project)"
-          else
-            echo "EMPTY_PROJECT_STARTUP_RESULT: EXITED_WITH_ERROR code=$status"
-          fi
-
-      - name: Diagnose editor initialization, then project scan/import
+      - name: Import project, measure clean world bounds, and render review
         run: |
           set -euo pipefail
           mkdir -p artifacts
@@ -336,7 +316,7 @@ jobs:
             echo "=== GODOT_STAGE_START: $stage ==="
             set +e
             GODOT_SILENCE_ROOT_WARNING=1 GODOT_STAGE_LOG="$log" GODOT_LAST_FILE_MARKER="$marker" \
-              timeout -v 120s bash -o pipefail -c '
+              timeout -v 300s bash -o pipefail -c '
                 stdbuf -oL -eL "$@" 2>&1 |
                   tee "$GODOT_STAGE_LOG" |
                   awk -v marker="$GODOT_LAST_FILE_MARKER" -f artifacts/track_last_file.awk
@@ -386,7 +366,6 @@ jobs:
           path: |
             artifacts/hero_pose_review.png
             artifacts/import_debug.log
-            artifacts/empty_project_startup.log
             artifacts/project_import_xvfb.log
             artifacts/project_import_xvfb_last_file.txt
             artifacts/track_last_file.awk
