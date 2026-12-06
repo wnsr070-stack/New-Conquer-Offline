@@ -17,14 +17,22 @@ env:
   LIBGL_ALWAYS_SOFTWARE: "1"
   CI_CAPTURE: "1"
 jobs:
-  prepare-assets-and-tools:
-    name: Prepare cached Godot, gltfpack and verified assets
+  import-and-cache:
+    name: Stage 1 — prepare assets, import Godot and cache resources
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      - name: Cache generated city, Phase 3B and loot assets for dependent jobs
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/runtime_hf_cache
+            assets/phase3b
+            assets/items_and_consumables
+          key: checkpoint1-generated-assets-v1-${{ github.sha }}
       - name: Cache Godot 4.3
         uses: actions/cache@v4
         with:
@@ -211,15 +219,6 @@ jobs:
             artifacts/items_consumables_assets.log
             artifacts/landmark_sources.txt
 
-  render-checkpoint1:
-    name: Import project and render six Twin City views
-    needs: prepare-assets-and-tools
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
       - name: Install rendering runtime dependencies
         run: |
           set -euo pipefail
@@ -272,9 +271,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .godot/imported
-          key: godot43-imported-v2-${{ hashFiles('project.godot', 'scenes/**/*.tscn', 'scripts/**/*.gd') }}
-          restore-keys: |
-            godot43-imported-v2-
+          key: godot43-imported-v3-${{ github.sha }}
       - name: Verify prepared cache
         run: |
           set -euo pipefail
@@ -936,7 +933,7 @@ jobs:
       - name: Import Godot project
         run: |
           set -euo pipefail
-          xvfb-run -a -s "-screen 0 1920x1080x24" timeout -v 300s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
+          xvfb-run -a -s "-screen 0 1920x1080x24" timeout -v 900s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/import_debug.log 2>&1 || { echo "=== IMPORT TIMED OUT OR FAILED ==="; tail -n 80 artifacts/import_debug.log; exit 1; }
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
           if git check-ignore -q --no-index assets/runtime_hf_cache/twin_city_runtime_assets.json; then
             echo "::error::Runtime HF catalog is excluded by .gitignore"
@@ -997,6 +994,81 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+
+  syntax-and-preview:
+    name: Stage 2 — GDScript syntax, QA and visual previews
+    needs: import-and-cache
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install CI runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 update
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates curl unzip xvfb xauth python3-venv python3-pip libgl1 libglx-mesa0 libegl1 libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 libasound2 libpulse0 libfontconfig1 libxkbcommon0
+          sudo rm -rf /var/lib/apt/lists/*
+          mkdir -p .cache/godot .cache/tools .cache/hf-assets artifacts
+      - name: Restore generated city, Phase 3B and loot assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/runtime_hf_cache
+            assets/phase3b
+            assets/items_and_consumables
+          key: checkpoint1-generated-assets-v1-${{ github.sha }}
+      - name: Restore Godot 4.3 imported resources
+        uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: godot43-imported-v3-${{ github.sha }}
+      - name: Restore Godot 4.3 executable
+        uses: actions/cache@v4
+        with:
+          path: .cache/godot
+          key: godot-4.3-linux-x64-v1
+      - name: Restore gltfpack tools
+        uses: actions/cache@v4
+        with:
+          path: .cache/tools
+          key: twin-city-tools-linux-v1
+      - name: Restore Hugging Face asset source cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/hf-assets
+          key: wilderness-hf-assets-v8-phase3b-monsters-loot-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py', 'ci/fetch_items_consumables.py') }}
+      - name: Restore approved mount models
+        uses: actions/cache@v4
+        with:
+          path: assets/mounts
+          key: phase5a-cc0-mounts-v3-saddle-${{ hashFiles('.github/workflows/checkpoint1-preview.yml', 'scripts/MountSystem.gd', 'scripts/HeroController.gd') }}
+      - name: Restore Phase 5A mobile UI assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/ui
+            assets/icons
+            assets/fonts
+          key: phase5a-mobile-ui-assets-v10-gold-svg-eight-menus
+      - name: Verify restored Godot and imported-resource cache
+        run: |
+          set -euo pipefail
+          test -x "$GODOT_BIN"
+          "$GODOT_BIN" --version
+          test -d .godot/imported
+          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+      - name: Download stage 1 asset preparation diagnostics
+        uses: actions/download-artifact@v4
+        with:
+          name: twin-city-asset-preparation-${{ github.run_number }}
+          path: artifacts
+      - name: Verify stage 1 diagnostic handoff
+        run: |
+          set -euo pipefail
+          test -s artifacts/items_consumables_assets.log
+          test -s artifacts/landmark_sources.txt
       - name: Godot 4.3 full-project GDScript Syntax Gate
         run: |
           set -euo pipefail
@@ -1182,6 +1254,236 @@ jobs:
           echo "PHASE5D_FINAL_VALIDATION_PASS=true"
           echo "VISUAL_POLISH_AND_CLEANUP_PASS=true"
 
+      - name: Test mount, equipment and capture three mounted animals in Twin City
+        env:
+          MOUNT_SHOWCASE: "1"
+          CI_CAPTURE: "1"
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout 900s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 res://scenes/TwinCity.tscn 2>&1 | tee artifacts/mount_showcase.log
+          grep -q "MOUNT_AND_EQUIP_TEST_PASS=true" artifacts/mount_showcase.log
+          grep -q "HERO_ASSASSIN_PRIMARY_MODEL_READY: classes=archer,oriental_assassin,ninja shared_rig=true" artifacts/mount_showcase.log
+          grep -q "HERO_ASSASSIN_ANIMATION_RUNTIME_READY: source=hero_assassin.glb native_player=true" artifacts/mount_showcase.log
+          grep -q "HERO_ASSASSIN_SKELETON_BONES:" artifacts/mount_showcase.log
+          grep -q "MOUNT_RIDER_BONE_POSE_APPLIED: thigh_knee_bones=" artifacts/mount_showcase.log
+          grep -q "MOUNT_SADDLE_HIP_ALIGNMENT:" artifacts/mount_showcase.log
+          grep -q "MOUNT_STAG_AABB_NORMALIZED_OK: maximum_dimension=2.5" artifacts/mount_showcase.log
+          grep -q "MOUNT_SHOWCASE_ALL_THREE_CAPTURES_COMPLETE" artifacts/mount_showcase.log
+          for kind in steed deer wolf; do
+            grep -Fq "MOUNT_MODEL_RUNTIME_READY: kind=$kind" artifacts/mount_showcase.log || { echo "::error::Mount runtime model did not load: $kind"; exit 1; }
+            grep -Fq "MOUNT_CLEARCOAT_PBR_READY: kind=$kind metallic=0.85 roughness=0.22 clearcoat=1.0" artifacts/mount_showcase.log || { echo "::error::Mount PBR regalia missing: $kind"; exit 1; }
+            grep -Fq "MOUNT_GPU_PARTICLES_READY: kind=$kind" artifacts/mount_showcase.log || { echo "::error::Mount GPU particles missing: $kind"; exit 1; }
+          done
+          for image in mount_showcase_steed.png mount_showcase_deer.png mount_showcase_wolf.png; do
+            test -s "artifacts/$image"
+            size=$(stat -c%s "artifacts/$image")
+            [ "$size" -gt 15000 ] || { echo "::error::Mount preview too small: $image ($size bytes)"; exit 1; }
+          done
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|MOUNT_AND_EQUIP_TEST_PASS=false|MOUNT_SHOWCASE_CAPTURE_FAILED|MOUNT_SHOWCASE_MOUNT_FAILED" artifacts/mount_showcase.log
+
+      - name: Capture four Phase 5B simulated-player visual proofs
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s "-screen 0 960x540x24" timeout 240s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 960x540 --script res://ci/phase5b_visual_proofs.gd 2>&1 | tee artifacts/phase5b_visual_proofs.log
+          for image in phase5b_twin_city_crowd.png phase5b_auras_and_mounts.png phase5b_sub_cities.png phase5b_wild_hunters.png; do
+            test -s "artifacts/$image" || { echo "::error::Missing Phase 5B visual proof: $image"; exit 1; }
+            size=$(stat -c%s "artifacts/$image")
+            [ "$size" -gt 15000 ] || { echo "::error::Phase 5B visual proof too small: $image ($size bytes)"; exit 1; }
+            signature=$(od -An -tx1 -N8 "artifacts/$image" | tr -d ' \\n')
+            [ "$signature" = "89504e470d0a1a0a" ] || { echo "::error::Invalid PNG signature: $image"; exit 1; }
+          done
+          grep -q "PHASE5B_VISUAL_PROOFS_PASS=true" artifacts/phase5b_visual_proofs.log
+          ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_VISUAL_PROOFS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_visual_proofs.log
+      - name: Upload Phase 5B Twin City crowd PNG
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5b-twin-city-crowd-${{ github.run_number }}
+          path: artifacts/phase5b_twin_city_crowd.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Phase 5B auras and mounts PNG
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5b-auras-and-mounts-${{ github.run_number }}
+          path: artifacts/phase5b_auras_and_mounts.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Phase 5B sub-cities PNG
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5b-sub-cities-${{ github.run_number }}
+          path: artifacts/phase5b_sub_cities.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Phase 5B wilderness hunters PNG
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5b-wild-hunters-${{ github.run_number }}
+          path: artifacts/phase5b_wild_hunters.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload three mount showcase PNGs and test logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mount-showcase-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            artifacts/mount_showcase_steed.png
+                        artifacts/mount_showcase_deer.png
+            artifacts/mount_showcase_wolf.png
+            artifacts/mobile_hud_inventory_preview.png
+            artifacts/mobile_hud_character_preview.png
+            artifacts/mount_showcase.log
+            artifacts/syntax_gate.log
+            artifacts/monsters_and_wings_test.log
+            artifacts/phase5b_simulated_players_test.log
+            artifacts/settings_functional_test.log
+            artifacts/hero_animation_build.log
+            artifacts/mobile_hud_preview.log
+            artifacts/phase5d_dress_rehearsal.log
+            artifacts/phase5d_size_gate.log
+            artifacts/godot.log
+      - name: Verify all six captures and checkpoint markers
+        run: |
+          set -euo pipefail
+          for image in twin_city_overview.png twin_city_palace.png twin_city_ne_pagoda.png twin_city_nw_quest_hall.png twin_city_se_tea_house.png twin_city_sw_blacksmith.png; do test -s "artifacts/$image"; done
+          test -s artifacts/landmark_sources.txt
+          grep -q "CHECKPOINT1_UNIFIED_DIRT_GROUND_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_COBBLESTONE_PLAZA_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_COBBLE_RUNTIME_IMAGE_TEXTURES_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_CITY_WALL_PIECES_OK: 108 pieces" artifacts/godot.log
+          grep -q "CHECKPOINT1_MOAT_WIDTH_OK: 18m continuous ring" artifacts/godot.log
+          grep -q "CHECKPOINT1_FOUR_BRIDGES_OK: north south east west" artifacts/godot.log
+          grep -q "CHECKPOINT1_FULL_GROUND_NO_GREEN_GAPS_OK: 320x320m" artifacts/godot.log
+          grep -q "CHECKPOINT1_IMPERIAL_PALACE_RESOURCE_OK: imported PackedScene" artifacts/godot.log
+          grep -q "CHECKPOINT1_GROUND_GREEN_MATERIAL_OVERRIDE_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_TEA_HOUSE_DECOR_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_EASTERN_GATE_GLTF_APPEND_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_BLACKSMITH_RESOURCE_OK: imported PackedScene" artifacts/godot.log
+          grep -q "CHECKPOINT1_BLACKSMITH_GODOT_IMPORT_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_BLACKSMITH_GLTF_APPEND_OK: open-front forge width=14m rotation=0deg" artifacts/godot.log
+          grep -q "pink-roof candidate excluded" artifacts/godot.log
+          grep -q "CHECKPOINT1_ALL_SIX_CAPTURES_COMPLETE" artifacts/godot.log
+          grep -q "CHECKPOINT2_ALL_SIX_CAPTURES_COMPLETE" artifacts/godot.log
+          grep -q "CHECKPOINT2_ALL_MASS_AABB_VALIDATED" artifacts/godot.log
+          grep -q "CHECKPOINT2_NORTHERN_RIDGE_CONNECTED: two overlapping rows" artifacts/godot.log
+          grep -q "CHECKPOINT2_HORIZON_FOG_OK: fog disabled; ambient=0.12 sun=0.52 exposure=0.92" artifacts/godot.log
+          grep -q "CHECKPOINT2_RIVER_VALLEY_RESERVED: winding 30m corridor" artifacts/godot.log
+          grep -q "CHECKPOINT2_FOUR_BRIDGE_PATHS_OK: light dirt paths lead toward outer plateaus" artifacts/godot.log
+          grep -q "CHECKPOINT2_GRASS_GROUND_OK: 2200x2200m uv1_scale=65 albedo=0.62,0.78,0.45 mipmaps=generated preview_linear=true" artifacts/godot.log
+          grep -q "CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true" artifacts/godot.log
+          grep -q "CHECKPOINT2_FOUR_3D_PLATEAU_CLUSTERS_OK: 16 identical mountainside GLB masses; 4 per cluster; width=90-126m height=30-42m; leafy grass applied" artifacts/godot.log
+          grep -q "CHECKPOINT2_PERIMETER_RIDGES_CONNECTED_OK: 83 interlocking mountainside masses; east X=+1050 Z=-1050..+1050; west and south closed; visible_AABB_height=24-40m; north ridge unchanged" artifacts/godot.log
+          grep -q "CHECKPOINT2_BRIDGE_GRASS_TEXTURE_OK: continuous Leafy Grass ground exposed at all bridge exits" artifacts/godot.log
+          grep -q "CHECKPOINT2_NORTHERN_SUMMIT_SNOW_OK: subtle snow caps only on upper northern ridge" artifacts/godot.log
+          grep -q "CHECKPOINT2_APRON_SURFACE_AUDIT_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT3_FOUR_REAL_BRIDGES_OK: 4 HF GLB bridge instances" artifacts/godot.log
+          grep -q "CHECKPOINT3_RIVER_WIDTH_OK: 20m turquoise winding course" artifacts/godot.log
+          grep -q "CHECKPOINT3_RIVER_BANKS_OK: paired natural sandy shore ribbons" artifacts/godot.log
+          grep -q "CHECKPOINT3_WATERFALL_ASSETS_OK: 8 imported rock_face_01/02 cliff masses" artifacts/godot.log
+          grep -q "CHECKPOINT3_WATERFALL_CASCADE_OK: angle=60deg width=35m top_y=50m pool_y=0.12m" artifacts/godot.log
+          grep -q "CHECKPOINT3_PLUNGE_LAKE_OK: oval visual basin diameter=124m" artifacts/godot.log
+          grep -q "CHECKPOINT3_RIVER_OPEN_SOURCE_TO_MOUTH_OK: start=(-260,-718) 24m south lake outlet; end=(-420,950)" artifacts/godot.log
+          grep -q "CHECKPOINT3_RIVER_CLEARANCE_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT3_WATER_EDGE_ROCKS_OK: imported dark override rocks; roughness=0.92" artifacts/godot.log
+          grep -q "CHECKPOINT3_BRIDGE_AABB_PLACEMENT_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT4_TREE_DISTRIBUTION_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT4_COLORFUL_GROUNDCOVER_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT4_RURAL_COTTAGES_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT4_FLORA_BUILD_COMPLETE:" artifacts/godot.log
+          ! grep -vE '^[[:space:]]*#' scripts/WildernessFloraBuilder.gd | grep -E "BoxMesh|SphereMesh|CylinderMesh"
+          for image in wilderness_flora_overview.png wilderness_flora_giant_trees.png wilderness_flora_sakura_forest.png wilderness_flora_autumn_forest.png wilderness_flora_rural_cottages.png wilderness_flora_bridge_forest_cottages.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
+          for image in wilderness_river_overview.png wilderness_river_north_waterfall.png wilderness_river_east_bridge.png wilderness_river_south_bridge.png wilderness_river_west_bend.png wilderness_river_south_bank.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
+          grep -q "GODOT_RESOURCE_CLEANUP_COMPLETE:" artifacts/godot.log
+          for image in wilderness_overview.png wilderness_snowy_mountains.png wilderness_bridge_grass.png wilderness_eastern_plateau.png wilderness_western_plateau.png wilderness_south_plaza.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
+          grep -q "CHECKPOINT1_PALACE_PLATFORM_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_ROTATED_AABB_REJECTION_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_ROTATED_AABB_AUTO_OFFSET_OK:" artifacts/godot.log
+          grep -q "CHECKPOINT1_LANDMARK_OK: NE_PAGODA" artifacts/godot.log
+          grep -q "CHECKPOINT1_LANDMARK_OK: NW_QUEST_HALL" artifacts/godot.log
+          grep -q "CHECKPOINT1_LANDMARK_OK: SE_TEA_HOUSE" artifacts/godot.log
+          grep -q "CHECKPOINT1_LANDMARK_OK: SW_BLACKSMITH" artifacts/godot.log
+          for image in twin_city_overview.png twin_city_palace.png twin_city_ne_pagoda.png twin_city_nw_quest_hall.png twin_city_se_tea_house.png twin_city_sw_blacksmith.png; do grep -Fq "TWIN_CITY_CAPTURE_DONE: $image" artifacts/godot.log; done
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|TWIN_CITY_CAPTURE_FAILED|WILDERNESS_CAPTURE_FAILED|CHECKPOINT2_PROPORTION_REJECTED|CHECKPOINT2_BASE_ABOVE_GROUND|CHECKPOINT2_BASE_BURIAL_OUT_OF_RANGE|CHECKPOINT2_AABB_INVALID|LANDMARKS_PREVIEW_FAILED|GLB import failed|ARCHITECTURE_WHITELIST_VIOLATION" artifacts/godot.log
+
+
+  build-and-publish-apk:
+    name: Stage 3 — build, verify and publish Android APK
+    needs: syntax-and-preview
+    if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install CI runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 update
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates curl unzip xvfb xauth python3-venv python3-pip libgl1 libglx-mesa0 libegl1 libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 libasound2 libpulse0 libfontconfig1 libxkbcommon0
+          sudo rm -rf /var/lib/apt/lists/*
+          mkdir -p .cache/godot .cache/tools .cache/hf-assets artifacts
+      - name: Restore generated city, Phase 3B and loot assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/runtime_hf_cache
+            assets/phase3b
+            assets/items_and_consumables
+          key: checkpoint1-generated-assets-v1-${{ github.sha }}
+      - name: Restore Godot 4.3 imported resources
+        uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: godot43-imported-v3-${{ github.sha }}
+      - name: Restore Godot 4.3 executable
+        uses: actions/cache@v4
+        with:
+          path: .cache/godot
+          key: godot-4.3-linux-x64-v1
+      - name: Restore gltfpack tools
+        uses: actions/cache@v4
+        with:
+          path: .cache/tools
+          key: twin-city-tools-linux-v1
+      - name: Restore Hugging Face asset source cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/hf-assets
+          key: wilderness-hf-assets-v8-phase3b-monsters-loot-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py', 'ci/fetch_items_consumables.py') }}
+      - name: Restore approved mount models
+        uses: actions/cache@v4
+        with:
+          path: assets/mounts
+          key: phase5a-cc0-mounts-v3-saddle-${{ hashFiles('.github/workflows/checkpoint1-preview.yml', 'scripts/MountSystem.gd', 'scripts/HeroController.gd') }}
+      - name: Restore Phase 5A mobile UI assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/ui
+            assets/icons
+            assets/fonts
+          key: phase5a-mobile-ui-assets-v10-gold-svg-eight-menus
+      - name: Verify restored Godot and imported-resource cache
+        run: |
+          set -euo pipefail
+          test -x "$GODOT_BIN"
+          "$GODOT_BIN" --version
+          test -d .godot/imported
+          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+      - name: Download stage 1 Godot import diagnostics
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint1-import-debug-${{ github.run_number }}
+          path: artifacts
       - name: Cache Godot 4.3 Android export templates
         if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
         uses: actions/cache@v4
@@ -1522,177 +1824,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Test mount, equipment and capture three mounted animals in Twin City
-        env:
-          MOUNT_SHOWCASE: "1"
-          CI_CAPTURE: "1"
-        run: |
-          set -euo pipefail
-          export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 900s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 res://scenes/TwinCity.tscn 2>&1 | tee artifacts/mount_showcase.log
-          grep -q "MOUNT_AND_EQUIP_TEST_PASS=true" artifacts/mount_showcase.log
-          grep -q "HERO_ASSASSIN_PRIMARY_MODEL_READY: classes=archer,oriental_assassin,ninja shared_rig=true" artifacts/mount_showcase.log
-          grep -q "HERO_ASSASSIN_ANIMATION_RUNTIME_READY: source=hero_assassin.glb native_player=true" artifacts/mount_showcase.log
-          grep -q "HERO_ASSASSIN_SKELETON_BONES:" artifacts/mount_showcase.log
-          grep -q "MOUNT_RIDER_BONE_POSE_APPLIED: thigh_knee_bones=" artifacts/mount_showcase.log
-          grep -q "MOUNT_SADDLE_HIP_ALIGNMENT:" artifacts/mount_showcase.log
-          grep -q "MOUNT_STAG_AABB_NORMALIZED_OK: maximum_dimension=2.5" artifacts/mount_showcase.log
-          grep -q "MOUNT_SHOWCASE_ALL_THREE_CAPTURES_COMPLETE" artifacts/mount_showcase.log
-          for kind in steed deer wolf; do
-            grep -Fq "MOUNT_MODEL_RUNTIME_READY: kind=$kind" artifacts/mount_showcase.log || { echo "::error::Mount runtime model did not load: $kind"; exit 1; }
-            grep -Fq "MOUNT_CLEARCOAT_PBR_READY: kind=$kind metallic=0.85 roughness=0.22 clearcoat=1.0" artifacts/mount_showcase.log || { echo "::error::Mount PBR regalia missing: $kind"; exit 1; }
-            grep -Fq "MOUNT_GPU_PARTICLES_READY: kind=$kind" artifacts/mount_showcase.log || { echo "::error::Mount GPU particles missing: $kind"; exit 1; }
-          done
-          for image in mount_showcase_steed.png mount_showcase_deer.png mount_showcase_wolf.png; do
-            test -s "artifacts/$image"
-            size=$(stat -c%s "artifacts/$image")
-            [ "$size" -gt 15000 ] || { echo "::error::Mount preview too small: $image ($size bytes)"; exit 1; }
-          done
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|MOUNT_AND_EQUIP_TEST_PASS=false|MOUNT_SHOWCASE_CAPTURE_FAILED|MOUNT_SHOWCASE_MOUNT_FAILED" artifacts/mount_showcase.log
-
-      - name: Capture four Phase 5B simulated-player visual proofs
-        run: |
-          set -euo pipefail
-          export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a -s "-screen 0 960x540x24" timeout 240s "$GODOT_BIN" --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 960x540 --script res://ci/phase5b_visual_proofs.gd 2>&1 | tee artifacts/phase5b_visual_proofs.log
-          for image in phase5b_twin_city_crowd.png phase5b_auras_and_mounts.png phase5b_sub_cities.png phase5b_wild_hunters.png; do
-            test -s "artifacts/$image" || { echo "::error::Missing Phase 5B visual proof: $image"; exit 1; }
-            size=$(stat -c%s "artifacts/$image")
-            [ "$size" -gt 15000 ] || { echo "::error::Phase 5B visual proof too small: $image ($size bytes)"; exit 1; }
-            signature=$(od -An -tx1 -N8 "artifacts/$image" | tr -d ' \\n')
-            [ "$signature" = "89504e470d0a1a0a" ] || { echo "::error::Invalid PNG signature: $image"; exit 1; }
-          done
-          grep -q "PHASE5B_VISUAL_PROOFS_PASS=true" artifacts/phase5b_visual_proofs.log
-          ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_VISUAL_PROOFS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_visual_proofs.log
-      - name: Upload Phase 5B Twin City crowd PNG
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase5b-twin-city-crowd-${{ github.run_number }}
-          path: artifacts/phase5b_twin_city_crowd.png
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload Phase 5B auras and mounts PNG
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase5b-auras-and-mounts-${{ github.run_number }}
-          path: artifacts/phase5b_auras_and_mounts.png
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload Phase 5B sub-cities PNG
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase5b-sub-cities-${{ github.run_number }}
-          path: artifacts/phase5b_sub_cities.png
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload Phase 5B wilderness hunters PNG
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase5b-wild-hunters-${{ github.run_number }}
-          path: artifacts/phase5b_wild_hunters.png
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload three mount showcase PNGs and test logs only
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mount-showcase-${{ github.run_number }}
-          if-no-files-found: warn
-          retention-days: 14
-          path: |
-            artifacts/mount_showcase_steed.png
-                        artifacts/mount_showcase_deer.png
-            artifacts/mount_showcase_wolf.png
-            artifacts/mobile_hud_inventory_preview.png
-            artifacts/mobile_hud_character_preview.png
-            artifacts/mount_showcase.log
-            artifacts/syntax_gate.log
-            artifacts/monsters_and_wings_test.log
-            artifacts/phase5b_simulated_players_test.log
-            artifacts/settings_functional_test.log
-            artifacts/hero_animation_build.log
-            artifacts/mobile_hud_preview.log
-            artifacts/phase5d_dress_rehearsal.log
-            artifacts/phase5d_size_gate.log
-            artifacts/godot.log
-      - name: Verify all six captures and checkpoint markers
-        run: |
-          set -euo pipefail
-          for image in twin_city_overview.png twin_city_palace.png twin_city_ne_pagoda.png twin_city_nw_quest_hall.png twin_city_se_tea_house.png twin_city_sw_blacksmith.png; do test -s "artifacts/$image"; done
-          test -s artifacts/landmark_sources.txt
-          grep -q "CHECKPOINT1_UNIFIED_DIRT_GROUND_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_COBBLESTONE_PLAZA_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_COBBLE_RUNTIME_IMAGE_TEXTURES_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_CITY_WALL_PIECES_OK: 108 pieces" artifacts/godot.log
-          grep -q "CHECKPOINT1_MOAT_WIDTH_OK: 18m continuous ring" artifacts/godot.log
-          grep -q "CHECKPOINT1_FOUR_BRIDGES_OK: north south east west" artifacts/godot.log
-          grep -q "CHECKPOINT1_FULL_GROUND_NO_GREEN_GAPS_OK: 320x320m" artifacts/godot.log
-          grep -q "CHECKPOINT1_IMPERIAL_PALACE_RESOURCE_OK: imported PackedScene" artifacts/godot.log
-          grep -q "CHECKPOINT1_GROUND_GREEN_MATERIAL_OVERRIDE_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_TEA_HOUSE_DECOR_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_EASTERN_GATE_GLTF_APPEND_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_BLACKSMITH_RESOURCE_OK: imported PackedScene" artifacts/godot.log
-          grep -q "CHECKPOINT1_BLACKSMITH_GODOT_IMPORT_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_BLACKSMITH_GLTF_APPEND_OK: open-front forge width=14m rotation=0deg" artifacts/godot.log
-          grep -q "pink-roof candidate excluded" artifacts/godot.log
-          grep -q "CHECKPOINT1_ALL_SIX_CAPTURES_COMPLETE" artifacts/godot.log
-          grep -q "CHECKPOINT2_ALL_SIX_CAPTURES_COMPLETE" artifacts/godot.log
-          grep -q "CHECKPOINT2_ALL_MASS_AABB_VALIDATED" artifacts/godot.log
-          grep -q "CHECKPOINT2_NORTHERN_RIDGE_CONNECTED: two overlapping rows" artifacts/godot.log
-          grep -q "CHECKPOINT2_HORIZON_FOG_OK: fog disabled; ambient=0.12 sun=0.52 exposure=0.92" artifacts/godot.log
-          grep -q "CHECKPOINT2_RIVER_VALLEY_RESERVED: winding 30m corridor" artifacts/godot.log
-          grep -q "CHECKPOINT2_FOUR_BRIDGE_PATHS_OK: light dirt paths lead toward outer plateaus" artifacts/godot.log
-          grep -q "CHECKPOINT2_GRASS_GROUND_OK: 2200x2200m uv1_scale=65 albedo=0.62,0.78,0.45 mipmaps=generated preview_linear=true" artifacts/godot.log
-          grep -q "CHECKPOINT2_PREVIEW_SHADOWS_DISABLED: true" artifacts/godot.log
-          grep -q "CHECKPOINT2_FOUR_3D_PLATEAU_CLUSTERS_OK: 16 identical mountainside GLB masses; 4 per cluster; width=90-126m height=30-42m; leafy grass applied" artifacts/godot.log
-          grep -q "CHECKPOINT2_PERIMETER_RIDGES_CONNECTED_OK: 83 interlocking mountainside masses; east X=+1050 Z=-1050..+1050; west and south closed; visible_AABB_height=24-40m; north ridge unchanged" artifacts/godot.log
-          grep -q "CHECKPOINT2_BRIDGE_GRASS_TEXTURE_OK: continuous Leafy Grass ground exposed at all bridge exits" artifacts/godot.log
-          grep -q "CHECKPOINT2_NORTHERN_SUMMIT_SNOW_OK: subtle snow caps only on upper northern ridge" artifacts/godot.log
-          grep -q "CHECKPOINT2_APRON_SURFACE_AUDIT_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT3_FOUR_REAL_BRIDGES_OK: 4 HF GLB bridge instances" artifacts/godot.log
-          grep -q "CHECKPOINT3_RIVER_WIDTH_OK: 20m turquoise winding course" artifacts/godot.log
-          grep -q "CHECKPOINT3_RIVER_BANKS_OK: paired natural sandy shore ribbons" artifacts/godot.log
-          grep -q "CHECKPOINT3_WATERFALL_ASSETS_OK: 8 imported rock_face_01/02 cliff masses" artifacts/godot.log
-          grep -q "CHECKPOINT3_WATERFALL_CASCADE_OK: angle=60deg width=35m top_y=50m pool_y=0.12m" artifacts/godot.log
-          grep -q "CHECKPOINT3_PLUNGE_LAKE_OK: oval visual basin diameter=124m" artifacts/godot.log
-          grep -q "CHECKPOINT3_RIVER_OPEN_SOURCE_TO_MOUTH_OK: start=(-260,-718) 24m south lake outlet; end=(-420,950)" artifacts/godot.log
-          grep -q "CHECKPOINT3_RIVER_CLEARANCE_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT3_WATER_EDGE_ROCKS_OK: imported dark override rocks; roughness=0.92" artifacts/godot.log
-          grep -q "CHECKPOINT3_BRIDGE_AABB_PLACEMENT_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT4_TREE_DISTRIBUTION_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT4_COLORFUL_GROUNDCOVER_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT4_RURAL_COTTAGES_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT4_FLORA_BUILD_COMPLETE:" artifacts/godot.log
-          ! grep -vE '^[[:space:]]*#' scripts/WildernessFloraBuilder.gd | grep -E "BoxMesh|SphereMesh|CylinderMesh"
-          for image in wilderness_flora_overview.png wilderness_flora_giant_trees.png wilderness_flora_sakura_forest.png wilderness_flora_autumn_forest.png wilderness_flora_rural_cottages.png wilderness_flora_bridge_forest_cottages.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
-          for image in wilderness_river_overview.png wilderness_river_north_waterfall.png wilderness_river_east_bridge.png wilderness_river_south_bridge.png wilderness_river_west_bend.png wilderness_river_south_bank.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
-          grep -q "GODOT_RESOURCE_CLEANUP_COMPLETE:" artifacts/godot.log
-          for image in wilderness_overview.png wilderness_snowy_mountains.png wilderness_bridge_grass.png wilderness_eastern_plateau.png wilderness_western_plateau.png wilderness_south_plaza.png; do test -s "artifacts/$image"; grep -Fq "WILDERNESS_CAPTURE_DONE: $image" artifacts/godot.log; done
-          grep -q "CHECKPOINT1_PALACE_PLATFORM_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_ROTATED_AABB_REJECTION_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_ROTATED_AABB_AUTO_OFFSET_OK:" artifacts/godot.log
-          grep -q "CHECKPOINT1_LANDMARK_OK: NE_PAGODA" artifacts/godot.log
-          grep -q "CHECKPOINT1_LANDMARK_OK: NW_QUEST_HALL" artifacts/godot.log
-          grep -q "CHECKPOINT1_LANDMARK_OK: SE_TEA_HOUSE" artifacts/godot.log
-          grep -q "CHECKPOINT1_LANDMARK_OK: SW_BLACKSMITH" artifacts/godot.log
-          for image in twin_city_overview.png twin_city_palace.png twin_city_ne_pagoda.png twin_city_nw_quest_hall.png twin_city_se_tea_house.png twin_city_sw_blacksmith.png; do grep -Fq "TWIN_CITY_CAPTURE_DONE: $image" artifacts/godot.log; done
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|TWIN_CITY_CAPTURE_FAILED|WILDERNESS_CAPTURE_FAILED|CHECKPOINT2_PROPORTION_REJECTED|CHECKPOINT2_BASE_ABOVE_GROUND|CHECKPOINT2_BASE_BURIAL_OUT_OF_RANGE|CHECKPOINT2_AABB_INVALID|LANDMARKS_PREVIEW_FAILED|GLB import failed|ARCHITECTURE_WHITELIST_VIOLATION" artifacts/godot.log
-
-  publish-android-prerelease:
-    name: Publish signed Android APK pre-release
-    needs: render-checkpoint1
-    if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - name: Download validated APK artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: NewConquerOffline-apk-${{ github.run_number }}
-          path: artifacts
       - name: Create GitHub pre-release with APK
         uses: softprops/action-gh-release@v2
         with:
