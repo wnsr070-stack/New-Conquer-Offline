@@ -3,6 +3,7 @@ extends SceneTree
 var failures: Array[String] = []
 var checked: int = 0
 const EXCLUDED_GENERATED_DIRS := [".git", ".godot", ".cache", ".venv"]
+const ASSET_LOADER_SCRIPT := preload("res://scripts/AssetLoader.gd")
 
 func _initialize() -> void:
 	call_deferred("_validate_all_scripts")
@@ -57,7 +58,7 @@ func _scan_directory(directory_path: String) -> bool:
 
 func _finish_with_cleanup(exit_code: int) -> void:
 	_clear_autoload_runtime_references()
-	AssetLoader.clear_cached_prototypes()
+	ASSET_LOADER_SCRIPT.clear_cached_prototypes()
 	await _free_root_children()
 	failures.clear()
 	checked = 0
