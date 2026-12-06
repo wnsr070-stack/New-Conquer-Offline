@@ -1,8 +1,8 @@
 extends RefCounted
 class_name JDungeonTwinCityBuilder
 
-const WORLD_SCENE := "res://assets/imported_world/jdungeon3d/scenes/maps/coast/Coast.tscn"
-const MODEL_ROOT := "res://assets/imported_world/jdungeon3d/assets/models/"
+const WORLD_SCENE := "res://assets/world_clean/Coast.tscn"
+const MODEL_ROOT := "res://assets/world_clean/assets/models/"
 const CITY_SIZE := 220.0
 const WORLD_SIZE := 2048.0
 const BUILDINGS := [
