@@ -73,7 +73,10 @@ var _load_all_chunks: bool = false
 
 @export_group("Debug")
 @export var debug_enabled: bool = false
-@export_tool_button("debug info", "Debug") var debug_action = debugAll
+@export var debug_action: bool = false:
+	set(value):
+		if value:
+			debugAll()
 
 var chunk_lookup: Dictionary = {}
 var loaded_nodes_by_uid: Dictionary = {}
