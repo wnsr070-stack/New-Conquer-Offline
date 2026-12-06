@@ -1,12 +1,12 @@
 [gd_scene load_steps=14 format=3 uid="uid://bt7hseynikewq"]
 
-[ext_resource type="PackedScene" uid="uid://cqwv8qsyohma4" path="res://scenes/player/Player.tscn" id="1_sv0vd"]
-[ext_resource type="PackedScene" uid="uid://6ujxb4xlfsvf" path="res://components/component_list/ComponentList.tscn" id="1_wphvy"]
-[ext_resource type="PackedScene" uid="uid://dk3s35dwmklbb" path="res://components/map/respawn_component/RespawnComponent.tscn" id="2_6rdoh"]
-[ext_resource type="PackedScene" uid="uid://355it4y74uxw" path="res://scenes/maps/coast/CoastModel.tscn" id="3_wldb8"]
-[ext_resource type="Shader" path="res://shaders/Water.gdshader" id="3_wm1yi"]
-[ext_resource type="PackedScene" uid="uid://d2hrillew8rlk" path="res://scenes/items/quest/kelp/Kelp.tscn" id="4_p11iw"]
-[ext_resource type="PackedScene" uid="uid://0ssul17mr63j" path="res://scenes/enemies/mushroomdog/Mushroomdog.tscn" id="5_nvjjd"]
+[ext_resource type="PackedScene" uid="uid://cqwv8qsyohma4" path="res://assets/world_clean/scenes/player/Player.tscn" id="1_sv0vd"]
+[ext_resource type="PackedScene" uid="uid://6ujxb4xlfsvf" path="res://assets/world_clean/components/component_list/ComponentList.tscn" id="1_wphvy"]
+[ext_resource type="PackedScene" uid="uid://dk3s35dwmklbb" path="res://assets/world_clean/components/map/respawn_component/RespawnComponent.tscn" id="2_6rdoh"]
+[ext_resource type="PackedScene" uid="uid://355it4y74uxw" path="res://assets/world_clean/scenes/maps/coast/CoastModel.tscn" id="3_wldb8"]
+[ext_resource type="Shader" path="res://assets/world_clean/shaders/Water.gdshader" id="3_wm1yi"]
+[ext_resource type="PackedScene" uid="uid://d2hrillew8rlk" path="res://assets/world_clean/scenes/items/quest/kelp/Kelp.tscn" id="4_p11iw"]
+[ext_resource type="PackedScene" uid="uid://0ssul17mr63j" path="res://assets/world_clean/scenes/enemies/mushroomdog/Mushroomdog.tscn" id="5_nvjjd"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_p44tw"]
 sky_top_color = Color(0.52549, 0.737255, 0.92549, 1)

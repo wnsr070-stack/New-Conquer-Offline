@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3 uid="uid://h24uesq3jwr8"]
 
-[ext_resource type="PackedScene" uid="uid://b5lwk4plbr6ld" path="res://assets/models/enemies/mushroomdog/MushroomdogModel.glb" id="1_kpvaq"]
+[ext_resource type="PackedScene" uid="uid://b5lwk4plbr6ld" path="res://assets/world_clean/assets/models/enemies/mushroomdog/MushroomdogModel.glb" id="1_kpvaq"]
 
 [node name="MushroomdogModel" instance=ExtResource("1_kpvaq")]
 

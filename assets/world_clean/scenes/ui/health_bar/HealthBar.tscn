@@ -1,8 +1,8 @@
 [gd_scene load_steps=5 format=3 uid="uid://bxpq3pehfwvmq"]
 
 [ext_resource type="Script" path="res://scenes/ui/health_bar/HealthBar.gd" id="1_mlli6"]
-[ext_resource type="Texture2D" uid="uid://7c0d2qjbf8yg" path="res://assets/ui/healthbar/scaled/BarGlass.png" id="2_fbcdd"]
-[ext_resource type="Texture2D" uid="uid://dguocpjsk6147" path="res://assets/ui/healthbar/scaled/GreenBar.png" id="3_c3v0g"]
+[ext_resource type="Texture2D" uid="uid://7c0d2qjbf8yg" path="res://assets/world_clean/assets/ui/healthbar/scaled/BarGlass.png" id="2_fbcdd"]
+[ext_resource type="Texture2D" uid="uid://dguocpjsk6147" path="res://assets/world_clean/assets/ui/healthbar/scaled/GreenBar.png" id="3_c3v0g"]
 
 [sub_resource type="ViewportTexture" id="ViewportTexture_d4vop"]
 viewport_path = NodePath("SubViewport")

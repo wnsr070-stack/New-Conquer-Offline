@@ -19,9 +19,11 @@ func _measure_world() -> void:
     root.add_child(instance)
     await process_frame
     await process_frame
-    var bounds_min := Vector3(INF, INF, INF)
-    var bounds_max := Vector3(-INF, -INF, -INF)
-    var visual_count := _collect_bounds(instance, bounds_min, bounds_max)
+    var acc := {"min": Vector3(INF, INF, INF), "max": Vector3(-INF, -INF, -INF), "count": 0}
+    _collect_bounds(instance, acc)
+    var bounds_min: Vector3 = acc["min"]
+    var bounds_max: Vector3 = acc["max"]
+    var visual_count: int = int(acc["count"])
     if visual_count <= 0:
         push_error("WORLD_BOUNDS_NO_VISUAL_INSTANCES_FOUND")
         quit(1)
@@ -34,8 +36,7 @@ func _measure_world() -> void:
         " VisualInstances=", visual_count)
     quit(0)
 
-func _collect_bounds(node: Node, initial_min: Vector3, initial_max: Vector3) -> int:
-    var count := 0
+func _collect_bounds(node: Node, acc: Dictionary) -> void:
     if node is VisualInstance3D:
         var visual := node as VisualInstance3D
         var aabb := visual.get_aabb()
@@ -47,13 +48,16 @@ func _collect_bounds(node: Node, initial_min: Vector3, initial_max: Vector3) -> 
                     aabb.position.z + (aabb.size.z if (corner_index & 4) != 0 else 0.0)
                 )
                 var world_point := visual.global_transform * corner
-                initial_min.x = minf(initial_min.x, world_point.x)
-                initial_min.y = minf(initial_min.y, world_point.y)
-                initial_min.z = minf(initial_min.z, world_point.z)
-                initial_max.x = maxf(initial_max.x, world_point.x)
-                initial_max.y = maxf(initial_max.y, world_point.y)
-                initial_max.z = maxf(initial_max.z, world_point.z)
-            count += 1
+                var lo: Vector3 = acc["min"]
+                var hi: Vector3 = acc["max"]
+                lo.x = minf(lo.x, world_point.x)
+                lo.y = minf(lo.y, world_point.y)
+                lo.z = minf(lo.z, world_point.z)
+                hi.x = maxf(hi.x, world_point.x)
+                hi.y = maxf(hi.y, world_point.y)
+                hi.z = maxf(hi.z, world_point.z)
+                acc["min"] = lo
+                acc["max"] = hi
+            acc["count"] = int(acc["count"]) + 1
     for child in node.get_children():
-        count += _collect_bounds(child, initial_min, initial_max)
-    return count
+        _collect_bounds(child, acc)
