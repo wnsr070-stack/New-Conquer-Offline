@@ -41,7 +41,12 @@ static func _build_model_files() -> Dictionary:
 		var model_path := String(definition.get("model_file", ""))
 		if not monster_id.is_empty() and not model_path.is_empty():
 			result[monster_id] = model_path
+	# The 21-entry validation catalog is 16 normal monsters, four major
+	# world bosses, and the Reborn quest boss. Mushroom King remains available
+	# through BOSS_MODEL_FILES for runtime spawning but is not in this catalog.
 	for definition in TABLE.WORLD_BOSSES:
+		if not bool(definition.get("is_major_boss", false)):
+			continue
 		var boss_id := String(definition.get("id", ""))
 		var boss_path := String(BOSS_MODEL_FILES.get(boss_id, ""))
 		if not boss_id.is_empty() and not boss_path.is_empty():
