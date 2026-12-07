@@ -324,9 +324,9 @@ func _parse_line(line: String) -> Dictionary:
 		"uid": parts[0],
 		"scene": parts[1].strip_edges().trim_prefix("\"").trim_suffix("\""),
 		"parent_uid": "",
-		"position": Variant.parse_vector3(parts[2]),
-		"rotation": Variant.parse_vector3(parts[3]),
-		"scale": Variant.parse_vector3(parts[4]),
+		"position": load("res://addons/open-world-database/src/node_utils.gd").parse_vector3(parts[2]),
+		"rotation": load("res://addons/open-world-database/src/node_utils.gd").parse_vector3(parts[3]),
+		"scale": load("res://addons/open-world-database/src/node_utils.gd").parse_vector3(parts[4]),
 		"size": parts[5].to_float(),
 		"properties": _parse_properties(parts[6] if parts.size() > 6 else "{}")
 	}

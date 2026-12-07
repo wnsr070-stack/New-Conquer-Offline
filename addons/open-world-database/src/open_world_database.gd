@@ -551,7 +551,7 @@ func debugAll():
 	print(multiplayer.get_unique_id(), ": Current threshold_ratio: ", _threshold_ratio)
 	print(multiplayer.get_unique_id(), ": Current chunk_load_range: ", _chunk_load_range)
 	print(multiplayer.get_unique_id(), ": Batch processing enabled: ", batch_processing_enabled)
-	print(multiplayer.get_unique_id(), ": Variant instance: ", syncer != null)
+	print(multiplayer.get_unique_id(), ": Syncer instance: ", syncer != null)
 
 func _notification(what: int) -> void:
 	if Engine.is_editor_hint():

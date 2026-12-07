@@ -17,7 +17,7 @@ var batch_callback_registered: bool = false
 
 var _syncer_notified_entities: Dictionary = {}
 var _autonomous_chunk_management: bool = true
-var _current_network_mode: Variant.NetworkMode = OWDBNetworkMode.HOST
+var _current_network_mode: int = OWDBNetworkMode.HOST
 var _load_all_chunks_mode: bool = false
 
 func _init(open_world_database: Variant):
@@ -36,7 +36,7 @@ func reset():
 	_load_all_chunks_mode = false
 	batch_callback_registered = false
 
-func set_network_mode(mode: Variant.NetworkMode):
+func set_network_mode(mode: int):
 	_current_network_mode = mode
 	owdb.debug("ChunkManager: Network mode set to ", mode)
 
@@ -167,7 +167,7 @@ func unregister_position(position_id: String):
 	
 	owdb.debug("ChunkManager: Unregistered OWDBPosition with ID: ", position_id)
 
-func is_chunk_loaded(size_cat: Variant.Size, chunk_pos: Vector2i) -> bool:
+func is_chunk_loaded(size_cat: int, chunk_pos: Vector2i) -> bool:
 	if size_cat == OWDBSize.ALWAYS_LOADED:
 		return true
 	
@@ -228,7 +228,7 @@ func update_position_chunks(position_id: String, position: Vector3):
 			owdb.batch_processor.add_batch_complete_callback(_on_batch_complete)
 			batch_callback_registered = true
 
-func _calculate_required_chunks_for_size(size: Variant.Size, position: Vector3) -> Dictionary:
+func _calculate_required_chunks_for_size(size: int, position: Vector3) -> Dictionary:
 	var chunk_size = owdb._chunk_sizes[size]
 	var center_chunk = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(position, chunk_size)
 	
@@ -240,7 +240,7 @@ func _calculate_required_chunks_for_size(size: Variant.Size, position: Vector3) 
 	
 	return required_chunks
 
-func _add_chunk_requirement(size: Variant.Size, chunk_pos: Vector2i, position_id: String):
+func _add_chunk_requirement(size: int, chunk_pos: Vector2i, position_id: String):
 	var chunk_key = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_key(size, chunk_pos)
 	
 	if not chunk_requirements.has(chunk_key):
@@ -250,7 +250,7 @@ func _add_chunk_requirement(size: Variant.Size, chunk_pos: Vector2i, position_id
 	
 	chunk_requirements[chunk_key][position_id] = true
 
-func _remove_chunk_requirement(size: Variant.Size, chunk_pos: Vector2i, position_id: String):
+func _remove_chunk_requirement(size: int, chunk_pos: Vector2i, position_id: String):
 	var chunk_key = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_key(size, chunk_pos)
 	
 	if not chunk_requirements.has(chunk_key):
@@ -353,7 +353,7 @@ func _trigger_peer_visibility_update(peer_id: int):
 	owdb.syncer._update_single_peer_visibility(peer_id)
 	owdb.debug("Triggered visibility update for peer: ", peer_id)
 
-func _queue_chunk_operation(size: Variant.Size, chunk_pos: Vector2i, operation: String):
+func _queue_chunk_operation(size: int, chunk_pos: Vector2i, operation: String):
 	var chunk_key = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_key(size, chunk_pos)
 	pending_chunk_operations[chunk_key] = operation
 	
@@ -368,7 +368,7 @@ func _ensure_always_loaded_chunk():
 		_load_chunk(OWDBSize.ALWAYS_LOADED, always_loaded_chunk)
 		loaded_chunks[OWDBSize.ALWAYS_LOADED][always_loaded_chunk] = true
 
-func _load_chunk(size: Variant.Size, chunk_pos: Vector2i):
+func _load_chunk(size: int, chunk_pos: Vector2i):
 	if not owdb.chunk_lookup.has(size) or not owdb.chunk_lookup[size].has(chunk_pos):
 		return
 	
@@ -376,7 +376,7 @@ func _load_chunk(size: Variant.Size, chunk_pos: Vector2i):
 	for uid in node_uids:
 		owdb.batch_processor.load_node(uid)
 
-func _unload_chunk(size: Variant.Size, chunk_pos: Vector2i):
+func _unload_chunk(size: int, chunk_pos: Vector2i):
 	if size == OWDBSize.ALWAYS_LOADED:
 		return
 		

@@ -83,7 +83,7 @@ static func get_valid_node_uid(node: Node) -> String:
 		return ""
 	return node.get_meta("_owd_uid", "")
 
-static func get_chunk_key(size: Variant.Size, chunk_pos: Vector2i) -> Vector3:
+static func get_chunk_key(size: int, chunk_pos: Vector2i) -> Vector3:
 	return Vector3(size, chunk_pos.x, chunk_pos.y)
 
 static func get_chunk_position(position: Vector3, chunk_size: float) -> Vector2i:

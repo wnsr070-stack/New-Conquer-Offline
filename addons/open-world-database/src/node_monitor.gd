@@ -50,7 +50,7 @@ func create_node_info(node: Node, force_recalculate_size: bool = false) -> Dicti
 		"position": Vector3.ZERO,
 		"rotation": Vector3.ZERO,
 		"scale": Vector3.ONE,
-		"size": Variant.calculate_node_size(node, force_recalculate_size),
+		"size": load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(node, force_recalculate_size),
 		"parent_uid": "",
 		"properties": {}
 	}
@@ -165,7 +165,7 @@ func store_node_hierarchy(node: Node):
 		if child.has_meta("_owd_uid"):
 			store_node_hierarchy(child)
 
-func get_nodes_for_chunk(size: Variant.Size, chunk_pos: Vector2i) -> Array:
+func get_nodes_for_chunk(size: int, chunk_pos: Vector2i) -> Array:
 	var nodes = []
 	if owdb.chunk_lookup.has(size) and owdb.chunk_lookup[size].has(chunk_pos):
 		for uid in owdb.chunk_lookup[size][chunk_pos]:
