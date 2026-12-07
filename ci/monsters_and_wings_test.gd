@@ -103,14 +103,14 @@ func _run() -> void:
 	if monster_spawner_script == null:
 		_fail("monster_spawner_script_missing")
 		return
-	var monster_model_files: Dictionary = monster_spawner_script.get_script_constant_map().get("MODEL_FILES", {})
+	var monster_model_files: Dictionary = MonsterSpawnerScript._build_model_files()
 	if monster_model_files.size() != 21:
 		_fail("monster_model_mapping_count_invalid: expected=21 actual=" + str(monster_model_files.size()))
 		return
 	var checked_model_paths: Dictionary = {}
 	for monster_id in monster_model_files:
 		var relative_path := String(monster_model_files[monster_id])
-		var model_path := "res://assets/phase3b/" + relative_path
+		var model_path := relative_path if relative_path.begins_with("res://") else "res://assets/phase3b/" + relative_path
 		if checked_model_paths.has(relative_path):
 			continue
 		checked_model_paths[relative_path] = true
