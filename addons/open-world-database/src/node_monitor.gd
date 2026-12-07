@@ -8,6 +8,10 @@
 extends RefCounted
 class_name NodeMonitor
 
+const OpenWorldDatabase = preload("res://addons/open-world-database/src/open_world_database.gd")
+const ResourceManager = preload("res://addons/open-world-database/src/resource_manager.gd")
+const NodeUtils = preload("res://addons/open-world-database/src/node_utils.gd")
+
 var owdb: OpenWorldDatabase
 var stored_nodes: Dictionary = {}
 var baseline_values: Dictionary = {}
