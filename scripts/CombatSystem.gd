@@ -140,7 +140,7 @@ func apply_skill_damage(hero: Node3D,target: Node3D,skill_multiplier: float,skil
  var damage := maxi(1,int(round(float(maxi(1,attack-defense))*skill_multiplier*buff_multiplier*anima_multiplier)))
  return _apply_damage(target,damage,false,hero,skill_id)
 
-func _apply_damage(target: Node3D,damage: int,critical: bool,hero: Node3D,source: String) -> Dictionary:
+func _apply_damage(target: Node3D,damage: int,critical: bool,_hero: Node3D,source: String) -> Dictionary:
  var hp_before := int(target.current_hp)
  if target.has_method("play_hit") and hp_before > damage:
   target.call("play_hit")

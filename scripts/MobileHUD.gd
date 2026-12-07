@@ -1837,7 +1837,7 @@ func _build_warehouse(layout: VBoxContainer) -> void:
         selected_warehouse = "%s x%d" % [String(selected.item_id),int(selected.count)]
     content.add_child(_label("Selected warehouse slot: " + selected_warehouse))
 
-func _warehouse_cell(item: Dictionary,index: int,selected: bool) -> Button:
+func _warehouse_cell(item: Dictionary,_index: int,selected: bool) -> Button:
     var cell := Button.new()
     cell.custom_minimum_size = Vector2(52,52)
     cell.clip_contents = true
@@ -2252,7 +2252,7 @@ func _golden_stylebox(control_type: String, style_name: String) -> StyleBoxTextu
     push_error("PHASE1_GOLDEN_STYLEBOX_MISSING: " + control_type + "/" + style_name)
     return null
 
-func _texture_style(path: String, fallback_path: String = GOLD_FRAME_TEXTURE) -> StyleBoxTexture:
+func _texture_style(path: String, _fallback_path: String = GOLD_FRAME_TEXTURE) -> StyleBoxTexture:
     if path == GOLD_BUTTON_TEXTURE:
         return _golden_stylebox("Button", "normal")
     return _golden_stylebox("PanelContainer", "panel")
@@ -2333,13 +2333,13 @@ func _slot_style() -> StyleBoxTexture:
 func _selected_slot_style() -> StyleBoxTexture:
     return _golden_stylebox("Button", "pressed")
 
-func _apply_button_skin(button: Button, square := false) -> void:
+func _apply_button_skin(button: Button, _square := false) -> void:
     button.add_theme_stylebox_override("normal", _golden_stylebox("Button", "normal"))
     button.add_theme_stylebox_override("hover", _golden_stylebox("Button", "hover"))
     button.add_theme_stylebox_override("pressed", _golden_stylebox("Button", "pressed"))
     button.add_theme_stylebox_override("focus", _golden_stylebox("Button", "focus"))
 
-func _panel(parent: Control, offset: Vector2, panel_size: Vector2, top_right := false, transparent := false) -> Panel:
+func _panel(parent: Control, offset: Vector2, panel_size: Vector2, top_right := false, _transparent := false) -> Panel:
     return _ornate_panel(parent, offset, panel_size, top_right)
 
 func _button(caption: String,callback: Callable) -> Button:

@@ -172,6 +172,7 @@ func _update_single_peer_visibility(peer_id: int):
 				owdb.debug("Hiding OWDB entity ", entity_name, " from peer ", peer_id)
 
 func _should_peer_see_entity_via_chunks(peer_id: int, entity_node: Node) -> bool:
+	var cm_script = load("res://addons/open-world-database/src/chunk_manager.gd")
 	if not owdb or not entity_node:
 		return true
 	
@@ -194,11 +195,11 @@ func _should_peer_see_entity_via_chunks(peer_id: int, entity_node: Node) -> bool
 	var entity_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(entity_node) if entity_node is Node3D else 0.0
 	var entity_size_category = owdb.get_size_category(entity_size)
 	
-	if entity_size_category == ChunkManager.OWDBSize.ALWAYS_LOADED:
-		return peer_required_chunks.has(ChunkManager.OWDBSize.ALWAYS_LOADED)
+	if entity_size_category == cm_script.OWDBSize.ALWAYS_LOADED:
+		return peer_required_chunks.has(cm_script.OWDBSize.ALWAYS_LOADED)
 	
 	if entity_size_category >= owdb.chunk_sizes.size():
-		return peer_required_chunks.has(ChunkManager.OWDBSize.ALWAYS_LOADED)
+		return peer_required_chunks.has(cm_script.OWDBSize.ALWAYS_LOADED)
 	
 	var chunk_size = owdb.chunk_sizes[entity_size_category]
 	var entity_chunk_pos = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(entity_position, chunk_size)
@@ -687,7 +688,7 @@ func handle_peer_disconnected(peer_id: int) -> void:
 				unregister_node(sync_data.parent)
 			_remove_node_locally(node_name)
 
-func entity_sync_setup(node: Node, scene: String, peer_id: int, initial_variables: Dictionary, parent_name: String = "") -> void:
+func entity_sync_setup(node: Node, _scene: String, peer_id: int, initial_variables: Dictionary, parent_name: String = "") -> void:
 	# Add to loaded_nodes tracking
 	loaded_nodes[node.name] = node
 	

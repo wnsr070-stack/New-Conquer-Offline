@@ -304,7 +304,7 @@ func _set_loot_camera(camera: Camera3D, corpse_center: Vector3) -> void:
  camera.look_at(target,Vector3.UP)
  print("PHASE4C_LOOT_CAMERA_OK: distance=3.5m fallen_corpse_and_seven_drops=true")
 
-func _spawn_arrow_projectile(city: Node3D, hero: Node3D, target: Vector3) -> Node3D:
+func _spawn_arrow_projectile(_city: Node3D, _hero: Node3D, _target: Vector3) -> Node3D:
  return null
 
 func _spawn_loot_proof(city: Node3D, center: Vector3) -> bool:
