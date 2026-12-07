@@ -8,10 +8,10 @@ class_name OWDBPosition
 @export var max_retries: int = 60
 
 var last_position: Vector3 = Vector3.INF
-var owdb: OpenWorldDatabase
+var owdb: Variant
 var position_id: String = ""
 var _cached_peer_id: int = -1
-var sync_node: OWDBSync = null
+var sync_node: Variant = null
 
 func _ready():
 	owdb = _find_owdb()
@@ -66,12 +66,12 @@ func _find_sync_node():
 	var parent = get_parent()
 	if parent:
 		for sibling in parent.get_children():
-			if sibling is OWDBSync:
+			if sibling.get_class() == "OWDBSync":
 				sync_node = sibling
 				return sync_node
 	
 	for child in get_children():
-		if child is OWDBSync:
+		if child.get_class() == "OWDBSync":
 			sync_node = child
 			return sync_node
 	
@@ -128,7 +128,7 @@ func _process(_delta):
 		owdb.chunk_manager.update_position_chunks(position_id, current_pos)
 		last_position = current_pos
 
-func _find_owdb() -> OpenWorldDatabase:
+func _find_owdb() -> Variant:
 	var root = get_tree().edited_scene_root if Engine.is_editor_hint() else get_tree().current_scene
 	if not root:
 		return null

@@ -80,11 +80,11 @@ var _load_all_chunks: bool = false
 
 var chunk_lookup: Dictionary = {}
 var loaded_nodes_by_uid: Dictionary = {}
-var database: Database
-var chunk_manager: ChunkManager
-var node_monitor: NodeMonitor
-var node_handler: NodeHandler
-var batch_processor: BatchProcessor
+var database: Variant
+var chunk_manager: Variant
+var node_monitor: Variant
+var node_handler: Variant
+var batch_processor: Variant
 var syncer: Node = null
 var is_loading: bool = false
 var nodes_being_unloaded: Dictionary = {}
@@ -92,7 +92,7 @@ var nodes_being_unloaded: Dictionary = {}
 var current_network_mode: NetworkMode = NetworkMode.STANDALONE
 var _multiplayer_connected: bool = false
 
-var _editor_camera_position: OWDBPosition = null
+var _editor_camera_position: Variant = null
 var _last_follow_state: bool = false
 
 func _arrays_equal(a: Array, b: Array) -> bool:
@@ -157,13 +157,13 @@ func _reset_with_batch_disabled():
 	is_loading = true
 	nodes_being_unloaded.clear()
 	loaded_nodes_by_uid.clear()
-	NodeUtils.remove_children(self)
+	load("res://addons/open-world-database/src/node_utils.gd").remove_children(self)
 	
-	chunk_manager = ChunkManager.new(self)
-	node_monitor = NodeMonitor.new(self)
-	database = Database.new(self)
-	node_handler = NodeHandler.new(self)
-	batch_processor = BatchProcessor.new(self)
+	chunk_manager = load("res://addons/open-world-database/src/chunk_manager.gd").new(self)
+	node_monitor = load("res://addons/open-world-database/src/node_monitor.gd").new(self)
+	database = load("res://addons/open-world-database/src/database.gd").new(self)
+	node_handler = load("res://addons/open-world-database/src/node_handler.gd").new(self)
+	batch_processor = load("res://addons/open-world-database/src/batch_processor.gd").new(self)
 	
 	batch_processor.batch_time_limit_ms = batch_time_limit_ms
 	batch_processor.batch_interval_ms = batch_interval_ms
@@ -278,7 +278,7 @@ func _create_editor_camera_position():
 	if _editor_camera_position and is_instance_valid(_editor_camera_position):
 		return
 	
-	_editor_camera_position = OWDBPosition.new()
+	_editor_camera_position = load("res://addons/open-world-database/src/OWDBPosition.gd").new()
 	_editor_camera_position.name = "EditorCameraPosition"
 	
 	add_child(_editor_camera_position)
@@ -387,13 +387,13 @@ func reset():
 	is_loading = true
 	nodes_being_unloaded.clear()
 	loaded_nodes_by_uid.clear()
-	NodeUtils.remove_children(self)
+	load("res://addons/open-world-database/src/node_utils.gd").remove_children(self)
 	
-	chunk_manager = ChunkManager.new(self)
-	node_monitor = NodeMonitor.new(self)
-	database = Database.new(self)
-	node_handler = NodeHandler.new(self)
-	batch_processor = BatchProcessor.new(self)
+	chunk_manager = load("res://addons/open-world-database/src/chunk_manager.gd").new(self)
+	node_monitor = load("res://addons/open-world-database/src/node_monitor.gd").new(self)
+	database = load("res://addons/open-world-database/src/database.gd").new(self)
+	node_handler = load("res://addons/open-world-database/src/node_handler.gd").new(self)
+	batch_processor = load("res://addons/open-world-database/src/batch_processor.gd").new(self)
 	
 	batch_processor.batch_time_limit_ms = batch_time_limit_ms
 	batch_processor.batch_interval_ms = batch_interval_ms
@@ -427,7 +427,7 @@ func get_node_by_uid(uid: String) -> Node:
 
 func add_to_chunk_lookup(uid: String, position: Vector3, size: float):
 	var size_cat = get_size_category(size)
-	var chunk_pos = NodeUtils.get_chunk_position(position, _chunk_sizes[size_cat]) if size_cat != Size.ALWAYS_LOADED else ALWAYS_LOADED_CHUNK_POS
+	var chunk_pos = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(position, _chunk_sizes[size_cat]) if size_cat != Size.ALWAYS_LOADED else ALWAYS_LOADED_CHUNK_POS
 	
 	if not chunk_lookup.has(size_cat):
 		chunk_lookup[size_cat] = {}
@@ -439,7 +439,7 @@ func add_to_chunk_lookup(uid: String, position: Vector3, size: float):
 
 func remove_from_chunk_lookup(uid: String, position: Vector3, size: float):
 	var size_cat = get_size_category(size)
-	var chunk_pos = NodeUtils.get_chunk_position(position, _chunk_sizes[size_cat]) if size_cat != Size.ALWAYS_LOADED else ALWAYS_LOADED_CHUNK_POS
+	var chunk_pos = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(position, _chunk_sizes[size_cat]) if size_cat != Size.ALWAYS_LOADED else ALWAYS_LOADED_CHUNK_POS
 	
 	if chunk_lookup.has(size_cat) and chunk_lookup[size_cat].has(chunk_pos):
 		chunk_lookup[size_cat][chunk_pos].erase(uid)
@@ -495,7 +495,7 @@ func _remove_node_and_children_from_database(uid: String, node = null):
 				else:
 					debug("PRESERVING REPARENTED CHILD: ", child_uid, " (different parent instance)")
 					
-					var new_parent_uid = NodeUtils.get_valid_node_uid(actual_parent) if actual_parent else ""
+					var new_parent_uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(actual_parent) if actual_parent else ""
 					if new_parent_uid != "" and new_parent_uid != uid:
 						var child_info = node_monitor.stored_nodes[child_uid]
 						child_info.parent_uid = new_parent_uid
@@ -551,7 +551,7 @@ func debugAll():
 	print(multiplayer.get_unique_id(), ": Current threshold_ratio: ", _threshold_ratio)
 	print(multiplayer.get_unique_id(), ": Current chunk_load_range: ", _chunk_load_range)
 	print(multiplayer.get_unique_id(), ": Batch processing enabled: ", batch_processing_enabled)
-	print(multiplayer.get_unique_id(), ": Syncer instance: ", syncer != null)
+	print(multiplayer.get_unique_id(), ": Variant instance: ", syncer != null)
 
 func _notification(what: int) -> void:
 	if Engine.is_editor_hint():
@@ -596,7 +596,7 @@ func _unload_node_not_in_chunk(node_instance_id: int):
 	var was_loading = is_loading
 	is_loading = true
 	
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid != "":
 		nodes_being_unloaded[uid] = true
 		loaded_nodes_by_uid.erase(uid)
@@ -608,12 +608,12 @@ func _unload_node_not_in_chunk(node_instance_id: int):
 	
 	debug("NODE UNLOADED: " + node.name + " - " + str(get_currently_loaded_nodes()) + " total loaded nodes")
 	
-	NodeUtils.free_node(node)
+	load("res://addons/open-world-database/src/node_utils.gd").free_node(node)
 	is_loading = was_loading
 
 func _mark_children_as_unloading(node: Node):
 	for child in node.get_children():
-		var child_uid = NodeUtils.get_valid_node_uid(child)
+		var child_uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(child)
 		if child_uid != "":
 			nodes_being_unloaded[child_uid] = true
 			loaded_nodes_by_uid.erase(child_uid)
@@ -624,7 +624,7 @@ func _check_node_removal(node):
 	if not node or is_loading:
 		return
 	
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid == "":
 		return
 	

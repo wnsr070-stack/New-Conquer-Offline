@@ -25,7 +25,7 @@ var property_setters := {}
 
 var throttled_last_send := {}
 
-var owdb: OpenWorldDatabase = null
+var owdb: Variant = null
 
 func _get_syncer():
 	"""Get the Syncer instance from parent OWDB"""
@@ -37,7 +37,7 @@ func _get_syncer():
 	
 	return null
 
-func _find_owdb() -> OpenWorldDatabase:
+func _find_owdb() -> Variant:
 	var results = get_tree().current_scene.find_children("*", "OpenWorldDatabase", true, false)
 	return results[0] if results.size() > 0 else null
 

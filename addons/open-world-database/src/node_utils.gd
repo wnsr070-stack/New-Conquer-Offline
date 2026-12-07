@@ -8,6 +8,9 @@
 extends RefCounted
 class_name NodeUtils
 
+
+const OWDB_UID_SEPARATOR: String = "-"
+const OWDB_SKIP_PROPERTIES = ["metadata/_owd_uid", "metadata/_owd_last_scale", "metadata/_owd_last_size", "script", "transform", "global_transform", "global_position", "global_rotation"]
 static func remove_children(node: Node):
 	var children = node.get_children()
 	for child in children:
@@ -52,7 +55,7 @@ static func _find_highest_number_for_base(base_name: String, stored_nodes: Dicti
 	var highest = 0
 	
 	for uid in stored_nodes:
-		var node_name = uid.split(OpenWorldDatabase.UID_SEPARATOR)[0] if OpenWorldDatabase.UID_SEPARATOR in uid else uid
+		var node_name = uid.split(OWDB_UID_SEPARATOR)[0] if OWDB_UID_SEPARATOR in uid else uid
 		
 		if node_name.begins_with(base_name):
 			var suffix = node_name.substr(base_name.length())
@@ -69,7 +72,7 @@ static func _name_exists_in_stored_nodes(name: String, stored_nodes: Dictionary)
 		return true
 	
 	for uid in stored_nodes:
-		var node_name = uid.split(OpenWorldDatabase.UID_SEPARATOR)[0] if OpenWorldDatabase.UID_SEPARATOR in uid else uid
+		var node_name = uid.split(OWDB_UID_SEPARATOR)[0] if OWDB_UID_SEPARATOR in uid else uid
 		if node_name == name:
 			return true
 	
@@ -80,7 +83,7 @@ static func get_valid_node_uid(node: Node) -> String:
 		return ""
 	return node.get_meta("_owd_uid", "")
 
-static func get_chunk_key(size: OpenWorldDatabase.Size, chunk_pos: Vector2i) -> Vector3:
+static func get_chunk_key(size: Variant.Size, chunk_pos: Vector2i) -> Vector3:
 	return Vector3(size, chunk_pos.x, chunk_pos.y)
 
 static func get_chunk_position(position: Vector3, chunk_size: float) -> Vector2i:
@@ -145,7 +148,7 @@ static func get_node_aabb_scaled_only(node: Node3D) -> AABB:
 
 static func get_storable_properties(node: Node) -> Array:
 	return node.get_property_list().filter(func(prop):
-		return not prop.name.begins_with("_") and (prop.usage & PROPERTY_USAGE_STORAGE) and not prop.name in OpenWorldDatabase.SKIP_PROPERTIES
+		return not prop.name.begins_with("_") and (prop.usage & PROPERTY_USAGE_STORAGE) and not prop.name in OWDB_SKIP_PROPERTIES
 	)
 
 static func values_equal(a, b) -> bool:

@@ -8,18 +8,14 @@
 extends RefCounted
 class_name NodeMonitor
 
-const OpenWorldDatabase = preload("res://addons/open-world-database/src/open_world_database.gd")
-const ResourceManager = preload("res://addons/open-world-database/src/resource_manager.gd")
-const NodeUtils = preload("res://addons/open-world-database/src/node_utils.gd")
-
-var owdb: OpenWorldDatabase
+var owdb: Variant
 var stored_nodes: Dictionary = {}
 var baseline_values: Dictionary = {}
-var resource_manager: ResourceManager
+var resource_manager: Variant
 
-func _init(open_world_database: OpenWorldDatabase):
+func _init(open_world_database: Variant):
 	owdb = open_world_database
-	resource_manager = ResourceManager.new(owdb)
+	resource_manager = load("res://addons/open-world-database/src/resource_manager.gd").new(owdb)
 	_initialize_baseline_values()
 
 func reset():
@@ -41,20 +37,20 @@ func _initialize_baseline_values():
 		var class_name_ = node.get_class()
 		baseline_values[class_name_] = {}
 		
-		for prop in NodeUtils.get_storable_properties(node):
+		for prop in load("res://addons/open-world-database/src/node_utils.gd").get_storable_properties(node):
 			baseline_values[class_name_][prop.name] = node.get(prop.name)
 		
 		node.free()
 
 func create_node_info(node: Node, force_recalculate_size: bool = false) -> Dictionary:
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	var info = {
 		"uid": uid,
 		"scene": _get_node_source(node),
 		"position": Vector3.ZERO,
 		"rotation": Vector3.ZERO,
 		"scale": Vector3.ONE,
-		"size": NodeUtils.calculate_node_size(node, force_recalculate_size),
+		"size": Variant.calculate_node_size(node, force_recalculate_size),
 		"parent_uid": "",
 		"properties": {}
 	}
@@ -76,11 +72,11 @@ func _get_modified_properties(node: Node) -> Dictionary:
 	var baseline = baseline_values.get(node.get_class(), {})
 	var modified_properties = {}
 	
-	for prop in NodeUtils.get_storable_properties(node):
+	for prop in load("res://addons/open-world-database/src/node_utils.gd").get_storable_properties(node):
 		var prop_name = prop.name
 		var current_value = node.get(prop_name)
 		
-		if not NodeUtils.values_equal(current_value, baseline.get(prop_name)):
+		if not load("res://addons/open-world-database/src/node_utils.gd").values_equal(current_value, baseline.get(prop_name)):
 			var serialized_value = _serialize_property_value(current_value)
 			modified_properties[prop_name] = serialized_value
 			owdb.debug("Serialized property '" + prop_name + "' as: ", serialized_value)
@@ -151,7 +147,7 @@ func _deserialize_property_value(stored_value, current_value) -> Variant:
 			deserialized_dict[key] = _deserialize_property_value(stored_value[key], current_item)
 		return deserialized_dict
 	else:
-		return NodeUtils.convert_property_value(stored_value, current_value)
+		return load("res://addons/open-world-database/src/node_utils.gd").convert_property_value(stored_value, current_value)
 
 func _get_node_source(node: Node) -> String:
 	if node.scene_file_path != "":
@@ -159,7 +155,7 @@ func _get_node_source(node: Node) -> String:
 	return node.get_class()
 
 func update_stored_node(node: Node, force_recalculate_size: bool = false):
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid != "":
 		stored_nodes[uid] = create_node_info(node, force_recalculate_size)
 
@@ -169,7 +165,7 @@ func store_node_hierarchy(node: Node):
 		if child.has_meta("_owd_uid"):
 			store_node_hierarchy(child)
 
-func get_nodes_for_chunk(size: OpenWorldDatabase.Size, chunk_pos: Vector2i) -> Array:
+func get_nodes_for_chunk(size: Variant.Size, chunk_pos: Vector2i) -> Array:
 	var nodes = []
 	if owdb.chunk_lookup.has(size) and owdb.chunk_lookup[size].has(chunk_pos):
 		for uid in owdb.chunk_lookup[size][chunk_pos]:

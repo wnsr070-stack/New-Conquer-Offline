@@ -3,10 +3,14 @@
 extends RefCounted
 class_name NodeHandler
 
-var owdb: OpenWorldDatabase
+
+enum OWDBSize { SMALL, MEDIUM, LARGE, ALWAYS_LOADED }
+const OWDB_ALWAYS_LOADED_CHUNK_POS: Vector2i = Vector2i(0, 0)
+const OWDB_UID_SEPARATOR: String = "-"
+var owdb: Variant
 var _pending_retries: Dictionary = {}
 
-func _init(open_world_database: OpenWorldDatabase):
+func _init(open_world_database: Variant):
 	owdb = open_world_database
 
 func handle_child_entered_tree(node: Node):
@@ -70,8 +74,8 @@ func _process_node_with_owner(node: Node):
 						owdb.loaded_nodes_by_uid[uid] = node
 						return
 					
-					var base_name = uid.split(OpenWorldDatabase.UID_SEPARATOR)[0] if OpenWorldDatabase.UID_SEPARATOR in uid else uid
-					var new_uid = NodeUtils.generate_next_available_name(base_name, owdb.node_monitor.stored_nodes)
+					var base_name = uid.split(OWDB_UID_SEPARATOR)[0] if OWDB_UID_SEPARATOR in uid else uid
+					var new_uid = load("res://addons/open-world-database/src/node_utils.gd").generate_next_available_name(base_name, owdb.node_monitor.stored_nodes)
 					node.set_meta("_owd_uid", new_uid)
 					node.name = new_uid
 					
@@ -96,7 +100,7 @@ func _process_node_with_owner(node: Node):
 
 func _fix_parent_uid_for_children(parent: Node):
 	"""Fix parent_uid for all children after parent type change"""
-	var parent_uid = NodeUtils.get_valid_node_uid(parent)
+	var parent_uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(parent)
 	if parent_uid == "":
 		return
 	
@@ -138,7 +142,7 @@ func handle_child_exiting_tree(node: Node):
 	var node_id = node.get_instance_id()
 	_pending_retries.erase(node_id)
 	
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid != "" and is_instance_valid(node) and node.is_inside_tree():
 		owdb._check_node_removal(node)
 
@@ -147,9 +151,9 @@ func _handle_node_move(node: Node):
 	handle_node_type_change(node)
 	owdb.node_monitor.update_stored_node(node)
 	
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid != "":
-		var node_size = NodeUtils.calculate_node_size(node)
+		var node_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(node)
 		if owdb.node_monitor.stored_nodes.has(uid):
 			var old_info = owdb.node_monitor.stored_nodes[uid]
 			owdb.remove_from_chunk_lookup(uid, old_info.position, old_info.size)
@@ -166,7 +170,7 @@ func _handle_new_node(node: Node):
 			node.set_meta("_owd_uid", base_name)
 			owdb.debug("Network-spawned node using server name: ", base_name)
 		else:
-			var new_name = NodeUtils.generate_next_available_name(base_name, owdb.node_monitor.stored_nodes)
+			var new_name = load("res://addons/open-world-database/src/node_utils.gd").generate_next_available_name(base_name, owdb.node_monitor.stored_nodes)
 			node.set_meta("_owd_uid", new_name)
 			node.name = new_name
 	
@@ -179,8 +183,8 @@ func _handle_new_node(node: Node):
 			owdb.debug("Replacing existing node reference with network-spawned node: ", uid)
 			owdb.loaded_nodes_by_uid[uid] = node
 		else:
-			var base_name = node.name.split(OpenWorldDatabase.UID_SEPARATOR)[0] if OpenWorldDatabase.UID_SEPARATOR in node.name else node.name
-			var new_uid = NodeUtils.generate_next_available_name(base_name, owdb.node_monitor.stored_nodes)
+			var base_name = node.name.split(OWDB_UID_SEPARATOR)[0] if OWDB_UID_SEPARATOR in node.name else node.name
+			var new_uid = load("res://addons/open-world-database/src/node_utils.gd").generate_next_available_name(base_name, owdb.node_monitor.stored_nodes)
 			node.set_meta("_owd_uid", new_uid)
 			node.name = new_uid
 			uid = new_uid
@@ -188,17 +192,17 @@ func _handle_new_node(node: Node):
 	call_deferred("_handle_new_node_positioning", node)
 
 func _handle_new_node_positioning(node: Node):
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid == "" or not is_instance_valid(node) or not node.is_inside_tree():
 		return
 	
 	owdb.node_monitor.update_stored_node(node)
 	owdb.loaded_nodes_by_uid[uid] = node
 	
-	var node_size = NodeUtils.calculate_node_size(node)
+	var node_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(node)
 	var node_position = node.global_position if node is Node3D else Vector3.ZERO
 	var size_cat = owdb.get_size_category(node_size)
-	var chunk_pos = Vector2i(int(node_position.x / owdb.chunk_sizes[size_cat]), int(node_position.z / owdb.chunk_sizes[size_cat])) if size_cat != OpenWorldDatabase.Size.ALWAYS_LOADED else OpenWorldDatabase.ALWAYS_LOADED_CHUNK_POS
+	var chunk_pos = Vector2i(int(node_position.x / owdb.chunk_sizes[size_cat]), int(node_position.z / owdb.chunk_sizes[size_cat])) if size_cat != OWDBSize.ALWAYS_LOADED else OWDB_ALWAYS_LOADED_CHUNK_POS
 	
 	owdb.add_to_chunk_lookup(uid, node_position, node_size)
 	owdb.debug("NODE ADDED: " + node.name + " at position: " + str(node_position) + " - " + str(owdb.get_total_database_nodes()) + " total nodes")
@@ -214,7 +218,7 @@ func _handle_new_node_positioning(node: Node):
 		return
 
 func handle_node_rename(node: Node) -> bool:
-	var old_uid = NodeUtils.get_valid_node_uid(node)
+	var old_uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if old_uid == "" or old_uid == node.name:
 		return false
 	
@@ -230,14 +234,14 @@ func handle_node_rename(node: Node) -> bool:
 		owdb.loaded_nodes_by_uid[node.name] = owdb.loaded_nodes_by_uid[old_uid]
 		owdb.loaded_nodes_by_uid.erase(old_uid)
 	
-	NodeUtils.update_chunk_lookup_uid(owdb.chunk_lookup, old_uid, node.name)
-	NodeUtils.update_parent_references(owdb.node_monitor.stored_nodes, old_uid, node.name)
+	load("res://addons/open-world-database/src/node_utils.gd").update_chunk_lookup_uid(owdb.chunk_lookup, old_uid, node.name)
+	load("res://addons/open-world-database/src/node_utils.gd").update_parent_references(owdb.node_monitor.stored_nodes, old_uid, node.name)
 	owdb.batch_processor.remove_from_queues(old_uid)
 	
 	return true
 
 func handle_node_type_change(node: Node) -> bool:
-	var uid = NodeUtils.get_valid_node_uid(node)
+	var uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(node)
 	if uid == "" or not owdb.node_monitor.stored_nodes.has(uid):
 		return false
 	
@@ -249,7 +253,7 @@ func handle_node_type_change(node: Node) -> bool:
 		
 		var old_position = stored_info.position
 		var old_size = stored_info.size
-		var new_size = NodeUtils.calculate_node_size(node, true)
+		var new_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(node, true)
 		var new_position = node.global_position if node is Node3D else Vector3.ZERO
 		
 		stored_info.scene = current_source
@@ -260,7 +264,7 @@ func handle_node_type_change(node: Node) -> bool:
 		owdb.add_to_chunk_lookup(uid, new_position, new_size)
 		
 		var new_size_cat = owdb.get_size_category(new_size)
-		var new_chunk_pos = Vector2i(int(new_position.x / owdb.chunk_sizes[new_size_cat]), int(new_position.z / owdb.chunk_sizes[new_size_cat])) if new_size_cat != OpenWorldDatabase.Size.ALWAYS_LOADED else OpenWorldDatabase.ALWAYS_LOADED_CHUNK_POS
+		var new_chunk_pos = Vector2i(int(new_position.x / owdb.chunk_sizes[new_size_cat]), int(new_position.z / owdb.chunk_sizes[new_size_cat])) if new_size_cat != OWDBSize.ALWAYS_LOADED else OWDB_ALWAYS_LOADED_CHUNK_POS
 		
 		if not owdb.chunk_manager.is_chunk_loaded(new_size_cat, new_chunk_pos):
 			owdb.debug("NODE TYPE CHANGE REQUIRES UNLOAD: ", uid)

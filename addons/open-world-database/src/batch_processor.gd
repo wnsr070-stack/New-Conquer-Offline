@@ -3,7 +3,10 @@
 extends RefCounted
 class_name BatchProcessor
 
-var owdb: OpenWorldDatabase
+
+enum OWDBSize { SMALL, MEDIUM, LARGE, ALWAYS_LOADED }
+const OWDB_ALWAYS_LOADED_CHUNK_POS: Vector2i = Vector2i(0, 0)
+var owdb: Variant
 var parent_node: Node
 
 var batch_time_limit_ms: float = 5.0
@@ -25,7 +28,7 @@ enum OperationType {
 	REMOVE_NODE
 }
 
-func _init(open_world_database: OpenWorldDatabase, parent: Node = null):
+func _init(open_world_database: Variant, parent: Node = null):
 	owdb = open_world_database
 	parent_node = parent if parent else open_world_database
 
@@ -229,7 +232,7 @@ func _ensure_parent_loaded(parent_uid: String) -> Node:
 	
 	var parent_info = owdb.node_monitor.stored_nodes[parent_uid]
 	var parent_size_cat = owdb.get_size_category(parent_info.size)
-	var parent_chunk_pos = NodeUtils.get_chunk_position(parent_info.position, owdb.chunk_sizes[parent_size_cat]) if parent_size_cat != OpenWorldDatabase.Size.ALWAYS_LOADED else OpenWorldDatabase.ALWAYS_LOADED_CHUNK_POS
+	var parent_chunk_pos = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(parent_info.position, owdb.chunk_sizes[parent_size_cat]) if parent_size_cat != OWDBSize.ALWAYS_LOADED else OWDB_ALWAYS_LOADED_CHUNK_POS
 	
 	if owdb.chunk_manager.is_chunk_loaded(parent_size_cat, parent_chunk_pos):
 		_immediate_load_node(parent_uid)
@@ -256,14 +259,14 @@ func _immediate_unload_node(uid: String):
 			node_info.scale = node.scale
 	
 	owdb.loaded_nodes_by_uid.erase(uid)
-	NodeUtils.free_node(node)
+	load("res://addons/open-world-database/src/node_utils.gd").free_node(node)
 	
 	owdb.call_deferred("_cleanup_unload_tracking", uid)
 	_debug("NODE UNLOADED: " + uid)
 
 func _mark_children_as_unloading(node: Node):
 	for child in node.get_children():
-		var child_uid = NodeUtils.get_valid_node_uid(child)
+		var child_uid = load("res://addons/open-world-database/src/node_utils.gd").get_valid_node_uid(child)
 		if child_uid != "":
 			owdb.nodes_being_unloaded[child_uid] = true
 			owdb.loaded_nodes_by_uid.erase(child_uid)
@@ -296,7 +299,7 @@ func _is_load_operation_valid(uid: String) -> bool:
 	
 	var node_info = owdb.node_monitor.stored_nodes[uid]
 	var size_cat = owdb.get_size_category(node_info.size)
-	var chunk_pos = Vector2i(int(node_info.position.x / owdb.chunk_sizes[size_cat]), int(node_info.position.z / owdb.chunk_sizes[size_cat])) if size_cat != OpenWorldDatabase.Size.ALWAYS_LOADED else OpenWorldDatabase.ALWAYS_LOADED_CHUNK_POS
+	var chunk_pos = Vector2i(int(node_info.position.x / owdb.chunk_sizes[size_cat]), int(node_info.position.z / owdb.chunk_sizes[size_cat])) if size_cat != OWDBSize.ALWAYS_LOADED else OWDB_ALWAYS_LOADED_CHUNK_POS
 	
 	var chunk_should_be_loaded = owdb.chunk_manager.is_chunk_loaded(size_cat, chunk_pos)
 	var is_currently_loaded = owdb.loaded_nodes_by_uid.has(uid)
@@ -321,7 +324,7 @@ func _is_unload_operation_valid(uid: String) -> bool:
 		var old_position = node_info.position
 		var old_size = node_info.size
 		var current_pos = node.global_position
-		var current_size = NodeUtils.calculate_node_size(node)
+		var current_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(node)
 		
 		var position_changed = current_pos.distance_squared_to(old_position) > 0.0001
 		var size_changed = abs(current_size - old_size) > 0.01
@@ -338,8 +341,8 @@ func _is_unload_operation_valid(uid: String) -> bool:
 	
 	var size_cat = owdb.get_size_category(node_info.size)
 	var chunk_pos: Vector2i
-	if size_cat == OpenWorldDatabase.Size.ALWAYS_LOADED:
-		chunk_pos = OpenWorldDatabase.ALWAYS_LOADED_CHUNK_POS
+	if size_cat == OWDBSize.ALWAYS_LOADED:
+		chunk_pos = OWDB_ALWAYS_LOADED_CHUNK_POS
 	else:
 		chunk_pos = Vector2i(
 			int(node_info.position.x / owdb.chunk_sizes[size_cat]),

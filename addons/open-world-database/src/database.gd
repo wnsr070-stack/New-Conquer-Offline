@@ -8,9 +8,11 @@
 extends RefCounted
 class_name Database
 
-var owdb: OpenWorldDatabase
 
-func _init(open_world_database: OpenWorldDatabase):
+const OWDB_DATABASE_EXTENSION: String = ".owdb"
+var owdb: Variant
+
+func _init(open_world_database: Variant):
 	owdb = open_world_database
 
 func get_database_path() -> String:
@@ -28,15 +30,15 @@ func get_database_path() -> String:
 	if scene_path == "":
 		return ""
 		
-	return scene_path.get_basename() + OpenWorldDatabase.DATABASE_EXTENSION
+	return scene_path.get_basename() + OWDB_DATABASE_EXTENSION
 
 func get_user_database_path(database_name: String) -> String:
 	if database_name == "":
 		return ""
 	
 	var db_name = database_name
-	if not db_name.ends_with(OpenWorldDatabase.DATABASE_EXTENSION):
-		db_name += OpenWorldDatabase.DATABASE_EXTENSION
+	if not db_name.ends_with(OWDB_DATABASE_EXTENSION):
+		db_name += OWDB_DATABASE_EXTENSION
 	
 	return "user://" + db_name
 
@@ -69,7 +71,7 @@ func list_custom_databases() -> Array[String]:
 		dir.list_dir_begin()
 		var file_name = dir.get_next()
 		while file_name != "":
-			if file_name.ends_with(OpenWorldDatabase.DATABASE_EXTENSION):
+			if file_name.ends_with(OWDB_DATABASE_EXTENSION):
 				databases.append(file_name.get_basename())
 			file_name = dir.get_next()
 		dir.list_dir_end()
@@ -136,7 +138,7 @@ func _reconcile_scene_nodes(parent: Node):
 		var holder = owdb.loaded_nodes_by_uid.get(uid) if uid != "" else null
 		var holder_ok: bool = holder != null and is_instance_valid(holder) and holder.is_inside_tree()
 		if uid == "" or (holder_ok and holder != child):
-			var new_uid := NodeUtils.generate_next_available_name(str(child.name), owdb.node_monitor.stored_nodes)
+			var new_uid := load("res://addons/open-world-database/src/node_utils.gd").generate_next_available_name(str(child.name), owdb.node_monitor.stored_nodes)
 			child.name = new_uid
 			new_uid = str(child.name)
 			owdb.debug("RECONCILE: " + str(child.name) + " shared uid '" + uid + "' -> " + new_uid)
@@ -322,9 +324,9 @@ func _parse_line(line: String) -> Dictionary:
 		"uid": parts[0],
 		"scene": parts[1].strip_edges().trim_prefix("\"").trim_suffix("\""),
 		"parent_uid": "",
-		"position": NodeUtils.parse_vector3(parts[2]),
-		"rotation": NodeUtils.parse_vector3(parts[3]),
-		"scale": NodeUtils.parse_vector3(parts[4]),
+		"position": Variant.parse_vector3(parts[2]),
+		"rotation": Variant.parse_vector3(parts[3]),
+		"scale": Variant.parse_vector3(parts[4]),
 		"size": parts[5].to_float(),
 		"properties": _parse_properties(parts[6] if parts.size() > 6 else "{}")
 	}

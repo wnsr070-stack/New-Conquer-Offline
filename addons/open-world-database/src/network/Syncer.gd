@@ -5,7 +5,7 @@ var _sync_nodes: Dictionary = {}
 var _peer_nodes_observing: Dictionary = {}
 var loaded_nodes: Dictionary = {}
 
-var owdb: OpenWorldDatabase = null
+var owdb: Variant = null
 var _peer_positions: Dictionary = {}
 
 var _pending_nodes: Dictionary = {}
@@ -26,10 +26,10 @@ class SyncNodeData:
 	var parent_path: String
 	var peer_id: int
 	var synced_values: Dictionary
-	var sync_component: OWDBSync = null
+	var sync_component: Variant = null
 	var is_pre_existing: bool = false
 	
-	func _init(node: Node3D, scene: String, name: String, path: String, peer: int, values: Dictionary, sync_comp: OWDBSync = null):
+	func _init(node: Node3D, scene: String, name: String, path: String, peer: int, values: Dictionary, sync_comp: Variant = null):
 		parent = node
 		parent_scene = scene
 		parent_name = name
@@ -44,7 +44,7 @@ func _ready() -> void:
 	for key in transform_mappings:
 		reverse_mappings[transform_mappings[key]] = key
 
-func register_owdb(owdb_instance: OpenWorldDatabase):
+func register_owdb(owdb_instance: Variant):
 	if owdb == owdb_instance:
 		return
 	
@@ -191,22 +191,22 @@ func _should_peer_see_entity_via_chunks(peer_id: int, entity_node: Node) -> bool
 		return false
 	
 	var entity_position = entity_node.global_position if entity_node is Node3D else Vector3.ZERO
-	var entity_size = NodeUtils.calculate_node_size(entity_node) if entity_node is Node3D else 0.0
+	var entity_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(entity_node) if entity_node is Node3D else 0.0
 	var entity_size_category = owdb.get_size_category(entity_size)
 	
-	if entity_size_category == OpenWorldDatabase.Size.ALWAYS_LOADED:
-		return peer_required_chunks.has(OpenWorldDatabase.Size.ALWAYS_LOADED)
+	if entity_size_category == OWDBSize.ALWAYS_LOADED:
+		return peer_required_chunks.has(OWDBSize.ALWAYS_LOADED)
 	
 	if entity_size_category >= owdb.chunk_sizes.size():
-		return peer_required_chunks.has(OpenWorldDatabase.Size.ALWAYS_LOADED)
+		return peer_required_chunks.has(OWDBSize.ALWAYS_LOADED)
 	
 	var chunk_size = owdb.chunk_sizes[entity_size_category]
-	var entity_chunk_pos = NodeUtils.get_chunk_position(entity_position, chunk_size)
+	var entity_chunk_pos = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(entity_position, chunk_size)
 	
 	var required_chunks_for_size = peer_required_chunks.get(entity_size_category, {})
 	return required_chunks_for_size.has(entity_chunk_pos)
 
-func register_peer_position(peer_id: int, owdb_position: OWDBPosition):
+func register_peer_position(peer_id: int, owdb_position: Variant):
 	_peer_positions[peer_id] = owdb_position
 	if owdb:
 		owdb.debug("Registered OWDBPosition for peer: ", peer_id)
@@ -249,7 +249,7 @@ func notify_node_unloaded(node_name: String):
 func is_node_registered(node: Node3D) -> bool:
 	return _sync_nodes.has(node.name)
 
-func register_node(node: Node3D, scene: String = "", peer_id: int = 1, initial_values: Dictionary = {}, sync_component: OWDBSync = null) -> void:
+func register_node(node: Node3D, scene: String = "", peer_id: int = 1, initial_values: Dictionary = {}, sync_component: Variant = null) -> void:
 	var node_name = node.name
 	var node_scene = scene if scene != "" else (node.scene_file_path if node.scene_file_path != "" else node.get_class())
 	var node_path = node.get_parent().get_path()

@@ -8,7 +8,7 @@
 extends RefCounted
 class_name ResourceManager
 
-var owdb: OpenWorldDatabase
+var owdb: Variant
 var resource_registry: Dictionary = {}
 var content_hash_to_id: Dictionary = {}
 var id_counter: int = 1
@@ -27,7 +27,7 @@ class ResourceInfo:
 		resource_type = type
 		content_hash = hash
 
-func _init(open_world_database: OpenWorldDatabase):
+func _init(open_world_database: Variant):
 	owdb = open_world_database
 
 func reset():
@@ -223,7 +223,7 @@ func restore_resource(resource_id: String) -> Resource:
 			# Get current value for type conversion
 			var current_value = resource.get(prop_name)
 			# Convert string representations to proper types (Vector3, Vector2, Color, etc.)
-			var converted_value = NodeUtils.convert_property_value(stored_value, current_value)
+			var converted_value = load("res://addons/open-world-database/src/node_utils.gd").convert_property_value(stored_value, current_value)
 			resource.set(prop_name, converted_value)
 			owdb.debug("Applied resource property '", prop_name, "': ", converted_value)
 	
