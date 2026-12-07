@@ -66,12 +66,12 @@ func _find_sync_node():
 	var parent = get_parent()
 	if parent:
 		for sibling in parent.get_children():
-			if sibling.get_class() == "OWDBSync":
+			if sibling.get_script() and sibling.get_script().get_global_name() == "OWDBSync":
 				sync_node = sibling
 				return sync_node
 	
 	for child in get_children():
-		if child.get_class() == "OWDBSync":
+		if child.get_script() and child.get_script().get_global_name() == "OWDBSync":
 			sync_node = child
 			return sync_node
 	
