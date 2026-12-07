@@ -138,7 +138,7 @@ func _reconcile_scene_nodes(parent: Node):
 		var holder = owdb.loaded_nodes_by_uid.get(uid) if uid != "" else null
 		var holder_ok: bool = holder != null and is_instance_valid(holder) and holder.is_inside_tree()
 		if uid == "" or (holder_ok and holder != child):
-			var new_uid := load("res://addons/open-world-database/src/node_utils.gd").generate_next_available_name(str(child.name), owdb.node_monitor.stored_nodes)
+			var new_uid: String = str(load("res://addons/open-world-database/src/node_utils.gd").generate_next_available_name(str(child.name), owdb.node_monitor.stored_nodes))
 			child.name = new_uid
 			new_uid = str(child.name)
 			owdb.debug("RECONCILE: " + str(child.name) + " shared uid '" + uid + "' -> " + new_uid)
