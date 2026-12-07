@@ -194,11 +194,11 @@ func _should_peer_see_entity_via_chunks(peer_id: int, entity_node: Node) -> bool
 	var entity_size = load("res://addons/open-world-database/src/node_utils.gd").calculate_node_size(entity_node) if entity_node is Node3D else 0.0
 	var entity_size_category = owdb.get_size_category(entity_size)
 	
-	if entity_size_category == OWDBSize.ALWAYS_LOADED:
-		return peer_required_chunks.has(OWDBSize.ALWAYS_LOADED)
+	if entity_size_category == ChunkManager.OWDBSize.ALWAYS_LOADED:
+		return peer_required_chunks.has(ChunkManager.OWDBSize.ALWAYS_LOADED)
 	
 	if entity_size_category >= owdb.chunk_sizes.size():
-		return peer_required_chunks.has(OWDBSize.ALWAYS_LOADED)
+		return peer_required_chunks.has(ChunkManager.OWDBSize.ALWAYS_LOADED)
 	
 	var chunk_size = owdb.chunk_sizes[entity_size_category]
 	var entity_chunk_pos = load("res://addons/open-world-database/src/node_utils.gd").get_chunk_position(entity_position, chunk_size)
