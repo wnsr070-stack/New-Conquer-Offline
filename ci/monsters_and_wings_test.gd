@@ -146,26 +146,43 @@ func _run() -> void:
 		_fail("loot_manager_script_missing")
 		return
 	var loot_model_files:Dictionary=loot_manager_script.get_script_constant_map().get("MODEL_BY_TYPE",{})
-	if loot_model_files.size()!=8:
-		_fail("loot_model_mapping_count_invalid: expected=8 actual="+str(loot_model_files.size()))
+	if loot_model_files.size()!=16:
+		_fail("loot_model_mapping_count_invalid: expected=16 actual="+str(loot_model_files.size()))
+		return
+	var loot_model_root:=String(loot_manager_script.get_script_constant_map().get("MODEL_ROOT",""))
+	if loot_model_root.is_empty():
+		_fail("loot_model_root_constant_missing")
 		return
 	var loot_checked_models:Dictionary={}
 	for loot_key in loot_model_files:
 		var loot_filename:=String(loot_model_files[loot_key])
-		var loot_path:="res://assets/items_and_consumables/models/"+loot_filename
+		var loot_path:=loot_model_root+loot_filename
 		if loot_checked_models.has(loot_filename): continue
 		loot_checked_models[loot_filename]=true
 		if not FileAccess.file_exists(loot_path):
-			_fail("loot_glb_missing: "+loot_path)
+			_fail("loot_model_file_missing: "+loot_path)
 			return
 		var loot_file:=FileAccess.open(loot_path,FileAccess.READ)
 		if loot_file==null or loot_file.get_length()<=1024:
-			_fail("loot_glb_empty_or_too_small: "+loot_path)
+			if loot_file!=null: loot_file.close()
+			_fail("loot_model_file_empty_or_too_small: "+loot_path)
 			return
-		var loot_magic:=loot_file.get_buffer(4)
-		loot_file.close()
-		if loot_magic!=PackedByteArray([0x67,0x6c,0x54,0x46]):
-			_fail("loot_glb_invalid_header: "+loot_path)
+		var loot_extension:=loot_path.get_extension().to_lower()
+		if loot_extension=="glb":
+			var loot_magic:=loot_file.get_buffer(4)
+			loot_file.close()
+			if loot_magic!=PackedByteArray([0x67,0x6c,0x54,0x46]):
+				_fail("loot_glb_invalid_header: "+loot_path)
+				return
+		elif loot_extension=="gltf":
+			var gltf_document:Variant=JSON.parse_string(loot_file.get_as_text())
+			loot_file.close()
+			if not gltf_document is Dictionary or not gltf_document.has("asset") or not gltf_document.has("buffers"):
+				_fail("loot_gltf_document_invalid: "+loot_path)
+				return
+		else:
+			loot_file.close()
+			_fail("loot_model_format_unsupported: "+loot_path)
 			return
 		var packed_loot:=load(loot_path) as PackedScene
 		if packed_loot==null:
@@ -177,20 +194,20 @@ func _run() -> void:
 			_fail("loot_glb_root_not_node3d: "+loot_path)
 			return
 		loot_instance.free()
-	if loot_checked_models.size()!=8 or not loot_checked_models.has("gold_coin_single.glb"):
-		_fail("loot_unique_model_set_invalid: "+str(loot_checked_models.keys()))
+	if loot_checked_models.size()!=16 or not loot_checked_models.has("loot/coin.glb"):
+		_fail("loot_unique_model_set_invalid: expected=16 gold_model=loot/coin.glb actual="+str(loot_checked_models.keys()))
 		return
 	if int(loot_manifest.get("assets",0))<145 or int(loot_manifest.get("models",0))<12 or int(loot_manifest.get("icons",0))<131 or int(loot_manifest.get("missing",0))!=0:
 		_fail("loot_manifest_asset_payload_incomplete: "+str(loot_manifest))
 		return
-	print("PHASE4D_LOOT_GLB_VALIDATION_OK: unique_models=",loot_checked_models.size()," mapped_entries=",loot_model_files.size()," gold_coin_single=true header=glTF imported=true")
+	print("PHASE4D_LOOT_MODEL_VALIDATION_OK: unique_models=",loot_checked_models.size()," mapped_entries=",loot_model_files.size()," gold_model=loot/coin.glb imported=true formats=GLB+glTF")
 
 	var errors: PackedStringArray = MonsterTable.validate()
 	if not errors.is_empty():
 		_fail("monster_table_validation: " + str(errors))
 		return
-	if MonsterTable.camp_count() != 40:
-		_fail("expected_40_monster_camps")
+	if MonsterTable.camp_count() != 32:
+		_fail("expected_32_monster_camps")
 		return
 	if float(MonsterTable.ACTIVATION_DISTANCE_M) != 45.0:
 		_fail("monster_activation_radius_not_45m")
@@ -235,7 +252,7 @@ func _run() -> void:
 		_fail("level_120_reborn_quest_missing")
 		return
 
-	print("MONSTERS_AND_WINGS_SYSTEM_PASS=true wings=true tiers=3 plus=0..12 stats=true equip_unequip=true camps=40 activation=45m active_cap=80 major_bosses=4 reborn_drops=8")
+	print("MONSTERS_AND_WINGS_SYSTEM_PASS=true wings=true tiers=3 plus=0..12 stats=true equip_unequip=true camps=32 activation=45m active_cap=80 major_bosses=4 reborn_drops=8")
 	_finish_with_cleanup(0)
 
 func _cleanup_test_state() -> void:
