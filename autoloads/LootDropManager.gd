@@ -159,6 +159,27 @@ func on_monster_killed(monster:Node3D)->int:
 	print("PHASE4D_MONSTER_LOOT_ROLLED: monster=",monster.name," boss=",is_boss," drops=",spawned)
 	return spawned
 
+func instantiate_loot_model(model_path:String)->Node3D:
+	# Prefer Godot's imported PackedScene when an import sidecar/cache exists.
+	if ResourceLoader.exists(model_path):
+		var packed:=ResourceLoader.load(model_path) as PackedScene
+		if packed!=null:
+			var instance:=packed.instantiate() as Node3D
+			if instance!=null: return instance
+	# Generated or checkout-provided GLB/GLTF files may have no .import sidecar in headless CI.
+	# Parse them directly from disk rather than treating a missing ResourceLoader as a missing asset.
+	var document:=GLTFDocument.new()
+	var state:=GLTFState.new()
+	var parse_error:Error=document.append_from_file(model_path,state)
+	if parse_error!=OK:
+		push_warning("PHASE4D_LOOT_GLTF_PARSE_FAILED: "+model_path+" error="+str(parse_error))
+		return null
+	var generated:=document.generate_scene(state)
+	if generated is Node3D: return generated as Node3D
+	if generated!=null: generated.free()
+	push_warning("PHASE4D_LOOT_GLTF_ROOT_INVALID: "+model_path)
+	return null
+
 func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	var item_id:=String(item_data.get("item_id",""))
 	if item_id.is_empty(): return null
@@ -167,11 +188,10 @@ func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	var rarity:=String(item_data.get("rarity","Normal"))
 	var model_key:=_model_key(item_id,item_type,amount)
 	var model_path:=MODEL_ROOT+String(MODEL_BY_TYPE.get(model_key,"loot/chest.glb"))
-	if not ResourceLoader.exists(model_path): push_warning("PHASE4D_LOOT_MODEL_MISSING: "+model_path); return null
-	var packed:=ResourceLoader.load(model_path) as PackedScene
-	if packed==null: push_warning("PHASE4D_LOOT_MODEL_INVALID: "+model_path); return null
-	var model:=packed.instantiate() as Node3D
-	if model==null: return null
+	var model:=instantiate_loot_model(model_path)
+	if model==null:
+		push_warning("PHASE4D_LOOT_MODEL_INVALID: "+model_path)
+		return null
 	var parent:Node=get_tree().current_scene
 	if parent==null: parent=get_tree().root
 	var drop_id:="loot_%08d" % _next_drop_id

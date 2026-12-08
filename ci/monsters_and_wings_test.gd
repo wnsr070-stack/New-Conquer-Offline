@@ -184,14 +184,9 @@ func _run() -> void:
 			loot_file.close()
 			_fail("loot_model_format_unsupported: "+loot_path)
 			return
-		var packed_loot:=load(loot_path) as PackedScene
-		if packed_loot==null:
-			_fail("loot_glb_import_failed: "+loot_path)
-			return
-		var loot_instance:=packed_loot.instantiate()
-		if not loot_instance is Node3D:
-			if loot_instance!=null: loot_instance.free()
-			_fail("loot_glb_root_not_node3d: "+loot_path)
+		var loot_instance:Node3D=loot.instantiate_loot_model(loot_path)
+		if loot_instance==null:
+			_fail("loot_gltf_document_and_resource_loader_failed: "+loot_path)
 			return
 		loot_instance.free()
 	if loot_checked_models.size()!=16 or not loot_checked_models.has("loot/coin.glb"):
@@ -200,7 +195,7 @@ func _run() -> void:
 	if int(loot_manifest.get("assets",0))<145 or int(loot_manifest.get("models",0))<12 or int(loot_manifest.get("icons",0))<131 or int(loot_manifest.get("missing",0))!=0:
 		_fail("loot_manifest_asset_payload_incomplete: "+str(loot_manifest))
 		return
-	print("PHASE4D_LOOT_MODEL_VALIDATION_OK: unique_models=",loot_checked_models.size()," mapped_entries=",loot_model_files.size()," gold_model=loot/coin.glb imported=true formats=GLB+glTF")
+	print("PHASE4D_LOOT_MODEL_VALIDATION_OK: unique_models=",loot_checked_models.size()," mapped_entries=",loot_model_files.size()," required_models=16 gold_model=loot/coin.glb loader=ResourceLoader+GLTFDocument formats=GLB+glTF")
 
 	var errors: PackedStringArray = MonsterTable.validate()
 	if not errors.is_empty():
