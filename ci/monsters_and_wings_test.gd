@@ -274,7 +274,12 @@ func _finish_with_cleanup(exit_code: int) -> void:
 	for frame in range(3):
 		await process_frame
 	print("CI_TEST_EXIT_SETTLE_OK: process_frames=3")
-	quit(exit_code)
+	# This script extends SceneTree, so call SceneTree.quit() directly (get_tree() is not available here).
+	if exit_code == 0:
+		print("MONSTERS_AND_WINGS_TEST_EXIT_CODE=0")
+		quit(0)
+	else:
+		quit(exit_code)
 
 func _clear_autoload_runtime_references() -> void:
 	for hero in root.find_children("*", "Node", true, false):

@@ -132,7 +132,7 @@ jobs:
           if len(data)<30000 or data[:4]!=b"glTF": raise SystemExit("Invalid hero_assassin.glb binary GLB")
           magic,version,total=struct.unpack_from("<4sII",data,0)
           chunk_len,chunk_type=struct.unpack_from("<II",data,12)
-          doc=json.loads(data[20:20+chunk_len].decode("utf-8").rstrip(" \\0"))
+          doc=json.loads(data[20:20+chunk_len].decode("utf-8").rstrip())
           clips=[str(item.get("name","")).lower() for item in doc.get("animations",[])]
           if version!=2 or total!=len(data) or not doc.get("skins"): raise SystemExit("Ninja GLB has no valid skinned rig")
           if not any("walk" in clip for clip in clips) or not any("run" in clip for clip in clips):
@@ -308,6 +308,72 @@ jobs:
           print("PHASE4D_LOOT_RUNTIME_MODELS_READY: required_models=16 glb=8 gltf=8")
           PY
           echo "PHASE4D_LOOT_RUNTIME_MODELS_READY: required_models=16 glb=8 gltf=8" >> artifacts/items_consumables_assets.log
+
+      - name: Recover weapon texture PNGs from approved character GLBs before Godot import
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import struct
+
+          root = pathlib.Path("assets/imported_rpg/models")
+          recoveries = {
+              "Barbarian.glb": "barbarian_texture.png",
+              "Mage.glb": "mage_texture.png",
+              "Rogue.glb": "rogue_texture.png",
+              "Knight.glb": "knight_texture.png",
+          }
+
+          for character_file, texture_file in recoveries.items():
+              source = root / "characters" / character_file
+              if not source.is_file():
+                  raise SystemExit("Approved character GLB missing: " + str(source))
+              data = source.read_bytes()
+              if len(data) < 32 or data[:4] != b"glTF":
+                  raise SystemExit("Invalid character GLB header: " + str(source))
+              magic, version, total_length = struct.unpack_from("<4sII", data, 0)
+              if version != 2 or total_length != len(data):
+                  raise SystemExit("Invalid character GLB v2 length: " + str(source))
+
+              json_length, json_type = struct.unpack_from("<II", data, 12)
+              if json_type != 0x4E4F534A:
+                  raise SystemExit("Character GLB JSON chunk missing: " + str(source))
+              document = json.loads(data[20:20 + json_length].decode("utf-8").rstrip(" \\0"))
+              binary_header = 20 + json_length
+              if binary_header + 8 > len(data):
+                  raise SystemExit("Character GLB BIN chunk missing: " + str(source))
+              binary_length, binary_type = struct.unpack_from("<II", data, binary_header)
+              if binary_type != 0x004E4942:
+                  raise SystemExit("Character GLB BIN chunk invalid: " + str(source))
+              binary = data[binary_header + 8:binary_header + 8 + binary_length]
+
+              expected_name = pathlib.Path(texture_file).stem.lower()
+              image = next((item for item in document.get("images", [])
+                            if str(item.get("name", "")).lower() == expected_name), None)
+              if image is None or "bufferView" not in image:
+                  raise SystemExit("Embedded character texture not found: " + expected_name)
+              view = document.get("bufferViews", [])[int(image["bufferView"])]
+              if int(view.get("buffer", 0)) != 0:
+                  raise SystemExit("Unexpected embedded texture buffer index: " + expected_name)
+              start = int(view.get("byteOffset", 0))
+              end = start + int(view["byteLength"])
+              payload = binary[start:end]
+              if len(payload) <= 100 or payload[:8] != bytes.fromhex("89504e470d0a1a0a"):
+                  raise SystemExit("Extracted character texture is not a valid PNG: " + expected_name)
+
+              destination = root / "weapons" / texture_file
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(payload)
+              print("PHASE4D_WEAPON_TEXTURE_RECOVERY_OK: " + str(destination)
+                    + " bytes=" + str(len(payload)) + " source=" + str(source))
+
+          for texture_file in recoveries.values():
+              target = root / "weapons" / texture_file
+              if not target.is_file() or target.stat().st_size <= 100:
+                  raise SystemExit("Weapon texture recovery verification failed: " + str(target))
+          print("PHASE4D_WEAPON_TEXTURES_READY: recovered=4 source=embedded_character_glb")
+          PY
 
       - name: Restore Godot imported resources
         uses: actions/cache@v4
@@ -1128,7 +1194,7 @@ jobs:
           grep -q "PHASE4D_LOOT_MODEL_VALIDATION_OK: unique_models=16 mapped_entries=16 required_models=16 gold_model=loot/coin.glb loader=ResourceLoader+GLTFDocument formats=GLB+glTF" artifacts/monsters_and_wings_test.log
           grep -q "PHASE4D_LOOT_RUNTIME_MODELS_READY: required_models=16 glb=8 gltf=8" artifacts/items_consumables_assets.log
           grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
-          ! grep -E "PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource" artifacts/monsters_and_wings_test.log
+          ! grep -E 'PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource|ERROR: Parameter "m" is null|mesh_get_surface_count' artifacts/monsters_and_wings_test.log
       - name: Functional Phase 5B simulated players and chat system test
         run: |
           set -euo pipefail
