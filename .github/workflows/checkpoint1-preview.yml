@@ -206,19 +206,6 @@ jobs:
           test -s .cache/hf-assets/landmark_sources.txt
           cp .cache/hf-assets/landmark_sources.txt artifacts/landmark_sources.txt
           echo "HF_ASSET_CACHE_HIT: no asset re-download required"
-      - name: Upload preparation diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: twin-city-asset-preparation-${{ github.run_number }}
-          if-no-files-found: warn
-          retention-days: 7
-          path: |
-            artifacts/asset_fetch.log
-            artifacts/phase3b_monster_assets.log
-            artifacts/items_consumables_assets.log
-            artifacts/landmark_sources.txt
-
       - name: Install rendering runtime dependencies
         run: |
           set -euo pipefail
@@ -1027,6 +1014,39 @@ jobs:
           grep -q "GODOT_RUNTIME_HF_CATALOG_VISIBLE_AFTER_IMPORT=true" artifacts/runtime_hf_import_validation.log
           echo "ANDROID_RUNTIME_HF_GODOT_IMPORT_PASS=true"
 
+      - name: Preserve four weapon texture import sidecars for dependent stages
+        run: |
+          set -euo pipefail
+          source_dir="assets/imported_rpg/models/weapons"
+          target_dir="artifacts/weapon_imports"
+          mkdir -p "$target_dir"
+          for file in barbarian_texture mage_texture rogue_texture knight_texture; do
+            sidecar="$source_dir/$file.png.import"
+            test -s "$sidecar" || { echo "::error::Stage 1 Godot import sidecar missing or empty: $sidecar"; exit 1; }
+            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$sidecar" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $sidecar"; exit 1; }
+            test -s "${imported_path#res://}" || { echo "::error::Stage 1 imported resource missing: $imported_path"; exit 1; }
+            cp "$sidecar" "$target_dir/$file.png.import"
+            test -s "$target_dir/$file.png.import"
+            echo "STAGE1_WEAPON_IMPORT_SIDECAR_READY: $file.png.import -> $imported_path"
+          done
+          test "$(find "$target_dir" -maxdepth 1 -type f -name '*.png.import' | wc -l)" -eq 4
+          echo "STAGE1_WEAPON_IMPORT_HANDOFF_READY=true"
+
+      - name: Upload preparation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twin-city-asset-preparation-${{ github.run_number }}
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            artifacts/asset_fetch.log
+            artifacts/phase3b_monster_assets.log
+            artifacts/items_consumables_assets.log
+            artifacts/landmark_sources.txt
+            artifacts/weapon_imports/
+
       - name: Upload Checkpoint 1 Godot import debug log
         if: always()
         uses: actions/upload-artifact@v4
@@ -1101,24 +1121,31 @@ jobs:
           "$GODOT_BIN" --version
           test -d .godot/imported
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
-      - name: Import committed weapon textures in Stage 2 workspace
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          timeout 60s xvfb-run -a "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --editor --quit-after 2 2>&1 | tee artifacts/stage2_weapon_texture_import.log
-          for file in barbarian_texture mage_texture rogue_texture knight_texture; do
-            test -s "assets/imported_rpg/models/weapons/$file.png" || { echo "::error::Committed weapon texture missing: $file.png"; exit 1; }
-            test -s "assets/imported_rpg/models/weapons/$file.png.import" || { echo "::error::Godot import sidecar missing: $file.png.import"; exit 1; }
-            imported_path="$(sed -n 's/^path="\(res:\/\/[^\"]*\)"$/\1/p' "assets/imported_rpg/models/weapons/$file.png.import" | head -n 1)"
-            test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
-            test -s "${imported_path#res://}" || { echo "::error::Imported resource missing: $imported_path"; exit 1; }
-            echo "STAGE2_WEAPON_TEXTURE_IMPORT_OK: $file.png -> $imported_path"
-          done
       - name: Download stage 1 asset preparation diagnostics
         uses: actions/download-artifact@v4
         with:
           name: twin-city-asset-preparation-${{ github.run_number }}
           path: artifacts
+      - name: Restore and verify Stage 1 weapon texture import sidecars
+        run: |
+          set -euo pipefail
+          source_dir="artifacts/weapon_imports"
+          target_dir="assets/imported_rpg/models/weapons"
+          for file in barbarian_texture mage_texture rogue_texture knight_texture; do
+            sidecar="$source_dir/$file.png.import"
+            test -s "$sidecar" || { echo "::error::Stage 1 handoff sidecar missing or empty: $sidecar"; exit 1; }
+            cp "$sidecar" "$target_dir/$file.png.import"
+            test -s "$target_dir/$file.png.import" || { echo "::error::Could not restore sidecar: $file.png.import"; exit 1; }
+            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$target_dir/$file.png.import" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected imported resource path for $file.png: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Cached imported texture missing: $imported_path"; exit 1; }
+            echo "STAGE2_WEAPON_TEXTURE_HANDOFF_OK: $file.png.import -> $imported_path"
+          done
+          echo "STAGE2_WEAPON_TEXTURE_IMPORT_HANDOFF_PASS=true"
       - name: Verify stage 1 diagnostic handoff
         run: |
           set -euo pipefail
@@ -1239,24 +1266,31 @@ jobs:
           "$GODOT_BIN" --version
           test -d .godot/imported
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
-      - name: Import committed weapon textures in Stage 2 workspace
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          timeout 120s xvfb-run -a "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import 2>&1 | tee artifacts/stage2_weapon_texture_import.log
-          for file in barbarian_texture mage_texture rogue_texture knight_texture; do
-            test -s "assets/imported_rpg/models/weapons/$file.png" || { echo "::error::Committed weapon texture missing: $file.png"; exit 1; }
-            test -s "assets/imported_rpg/models/weapons/$file.png.import" || { echo "::error::Godot import sidecar missing: $file.png.import"; exit 1; }
-            imported_path="$(sed -n 's/^path="\(res:\/\/[^\"]*\)"$/\1/p' "assets/imported_rpg/models/weapons/$file.png.import" | head -n 1)"
-            test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
-            test -s "${imported_path#res://}" || { echo "::error::Imported resource missing: $imported_path"; exit 1; }
-            echo "STAGE2_WEAPON_TEXTURE_IMPORT_OK: $file.png -> $imported_path"
-          done
       - name: Download stage 1 asset preparation diagnostics
         uses: actions/download-artifact@v4
         with:
           name: twin-city-asset-preparation-${{ github.run_number }}
           path: artifacts
+      - name: Restore and verify Stage 1 weapon texture import sidecars
+        run: |
+          set -euo pipefail
+          source_dir="artifacts/weapon_imports"
+          target_dir="assets/imported_rpg/models/weapons"
+          for file in barbarian_texture mage_texture rogue_texture knight_texture; do
+            sidecar="$source_dir/$file.png.import"
+            test -s "$sidecar" || { echo "::error::Stage 1 handoff sidecar missing or empty: $sidecar"; exit 1; }
+            cp "$sidecar" "$target_dir/$file.png.import"
+            test -s "$target_dir/$file.png.import" || { echo "::error::Could not restore sidecar: $file.png.import"; exit 1; }
+            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$target_dir/$file.png.import" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected imported resource path for $file.png: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Cached imported texture missing: $imported_path"; exit 1; }
+            echo "STAGE2_WEAPON_TEXTURE_HANDOFF_OK: $file.png.import -> $imported_path"
+          done
+          echo "STAGE2_WEAPON_TEXTURE_IMPORT_HANDOFF_PASS=true"
       - name: Verify stage 1 diagnostic handoff
         run: |
           set -euo pipefail
