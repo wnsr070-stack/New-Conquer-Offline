@@ -1023,7 +1023,7 @@ jobs:
           for file in barbarian_texture mage_texture rogue_texture knight_texture; do
             sidecar="$source_dir/$file.png.import"
             test -s "$sidecar" || { echo "::error::Stage 1 Godot import sidecar missing or empty: $sidecar"; exit 1; }
-            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$sidecar" | head -n 1)"
+            imported_path="$(sed -n 's/^path="\(res:\/\/[^"]*\)"$/\1/p' "$sidecar" | head -n 1)"
             test -n "$imported_path" || { echo "::error::Imported resource path missing from $sidecar"; exit 1; }
             test -s "${imported_path#res://}" || { echo "::error::Stage 1 imported resource missing: $imported_path"; exit 1; }
             cp "$sidecar" "$target_dir/$file.png.import"
@@ -1136,7 +1136,7 @@ jobs:
             test -s "$sidecar" || { echo "::error::Stage 1 handoff sidecar missing or empty: $sidecar"; exit 1; }
             cp "$sidecar" "$target_dir/$file.png.import"
             test -s "$target_dir/$file.png.import" || { echo "::error::Could not restore sidecar: $file.png.import"; exit 1; }
-            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$target_dir/$file.png.import" | head -n 1)"
+            imported_path="$(sed -n 's/^path="\(res:\/\/[^"]*\)"$/\1/p' "$target_dir/$file.png.import" | head -n 1)"
             test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
             case "$imported_path" in
               res://.godot/imported/*) ;;
@@ -1281,7 +1281,7 @@ jobs:
             test -s "$sidecar" || { echo "::error::Stage 1 handoff sidecar missing or empty: $sidecar"; exit 1; }
             cp "$sidecar" "$target_dir/$file.png.import"
             test -s "$target_dir/$file.png.import" || { echo "::error::Could not restore sidecar: $file.png.import"; exit 1; }
-            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$target_dir/$file.png.import" | head -n 1)"
+            imported_path="$(sed -n 's/^path="\(res:\/\/[^"]*\)"$/\1/p' "$target_dir/$file.png.import" | head -n 1)"
             test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
             case "$imported_path" in
               res://.godot/imported/*) ;;
