@@ -1037,9 +1037,147 @@ jobs:
           retention-days: 14
 
 
-  syntax-and-preview:
-    name: Stage 2 — GDScript syntax, QA and visual previews
+  stage2a:
+    name: Stage 2A — fast imports, syntax gate and functional system tests
     needs: import-and-cache
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Install CI runtime dependencies
+        run: |
+          set -euo pipefail
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 update
+          sudo timeout 180s apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates curl unzip xvfb xauth python3-venv python3-pip libgl1 libglx-mesa0 libegl1 libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 libasound2 libpulse0 libfontconfig1 libxkbcommon0
+          sudo rm -rf /var/lib/apt/lists/*
+          mkdir -p .cache/godot .cache/tools .cache/hf-assets artifacts
+      - name: Restore generated city, Phase 3B and loot assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/runtime_hf_cache
+            assets/phase3b
+            assets/items_and_consumables
+          key: checkpoint1-generated-assets-v1-${{ github.sha }}
+      - name: Restore Godot 4.3 imported resources
+        uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: godot43-imported-v3-${{ github.sha }}
+      - name: Restore Godot 4.3 executable
+        uses: actions/cache@v4
+        with:
+          path: .cache/godot
+          key: godot-4.3-linux-x64-v1
+      - name: Restore gltfpack tools
+        uses: actions/cache@v4
+        with:
+          path: .cache/tools
+          key: twin-city-tools-linux-v1
+      - name: Restore Hugging Face asset source cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/hf-assets
+          key: wilderness-hf-assets-v8-phase3b-monsters-loot-${{ hashFiles('ci/fetch_assets.py', 'ci/prepare_wilderness.py', 'ci/prepare_phase3b_monsters.py', 'ci/fetch_items_consumables.py') }}
+      - name: Restore approved mount models
+        uses: actions/cache@v4
+        with:
+          path: assets/mounts
+          key: phase5a-cc0-mounts-v3-saddle-${{ hashFiles('.github/workflows/checkpoint1-preview.yml', 'scripts/MountSystem.gd', 'scripts/HeroController.gd') }}
+      - name: Restore Phase 5A mobile UI assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/ui
+            assets/icons
+            assets/fonts
+          key: phase5a-mobile-ui-assets-v10-gold-svg-eight-menus
+      - name: Verify restored Godot and imported-resource cache
+        run: |
+          set -euo pipefail
+          test -x "$GODOT_BIN"
+          "$GODOT_BIN" --version
+          test -d .godot/imported
+          test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+      - name: Import committed weapon textures in Stage 2 workspace
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          timeout 60s xvfb-run -a "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --editor --quit-after 2 2>&1 | tee artifacts/stage2_weapon_texture_import.log
+          for file in barbarian_texture mage_texture rogue_texture knight_texture; do
+            test -s "assets/imported_rpg/models/weapons/$file.png" || { echo "::error::Committed weapon texture missing: $file.png"; exit 1; }
+            test -s "assets/imported_rpg/models/weapons/$file.png.import" || { echo "::error::Godot import sidecar missing: $file.png.import"; exit 1; }
+            imported_path="$(sed -n 's/^path="\(res:\/\/[^\"]*\)"$/\1/p' "assets/imported_rpg/models/weapons/$file.png.import" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $file.png.import"; exit 1; }
+            test -s "${imported_path#res://}" || { echo "::error::Imported resource missing: $imported_path"; exit 1; }
+            echo "STAGE2_WEAPON_TEXTURE_IMPORT_OK: $file.png -> $imported_path"
+          done
+      - name: Download stage 1 asset preparation diagnostics
+        uses: actions/download-artifact@v4
+        with:
+          name: twin-city-asset-preparation-${{ github.run_number }}
+          path: artifacts
+      - name: Verify stage 1 diagnostic handoff
+        run: |
+          set -euo pipefail
+          test -s artifacts/items_consumables_assets.log
+          test -s artifacts/landmark_sources.txt
+      - name: Godot 4.3 full-project GDScript Syntax Gate
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/ci_validate_all_scripts.gd 2>&1 | tee artifacts/syntax_gate.log
+          grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL|ObjectDB instances leaked" artifacts/syntax_gate.log
+          python3 -m json.tool assets/items_and_consumables/asset_manifest.json >/dev/null
+      - name: Functional monster and wing system tests
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
+          grep -q "MONSTERS_AND_WINGS_SYSTEM_PASS=true" artifacts/monsters_and_wings_test.log
+          grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14.*valid=true" artifacts/monsters_and_wings_test.log
+          grep -q "PHASE4D_LOOT_MODEL_VALIDATION_OK: unique_models=16 mapped_entries=16 required_models=16 gold_model=loot/coin.glb loader=ResourceLoader+GLTFDocument formats=GLB+glTF" artifacts/monsters_and_wings_test.log
+          grep -q "PHASE4D_LOOT_RUNTIME_MODELS_READY: required_models=16 glb=8 gltf=8" artifacts/items_consumables_assets.log
+          grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
+          ! grep -E 'PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource|ERROR: Parameter "m" is null|mesh_get_surface_count' artifacts/monsters_and_wings_test.log
+      - name: Functional Phase 5B simulated players and chat system test
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/phase5b_simulated_players_test.gd 2>&1 | tee artifacts/phase5b_simulated_players_test.log
+          grep -q "PHASE5B_SIMULATED_PLAYERS_PASS=true" artifacts/phase5b_simulated_players_test.log
+          ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_SIMULATED_PLAYERS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_simulated_players_test.log
+      - name: Functional Phase 5C audio manager test
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --audio-driver Dummy --script res://ci/phase5c_audio_test.gd 2>&1 | tee artifacts/phase5c_audio_test.log
+          grep -q "PHASE5C_AUDIO_PASS=true" artifacts/phase5c_audio_test.log
+          ! grep -E "SCRIPT ERROR|Parse Error|PHASE5C_AUDIO_FAIL|Failed to load script|Failed loading resource" artifacts/phase5c_audio_test.log
+      - name: Upload Phase 5C audio test log
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5c-audio-test-${{ github.run_number }}
+          path: artifacts/phase5c_audio_test.log
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Functional GameSettings integration test in Twin City scene
+        env:
+          SETTINGS_FUNCTIONAL_TEST: "1"
+          PHASE4A_CAPTURE: "1"
+        run: |
+          set -euo pipefail
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a --server-args="-screen 0 1280x720x24" timeout 600s "$GODOT_BIN" --verbose --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://scripts/validate_mobile_hud.gd 2>&1 | tee artifacts/settings_functional_test.log
+          grep -q "PHASE5A_MOBILE_HUD_PARSE_OK" artifacts/settings_functional_test.log
+          grep -q "SETTINGS_FUNCTIONAL_TEST_PASS=true" artifacts/settings_functional_test.log
+          grep -q "TWIN_CITY_ORIGIN_GIANT_AUDIT_OK:" artifacts/settings_functional_test.log
+          grep -q "TWIN_CITY_LIGHTING_POLISH_OK:" artifacts/settings_functional_test.log
+          ! grep -E "SCRIPT ERROR|Parse Error|SETTINGS_TEST_FAILED|Failed to load script|Failed loading resource|TWIN_CITY_HERO_CAPTURE_EMPTY" artifacts/settings_functional_test.log
+
+  stage2b:
+    name: Stage 2B — full-game QA, visual previews and artifacts
+    needs: [import-and-cache, stage2a]
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -1124,43 +1262,6 @@ jobs:
           set -euo pipefail
           test -s artifacts/items_consumables_assets.log
           test -s artifacts/landmark_sources.txt
-      - name: Godot 4.3 full-project GDScript Syntax Gate
-        run: |
-          set -euo pipefail
-          set -o pipefail
-          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://scripts/ci_validate_all_scripts.gd 2>&1 | tee artifacts/syntax_gate.log
-          grep -q "GODOT_GDSCRIPT_SYNTAX_GATE_PASS=true" artifacts/syntax_gate.log
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|GODOT_GDSCRIPT_SYNTAX_GATE_FAIL|ObjectDB instances leaked" artifacts/syntax_gate.log
-          python3 -m json.tool assets/items_and_consumables/asset_manifest.json >/dev/null
-      - name: Functional monster and wing system tests
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/monsters_and_wings_test.gd 2>&1 | tee artifacts/monsters_and_wings_test.log
-          grep -q "MONSTERS_AND_WINGS_SYSTEM_PASS=true" artifacts/monsters_and_wings_test.log
-          grep -q "PHASE4D_LOOT_ASSET_MANIFEST_CHECK:.*definitions=14.*valid=true" artifacts/monsters_and_wings_test.log
-          grep -q "PHASE4D_LOOT_MODEL_VALIDATION_OK: unique_models=16 mapped_entries=16 required_models=16 gold_model=loot/coin.glb loader=ResourceLoader+GLTFDocument formats=GLB+glTF" artifacts/monsters_and_wings_test.log
-          grep -q "PHASE4D_LOOT_RUNTIME_MODELS_READY: required_models=16 glb=8 gltf=8" artifacts/items_consumables_assets.log
-          grep -q "PHASE4D_LOOT_ASSETS_READY: assets=145 models=12 icons=131 required_models=8" artifacts/items_consumables_assets.log
-          ! grep -E 'PHASE4D_LOOT_ASSET_MANIFEST_MISSING|PHASE4D_LOOT_ASSET_MANIFEST_NOT_COMPLETE|SCRIPT ERROR|Parse Error|MONSTERS_AND_WINGS_SYSTEM_FAIL|Failed to load script|Failed loading resource|ERROR: Parameter "m" is null|mesh_get_surface_count' artifacts/monsters_and_wings_test.log
-      - name: Functional Phase 5B simulated players and chat system test
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --script res://ci/phase5b_simulated_players_test.gd 2>&1 | tee artifacts/phase5b_simulated_players_test.log
-          grep -q "PHASE5B_SIMULATED_PLAYERS_PASS=true" artifacts/phase5b_simulated_players_test.log
-          ! grep -E "SCRIPT ERROR|Parse Error|PHASE5B_SIMULATED_PLAYERS_FAIL|Failed to load script|Failed loading resource" artifacts/phase5b_simulated_players_test.log
-      - name: Functional Phase 5C audio manager test
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --verbose --headless --path "$GITHUB_WORKSPACE" --audio-driver Dummy --script res://ci/phase5c_audio_test.gd 2>&1 | tee artifacts/phase5c_audio_test.log
-          grep -q "PHASE5C_AUDIO_PASS=true" artifacts/phase5c_audio_test.log
-          ! grep -E "SCRIPT ERROR|Parse Error|PHASE5C_AUDIO_FAIL|Failed to load script|Failed loading resource" artifacts/phase5c_audio_test.log
-      - name: Upload Phase 5C audio test log
-        uses: actions/upload-artifact@v4
-        with:
-          name: phase5c-audio-test-${{ github.run_number }}
-          path: artifacts/phase5c_audio_test.log
-          if-no-files-found: warn
-          retention-days: 14
       - name: Full-game QA audit (enforce; mandatory pre-APK gate)
         env:
           SETTINGS_FUNCTIONAL_TEST: "1"
@@ -1195,19 +1296,6 @@ jobs:
           path: artifacts/full_game_qa_audit.log
           if-no-files-found: warn
           retention-days: 14
-      - name: Functional GameSettings integration test in Twin City scene
-        env:
-          SETTINGS_FUNCTIONAL_TEST: "1"
-          PHASE4A_CAPTURE: "1"
-        run: |
-          set -euo pipefail
-          export LIBGL_ALWAYS_SOFTWARE=1
-          xvfb-run -a --server-args="-screen 0 1280x720x24" timeout 600s "$GODOT_BIN" --verbose --path "$GITHUB_WORKSPACE" --rendering-driver opengl3 --audio-driver Dummy --resolution 1280x720 --script res://scripts/validate_mobile_hud.gd 2>&1 | tee artifacts/settings_functional_test.log
-          grep -q "PHASE5A_MOBILE_HUD_PARSE_OK" artifacts/settings_functional_test.log
-          grep -q "SETTINGS_FUNCTIONAL_TEST_PASS=true" artifacts/settings_functional_test.log
-          grep -q "TWIN_CITY_ORIGIN_GIANT_AUDIT_OK:" artifacts/settings_functional_test.log
-          grep -q "TWIN_CITY_LIGHTING_POLISH_OK:" artifacts/settings_functional_test.log
-          ! grep -E "SCRIPT ERROR|Parse Error|SETTINGS_TEST_FAILED|Failed to load script|Failed loading resource|TWIN_CITY_HERO_CAPTURE_EMPTY" artifacts/settings_functional_test.log
       - name: Render Twin City and capture six views
         run: |
           set -euo pipefail
@@ -1468,9 +1556,10 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource|TWIN_CITY_CAPTURE_FAILED|WILDERNESS_CAPTURE_FAILED|CHECKPOINT2_PROPORTION_REJECTED|CHECKPOINT2_BASE_ABOVE_GROUND|CHECKPOINT2_BASE_BURIAL_OUT_OF_RANGE|CHECKPOINT2_AABB_INVALID|LANDMARKS_PREVIEW_FAILED|GLB import failed|ARCHITECTURE_WHITELIST_VIOLATION" artifacts/godot.log
 
 
+
   build-and-publish-apk:
     name: Stage 3 — build, verify and publish Android APK
-    needs: syntax-and-preview
+    needs: stage2b
     if: github.ref == 'refs/heads/test/phase5-mobile-ui-audio-apk'
     runs-on: ubuntu-22.04
     timeout-minutes: 90
