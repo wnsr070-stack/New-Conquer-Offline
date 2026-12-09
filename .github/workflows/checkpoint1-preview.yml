@@ -970,7 +970,11 @@ jobs:
 
           root = Path("assets/world_clean")
           required = [
-              root / "buildings/celtic_house/CelticHouseModel.glb",
+              root / "assets/models/buildings/celtic_house/CelticHouseModel.glb",
+              root / "assets/models/buildings/celtic_barn/CelticBarnModel.glb",
+              root / "assets/models/buildings/celtic_blacksmith/CelticBlackSmithModel.glb",
+              root / "assets/models/buildings/celtic_tavern/TavernModel.glb",
+              root / "assets/models/maps/coast/CoastModel.glb",
               root / "Coast.tscn",
           ]
           if not root.is_dir():
@@ -1027,7 +1031,11 @@ jobs:
               print("WORLD_CLEAN_SECONDARY_REFERENCE_WARNINGS_ONLY: count=" + str(len(secondary_missing)))
           print("WORLD_CLEAN_RESOURCE_REFERENCE_AUDIT_PASS: checked=" + str(stats["checked"]) + " rewritten=" + str(stats["rewritten"]))
           PY
-          test -s assets/world_clean/buildings/celtic_house/CelticHouseModel.glb
+          test -s assets/world_clean/assets/models/buildings/celtic_house/CelticHouseModel.glb
+          test -s assets/world_clean/assets/models/buildings/celtic_barn/CelticBarnModel.glb
+          test -s assets/world_clean/assets/models/buildings/celtic_blacksmith/CelticBlackSmithModel.glb
+          test -s assets/world_clean/assets/models/buildings/celtic_tavern/TavernModel.glb
+          test -s assets/world_clean/assets/models/maps/coast/CoastModel.glb
           test -s assets/world_clean/Coast.tscn
           echo "WORLD_CLEAN_STAGE1_PREPARATION_PASS=true"
 
@@ -1194,7 +1202,11 @@ jobs:
           "$GODOT_BIN" --version
           test -d .godot/imported
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
-          test -s assets/world_clean/buildings/celtic_house/CelticHouseModel.glb || { echo "::error::Restored world_clean building GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_house/CelticHouseModel.glb || { echo "::error::Restored world_clean Celtic House GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_barn/CelticBarnModel.glb || { echo "::error::Restored world_clean Celtic Barn GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_blacksmith/CelticBlackSmithModel.glb || { echo "::error::Restored world_clean Celtic Blacksmith GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_tavern/TavernModel.glb || { echo "::error::Restored world_clean Tavern GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/maps/coast/CoastModel.glb || { echo "::error::Restored world_clean CoastModel.glb missing in Stage 2"; exit 1; }
           test -s assets/world_clean/Coast.tscn || { echo "::error::Restored world_clean Coast.tscn missing in Stage 2"; exit 1; }
           echo "WORLD_CLEAN_STAGE2_CACHE_RESTORE_PASS=true"
       - name: Download stage 1 asset preparation diagnostics
@@ -1343,7 +1355,11 @@ jobs:
           "$GODOT_BIN" --version
           test -d .godot/imported
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
-          test -s assets/world_clean/buildings/celtic_house/CelticHouseModel.glb || { echo "::error::Restored world_clean building GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_house/CelticHouseModel.glb || { echo "::error::Restored world_clean Celtic House GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_barn/CelticBarnModel.glb || { echo "::error::Restored world_clean Celtic Barn GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_blacksmith/CelticBlackSmithModel.glb || { echo "::error::Restored world_clean Celtic Blacksmith GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/buildings/celtic_tavern/TavernModel.glb || { echo "::error::Restored world_clean Tavern GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/assets/models/maps/coast/CoastModel.glb || { echo "::error::Restored world_clean CoastModel.glb missing in Stage 2"; exit 1; }
           test -s assets/world_clean/Coast.tscn || { echo "::error::Restored world_clean Coast.tscn missing in Stage 2"; exit 1; }
           echo "WORLD_CLEAN_STAGE2_CACHE_RESTORE_PASS=true"
       - name: Download stage 1 asset preparation diagnostics
