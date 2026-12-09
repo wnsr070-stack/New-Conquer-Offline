@@ -32,6 +32,7 @@ jobs:
             assets/runtime_hf_cache
             assets/phase3b
             assets/items_and_consumables
+            assets/world_clean
           key: checkpoint1-generated-assets-v1-${{ github.sha }}
       - name: Cache Godot 4.3
         uses: actions/cache@v4
@@ -959,6 +960,66 @@ jobs:
           echo "GODOT43_SPECIAL_GLBS_NORMALIZED_COUNT=$normalized_count"
           echo "GODOT43_SPECIAL_GLBS_NORMALIZATION_PASS=true"
 
+      - name: Clean and validate prepared world_clean scene resources
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          import shutil
+          from pathlib import Path
+
+          root = Path("assets/world_clean")
+          required = [
+              root / "buildings/celtic_house/CelticHouseModel.glb",
+              root / "Coast.tscn",
+          ]
+          if not root.is_dir():
+              raise SystemExit("WORLD_CLEAN_DIRECTORY_MISSING_IN_STAGE1: assets/world_clean")
+          for path in required:
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit("WORLD_CLEAN_REQUIRED_ASSET_MISSING: " + path.as_posix())
+
+          legacy_enemies = root / "scenes/enemies"
+          if legacy_enemies.exists():
+              shutil.rmtree(legacy_enemies)
+              print("WORLD_CLEAN_LEGACY_ENEMY_SCENES_REMOVED: scenes/enemies (approved runtime monsters are in assets/phase3b/monsters)")
+
+          resource_pattern = re.compile(r"""res://[^\s"'<>]+""")
+          stats = {"checked": 0, "rewritten": 0}
+          missing = []
+          for resource in sorted((*root.rglob("*.tscn"), *root.rglob("*.tres"))):
+              original = resource.read_text(encoding="utf-8")
+              def resolve(match):
+                  token = match.group(0)
+                  uri = token.rstrip(",);]")
+                  suffix = token[len(uri):]
+                  relative = uri[len("res://"):]
+                  if Path(relative).is_file():
+                      stats["checked"] += 1
+                      return uri + suffix
+                  candidate = root / relative
+                  if candidate.is_file():
+                      fixed = "res://assets/world_clean/" + relative.lstrip("/")
+                      stats["rewritten"] += 1
+                      stats["checked"] += 1
+                      print("WORLD_CLEAN_RESOURCE_PATH_REWRITTEN:", uri, "->", fixed)
+                      return fixed + suffix
+                  missing.append((resource.as_posix(), uri))
+                  stats["checked"] += 1
+                  return uri + suffix
+              updated = resource_pattern.sub(resolve, original)
+              if updated != original:
+                  resource.write_text(updated, encoding="utf-8")
+          if missing:
+              for source, uri in missing:
+                  print("WORLD_CLEAN_RESOURCE_REFERENCE_MISSING:", source, uri)
+              raise SystemExit("WORLD_CLEAN_RESOURCE_REFERENCE_AUDIT_FAILED: missing=" + str(len(missing)))
+          print("WORLD_CLEAN_RESOURCE_REFERENCE_AUDIT_PASS: checked=" + str(stats["checked"]) + " rewritten=" + str(stats["rewritten"]))
+          PY
+          test -s assets/world_clean/buildings/celtic_house/CelticHouseModel.glb
+          test -s assets/world_clean/Coast.tscn
+          echo "WORLD_CLEAN_STAGE1_PREPARATION_PASS=true"
+
       - name: Import Godot project
         run: |
           set -euo pipefail
@@ -1080,6 +1141,7 @@ jobs:
             assets/runtime_hf_cache
             assets/phase3b
             assets/items_and_consumables
+            assets/world_clean
           key: checkpoint1-generated-assets-v1-${{ github.sha }}
       - name: Restore Godot 4.3 imported resources
         uses: actions/cache@v4
@@ -1121,6 +1183,9 @@ jobs:
           "$GODOT_BIN" --version
           test -d .godot/imported
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+          test -s assets/world_clean/buildings/celtic_house/CelticHouseModel.glb || { echo "::error::Restored world_clean building GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/Coast.tscn || { echo "::error::Restored world_clean Coast.tscn missing in Stage 2"; exit 1; }
+          echo "WORLD_CLEAN_STAGE2_CACHE_RESTORE_PASS=true"
       - name: Download stage 1 asset preparation diagnostics
         uses: actions/download-artifact@v4
         with:
@@ -1225,6 +1290,7 @@ jobs:
             assets/runtime_hf_cache
             assets/phase3b
             assets/items_and_consumables
+            assets/world_clean
           key: checkpoint1-generated-assets-v1-${{ github.sha }}
       - name: Restore Godot 4.3 imported resources
         uses: actions/cache@v4
@@ -1266,6 +1332,9 @@ jobs:
           "$GODOT_BIN" --version
           test -d .godot/imported
           test -s assets/runtime_hf_cache/twin_city_runtime_assets.json
+          test -s assets/world_clean/buildings/celtic_house/CelticHouseModel.glb || { echo "::error::Restored world_clean building GLB missing in Stage 2"; exit 1; }
+          test -s assets/world_clean/Coast.tscn || { echo "::error::Restored world_clean Coast.tscn missing in Stage 2"; exit 1; }
+          echo "WORLD_CLEAN_STAGE2_CACHE_RESTORE_PASS=true"
       - name: Download stage 1 asset preparation diagnostics
         uses: actions/download-artifact@v4
         with:
