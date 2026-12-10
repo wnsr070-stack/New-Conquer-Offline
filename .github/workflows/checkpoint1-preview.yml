@@ -1192,7 +1192,7 @@ jobs:
             assets/fonts/NotoSansArabic-Bold.ttf; do
             sidecar="$source.import"
             test -s "$sidecar" || { echo "::error::Stage 1 Golden UI import sidecar missing or empty: $sidecar"; exit 1; }
-            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$sidecar" | head -n 1)"
+            imported_path="$(python3 -c 'import re, sys; m = re.search(r"^path=\"(res://[^\"]+)\"$", open(sys.argv[1], encoding="utf-8").read(), re.M); print(m.group(1) if m else "")' "$sidecar")"
             test -n "$imported_path" || { echo "::error::Imported resource path missing from $sidecar"; exit 1; }
             case "$imported_path" in
               res://.godot/imported/*) ;;
@@ -1343,7 +1343,7 @@ jobs:
             mkdir -p "$(dirname "$target_path")"
             cp "$sidecar" "$target_path"
             test -s "$target_path" || { echo "::error::Could not restore Golden UI sidecar: $target_path"; exit 1; }
-            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$target_path" | head -n 1)"
+            imported_path="$(python3 -c 'import re, sys; m = re.search(r"^path=\"(res://[^\"]+)\"$", open(sys.argv[1], encoding="utf-8").read(), re.M); print(m.group(1) if m else "")' "$target_path")"
             test -n "$imported_path" || { echo "::error::Imported resource path missing from $target_path"; exit 1; }
             case "$imported_path" in
               res://.godot/imported/*) ;;
