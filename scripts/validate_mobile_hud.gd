@@ -365,7 +365,7 @@ func _run_functional_tests() -> void:
 
     # Exercise the documented level-40 Path of Shadow promotion. The new scene's
     # HeroController must preserve this selected class instead of hard-resetting to Archer.
-    var class_system := get_node_or_null("/root/ClassSystem")
+    var class_system: Node = root.get_node_or_null("/root/ClassSystem")
     var original_active_class := String(class_system.get("active_class")) if class_system != null else "archer"
     var original_class_level := int(class_system.get("player_level")) if class_system != null else 1
     var assassin_class_fixture_ready := false
