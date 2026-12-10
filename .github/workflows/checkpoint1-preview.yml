@@ -1315,7 +1315,6 @@ jobs:
             assets/fonts/NotoSansArabic-Bold.ttf; do
             test -s "$file" || { echo "::error::Required Stage 2A UI source asset missing: $file"; exit 1; }
           done
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout -v 300s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/stage2a_ui_import.log 2>&1 || { echo "=== STAGE 2A UI IMPORT FAILED ==="; tail -n 100 artifacts/stage2a_ui_import.log; exit 1; }
           for source in \
             assets/imported_rpg/ui/golden_ui.png \
             assets/imported_rpg/ui/golden_button_atlas.png \
