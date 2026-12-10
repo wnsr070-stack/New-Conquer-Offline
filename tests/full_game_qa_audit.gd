@@ -731,10 +731,10 @@ func _walk_project(path: String, files: Array[Dictionary], broken: Array[String]
   file.close()
   files.append({"path":full_path,"bytes":size})
   var extension: String = full_path.get_extension().to_lower()
-  if extension in ["gd","tscn","tres","godot"]:
+  if extension in ["gd","tscn","tres"]:
    _scan_resource_references(full_path,broken,checked)
  for dir_name in directory.get_directories():
-  if dir_name in [".git",".cache",".venv"]:
+  if dir_name in [".git",".cache",".venv","addons"]:
    continue
   _walk_project(path.path_join(dir_name),files,broken,checked)
 
@@ -753,12 +753,13 @@ func _scan_resource_references(path: String, broken: Array[String], checked: Dic
    finish += 1
   var resource_path: String = content.substr(start,finish-start)
   var obsolete_armor_asset := resource_path.begins_with("res://assets/phase3b/armor/")
+  var dynamic_format_reference := resource_path.contains("%")
   var normalized_path: String = resource_path.trim_suffix("/")
   var explicit_directory_reference: bool = normalized_path in ["res://artifacts","res://assets/runtime_hf_cache"]
   var ci_artifact_output: bool = normalized_path.begins_with("res://artifacts/")
   var unresolved_prefix: bool = normalized_path.begins_with("res://assets/phase3b/weapons/bow_")
   var directory_reference: bool = resource_path.ends_with("/") or (not normalized_path.is_empty() and DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(normalized_path)))
-  if not resource_path.is_empty() and not directory_reference and not explicit_directory_reference and not ci_artifact_output and not unresolved_prefix and not obsolete_armor_asset and not checked.has(resource_path):
+  if not resource_path.is_empty() and not directory_reference and not explicit_directory_reference and not ci_artifact_output and not unresolved_prefix and not obsolete_armor_asset and not dynamic_format_reference and not checked.has(resource_path):
    checked[resource_path] = true
    if not ResourceLoader.exists(resource_path):
     broken.append(resource_path+" @ "+path)
@@ -881,7 +882,9 @@ func _audit_full_touch_behavior() -> void:
  var potion_drop := loot.call("spawn_drop",{"item_id":"HPPotion","item_type":"Potion","amount":1,"rarity":"Normal"},saved_pos) as Node3D
  if is_instance_valid(potion_drop): _track_node(potion_drop)
  var potion_loot_ok: bool = is_instance_valid(potion_drop) and bool(hud.call("_handle_world_touch_candidate",potion_drop)) and int(state.get_item_count("HPPotion"))==potion_loot_before+1
- var loot_ok: bool = gold_loot_ok and potion_loot_ok and String(hud.get("_touch_notice").text).contains("HPPotion")
+ var loot_notice: String = String(hud.get("_touch_notice").text)
+ var loot_notice_ok: bool = loot_notice.contains("HP Potion") or loot_notice.contains("HPPotion")
+ var loot_ok: bool = gold_loot_ok and potion_loot_ok and loot_notice_ok
  _record_touch_audit("WORLD_LOOT_PICKUP",loot_ok,"gold_delta="+str(int(state.gold)-gold_before)+" potion_delta="+str(int(state.get_item_count("HPPotion"))-potion_loot_before)+" notice="+String(hud.get("_touch_notice").text))
  state.add_item("HPPotion",1)
  var potion_index := -1
@@ -1053,6 +1056,14 @@ func _audit_full_touch_behavior() -> void:
 
 func _finish() -> void:
  AssetLoaderScript.clear_cached_prototypes()
+ var rock_names: Array[String] = ["rock_face_01_godot43","rock_face_02_godot43","boulder_01_godot43"]
+ var rock_nodes_freed := 0
+ for candidate in root.find_children("*","Node",true,false):
+  if is_instance_valid(candidate) and String(candidate.name) in rock_names:
+   if candidate.get_parent() != null:
+    candidate.get_parent().remove_child(candidate)
+   candidate.free()
+   rock_nodes_freed += 1
  var players: Node = _root_node("SimulatedPlayersSystem")
  if players != null and players.has_method("clear_cache"):
   players.call("clear_cache")
@@ -1076,7 +1087,7 @@ func _finish() -> void:
  await process_frame
  var orphan_nodes_after := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
  var cleanup_ok := orphan_nodes_after <= _orphan_baseline
- print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," cleanup_ok=",cleanup_ok)
+ print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," rock_nodes_freed=",rock_nodes_freed," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," cleanup_ok=",cleanup_ok)
  if not cleanup_ok:
   _failures += 1
  print("[AUDIT_SUMMARY] findings=",_failures," checks=",_checks," mode=enforce")

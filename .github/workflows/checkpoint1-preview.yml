@@ -1551,6 +1551,31 @@ jobs:
             echo "STAGE2_WEAPON_TEXTURE_HANDOFF_OK: $file.png.import -> $imported_path"
           done
           echo "STAGE2_WEAPON_TEXTURE_IMPORT_HANDOFF_PASS=true"
+
+          source_dir="artifacts/golden_ui_imports"
+          for entry in \
+            "golden_ui.png.import:assets/imported_rpg/ui/golden_ui.png.import" \
+            "golden_button_atlas.png.import:assets/imported_rpg/ui/golden_button_atlas.png.import" \
+            "golden_frame_atlas.png.import:assets/imported_rpg/ui/golden_frame_atlas.png.import" \
+            "PixelOperator8.ttf.import:assets/imported_rpg/ui/PixelOperator8.ttf.import" \
+            "NotoSansArabic-Bold.ttf.import:assets/fonts/NotoSansArabic-Bold.ttf.import"; do
+            artifact_name="${entry%%:*}"
+            target_path="${entry#*:}"
+            sidecar="$source_dir/$artifact_name"
+            test -s "$sidecar" || { echo "::error::Stage 1 Golden UI handoff sidecar missing or empty: $sidecar"; exit 1; }
+            mkdir -p "$(dirname "$target_path")"
+            cp "$sidecar" "$target_path"
+            test -s "$target_path" || { echo "::error::Could not restore Golden UI sidecar: $target_path"; exit 1; }
+            imported_path="$(python3 -c 'import re, sys; m = re.search(r"^path=\"(res://[^\"]+)\"$", open(sys.argv[1], encoding="utf-8").read(), re.M); print(m.group(1) if m else "")' "$target_path")"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $target_path"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected restored Golden UI imported path: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Cached Golden UI imported resource missing: $imported_path"; exit 1; }
+            echo "STAGE2B_GOLDEN_UI_IMPORT_HANDOFF_OK: $target_path -> $imported_path"
+          done
+          echo "STAGE2B_GOLDEN_UI_IMPORT_HANDOFF_PASS=true"
       - name: Verify stage 1 diagnostic handoff
         run: |
           set -euo pipefail
