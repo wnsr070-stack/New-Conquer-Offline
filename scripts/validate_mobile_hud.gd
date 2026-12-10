@@ -405,7 +405,7 @@ func _run_functional_tests() -> void:
     while transition_scene_ok and Time.get_ticks_msec() - replacement_wait_started_ms < replacement_wait_limit_ms:
         var replacement_players := get_nodes_in_group("player")
         for candidate in replacement_players:
-            if candidate != null and candidate.get_script() == HERO_CONTROLLER_SCRIPT and candidate.name == "PlayableHero" and candidate.get_instance_id() != original_hero_id:
+            if candidate != null and candidate.get_script() == HERO_CONTROLLER_SCRIPT and candidate.name == "PlayableHero":
                 replacement_hero = candidate
                 break
         if is_instance_valid(replacement_hero):
@@ -415,13 +415,13 @@ func _run_functional_tests() -> void:
         transition_scene_ok
         and is_instance_valid(replacement_hero)
         and replacement_hero.name == "PlayableHero"
-        and replacement_hero.get_instance_id() != original_hero_id
         and replacement_hero.is_in_group("player")
+        and String(replacement_hero.get("active_class")) == "oriental_assassin"
     )
-    _check(replacement_ready, "post-transition new Oriental Assassin PlayableHero appears in player group")
+    _check(replacement_ready, "post-transition active PlayableHero (same or recreated node) is Oriental Assassin in player group")
 
-    # The replacement enters the player group before async _ready() finishes loading
-    # and normalizing the assassin GLB and validating its embedded native clips.
+    # Unstuck may retain the existing PlayableHero (scene_reload=false); class signal
+    # requests an asynchronous model swap on that same node.
     const REPLACEMENT_ANIMATION_WAIT_LIMIT_MS: int = 60000
     var replacement_animation_wait_started_ms: int = Time.get_ticks_msec()
     var replacement_model: Node3D = null
@@ -453,8 +453,8 @@ func _run_functional_tests() -> void:
             if replacement_native_animation_ready:
                 break
         await _await_process_frame("replacement_assassin_animation_ready")
-    _check(replacement_assassin_model_ready, "replacement gameplay hero uses the Oriental Assassin rig, not a Ranger player model")
-    _check(replacement_native_animation_ready, "replacement assassin hero uses embedded native Walk/Run clips without the legacy Ranger retarget library")
+    _check(replacement_assassin_model_ready, "active gameplay hero uses hero_assassin.glb Oriental Assassin rig")
+    _check(replacement_native_animation_ready, "active assassin hero uses embedded native Walk/Run clips without the legacy Ranger retarget library")
     print("SETTINGS_REPLACEMENT_HERO_CHECK: elapsed_ms=", Time.get_ticks_msec() - replacement_wait_started_ms,
         " wait_limit_ms=", replacement_wait_limit_ms,
         " animation_wait_ms=", Time.get_ticks_msec() - replacement_animation_wait_started_ms,
@@ -467,12 +467,29 @@ func _run_functional_tests() -> void:
         " animation_player_ready=", is_instance_valid(replacement_animation_player),
         " native_animation_ready=", replacement_native_animation_ready,
         " success=", replacement_ready and replacement_assassin_model_ready and replacement_native_animation_ready)
-    # Restore the original save and class selection so the CI fixture cannot leak into later checks.
-    state.player_data = original_player_data
-    state.save_game()
+    # Restore both progression sources and re-apply the original model before Stage 2B.
+    state.player_data = original_player_data.duplicate(true)
     if class_system != null:
         class_system.set("active_class", original_active_class)
         class_system.set("player_level", original_class_level)
+        class_system.class_changed.emit(original_active_class)
+    if is_instance_valid(replacement_hero) and replacement_hero.has_method("sync_active_class_from_progression"):
+        replacement_hero.call("sync_active_class_from_progression")
+    state.save_game()
+    if is_instance_valid(replacement_hero):
+        for restore_frame in range(600):
+            var restored_model := replacement_hero.get("hero_model") as Node3D
+            var restored_class_model_ready := bool(
+                String(replacement_hero.get("active_class")) == original_active_class
+                and is_instance_valid(restored_model)
+                and (
+                    (original_active_class == "oriental_assassin" and bool(restored_model.get_meta("hero_assassin_rig", false)))
+                    or String(restored_model.get_meta("hero_class_model", "")) == original_active_class
+                )
+            )
+            if restored_class_model_ready:
+                break
+            await process_frame
     settings.set_setting("camera_sensitivity", float(original_settings.get("camera_sensitivity", 1.0)))
     camera_hero = null
     camera_pivot = null

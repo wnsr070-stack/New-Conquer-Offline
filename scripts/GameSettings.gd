@@ -273,6 +273,8 @@ func unstuck_to_twin_city() -> bool:
         if transition_complete:
             var hero := get_tree().get_first_node_in_group("player")
             if hero is Node3D:
+                if hero.has_method("sync_active_class_from_progression"):
+                    hero.call("sync_active_class_from_progression")
                 (hero as Node3D).global_position = HERO_PLAZA_SPAWN
                 if hero is CharacterBody3D:
                     (hero as CharacterBody3D).velocity = Vector3.ZERO

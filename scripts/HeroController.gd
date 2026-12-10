@@ -90,10 +90,13 @@ func _ready() -> void:
 			initial_class = saved_class
 	var class_system := get_node_or_null("/root/ClassSystem")
 	if class_system != null:
+		if class_system.has_signal("class_changed") and not class_system.class_changed.is_connected(_on_class_changed):
+			class_system.class_changed.connect(_on_class_changed)
 		var selected_class := String(class_system.get("active_class")).to_lower()
 		if selected_class != "archer" and CLASS_CLIPS.has(selected_class):
 			initial_class = selected_class
 	_switch_class(initial_class)
+	sync_active_class_from_progression()
 	var equipment_manager := get_node_or_null("/root/EquipmentVisualManager")
 	if equipment_manager != null: equipment_manager.bind_hero(self)
 	var mount_system := get_node_or_null("/root/MountSystem")
@@ -106,6 +109,42 @@ func _ready() -> void:
 	gameplay_camera_ready.emit(camera)
 	print("HERO_STAGE_TIMING: stage=post_model_setup elapsed_ms=", Time.get_ticks_msec() - setup_started_ms)
 	print("HERO_CONTROLLER_READY: classes=Archer,OrientalAssassin(level40),Trojan,Warrior,Taoist stamina=100 total_elapsed_ms=", Time.get_ticks_msec() - ready_started_ms)
+
+func _on_class_changed(class_id: String) -> void:
+	var normalized_class := class_id.to_lower()
+	if not CLASS_CLIPS.has(normalized_class):
+		return
+	var class_system := get_node_or_null("/root/ClassSystem")
+	if class_system != null:
+		character_level = maxi(1, int(class_system.get("player_level")))
+	var state := get_node_or_null("/root/GameState")
+	if state != null:
+		state.player_data["class"] = normalized_class
+		state.player_data["level"] = character_level
+		state.save_game()
+	_switch_class(normalized_class)
+	print("HERO_CLASS_SIGNAL_SYNCED: class=", normalized_class, " level=", character_level)
+
+func sync_active_class_from_progression() -> void:
+	var class_system := get_node_or_null("/root/ClassSystem")
+	var state := get_node_or_null("/root/GameState")
+	var selected_class := String(state.player_data.get("class", "")).to_lower() if state != null else ""
+	if not CLASS_CLIPS.has(selected_class) and class_system != null:
+		selected_class = String(class_system.get("active_class")).to_lower()
+	if not CLASS_CLIPS.has(selected_class):
+		selected_class = "archer"
+	if state != null:
+		character_level = maxi(1, int(state.player_data.get("level", character_level)))
+	elif class_system != null:
+		character_level = maxi(1, int(class_system.get("player_level")))
+	if class_system != null:
+		class_system.set("active_class", selected_class)
+		class_system.set("player_level", character_level)
+	if state != null:
+		state.player_data["class"] = selected_class
+		state.player_data["level"] = character_level
+	_switch_class(selected_class)
+	print("HERO_PROGRESSION_CLASS_SYNCED: class=", selected_class, " level=", character_level, " model_refresh_requested=true")
 
 func _sync_vitals_from_game_state() -> void:
 	var state := get_node_or_null("/root/GameState")
