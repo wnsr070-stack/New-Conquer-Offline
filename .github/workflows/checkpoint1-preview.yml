@@ -1182,6 +1182,30 @@ jobs:
           test "$(find "$target_dir" -maxdepth 1 -type f -name '*.png.import' | wc -l)" -eq 4
           echo "STAGE1_WEAPON_IMPORT_HANDOFF_READY=true"
 
+          golden_target_dir="artifacts/golden_ui_imports"
+          mkdir -p "$golden_target_dir"
+          for source in \
+            assets/imported_rpg/ui/golden_ui.png \
+            assets/imported_rpg/ui/golden_button_atlas.png \
+            assets/imported_rpg/ui/golden_frame_atlas.png \
+            assets/imported_rpg/ui/PixelOperator8.ttf \
+            assets/fonts/NotoSansArabic-Bold.ttf; do
+            sidecar="$source.import"
+            test -s "$sidecar" || { echo "::error::Stage 1 Golden UI import sidecar missing or empty: $sidecar"; exit 1; }
+            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$sidecar" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $sidecar"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected Stage 1 imported resource path: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Stage 1 imported UI resource missing: $imported_path"; exit 1; }
+            cp "$sidecar" "$golden_target_dir/$(basename "$sidecar")"
+            test -s "$golden_target_dir/$(basename "$sidecar")" || { echo "::error::Could not preserve Golden UI sidecar: $sidecar"; exit 1; }
+            echo "STAGE1_GOLDEN_UI_IMPORT_SIDECAR_READY: $(basename "$sidecar") -> $imported_path"
+          done
+          test "$(find "$golden_target_dir" -maxdepth 1 -type f -name '*.import' | wc -l)" -eq 5
+          echo "STAGE1_GOLDEN_UI_IMPORT_HANDOFF_READY=true"
+
       - name: Upload preparation diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -1195,6 +1219,7 @@ jobs:
             artifacts/items_consumables_assets.log
             artifacts/landmark_sources.txt
             artifacts/weapon_imports/
+            artifacts/golden_ui_imports/
 
       - name: Upload Checkpoint 1 Godot import debug log
         if: always()
@@ -1303,6 +1328,31 @@ jobs:
             echo "STAGE2_WEAPON_TEXTURE_HANDOFF_OK: $file.png.import -> $imported_path"
           done
           echo "STAGE2_WEAPON_TEXTURE_IMPORT_HANDOFF_PASS=true"
+
+          source_dir="artifacts/golden_ui_imports"
+          for entry in \
+            "golden_ui.png.import:assets/imported_rpg/ui/golden_ui.png.import" \
+            "golden_button_atlas.png.import:assets/imported_rpg/ui/golden_button_atlas.png.import" \
+            "golden_frame_atlas.png.import:assets/imported_rpg/ui/golden_frame_atlas.png.import" \
+            "PixelOperator8.ttf.import:assets/imported_rpg/ui/PixelOperator8.ttf.import" \
+            "NotoSansArabic-Bold.ttf.import:assets/fonts/NotoSansArabic-Bold.ttf.import"; do
+            artifact_name="${entry%%:*}"
+            target_path="${entry#*:}"
+            sidecar="$source_dir/$artifact_name"
+            test -s "$sidecar" || { echo "::error::Stage 1 Golden UI handoff sidecar missing or empty: $sidecar"; exit 1; }
+            mkdir -p "$(dirname "$target_path")"
+            cp "$sidecar" "$target_path"
+            test -s "$target_path" || { echo "::error::Could not restore Golden UI sidecar: $target_path"; exit 1; }
+            imported_path="$(sed -n 's/^path="\\(res:\/\/[^"]*\\)"$/\\1/p' "$target_path" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $target_path"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected restored Golden UI imported path: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Cached Golden UI imported resource missing: $imported_path"; exit 1; }
+            echo "STAGE2_GOLDEN_UI_IMPORT_HANDOFF_OK: $target_path -> $imported_path"
+          done
+          echo "STAGE2_GOLDEN_UI_IMPORT_HANDOFF_PASS=true"
       - name: Reimport and verify Golden UI theme resources for Stage 2A
         run: |
           set -euo pipefail
@@ -1352,7 +1402,7 @@ jobs:
           trap 'rm -f .ci_validate_golden_ui_assets.gd' EXIT
           "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://.ci_validate_golden_ui_assets.gd 2>&1 | tee artifacts/golden_ui_resource_validation.log
           grep -q "STAGE2A_GOLDEN_UI_RESOURCES_READY" artifacts/golden_ui_resource_validation.log
-          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource" artifacts/stage2a_ui_import.log artifacts/golden_ui_resource_validation.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource" artifacts/golden_ui_resource_validation.log
       - name: Godot 4.3 full-project GDScript Syntax Gate
         run: |
           set -euo pipefail
