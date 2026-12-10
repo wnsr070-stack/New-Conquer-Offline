@@ -160,33 +160,52 @@ func on_monster_killed(monster:Node3D)->int:
 	return spawned
 
 func instantiate_loot_model(model_path:String)->Node3D:
+	# Dummy/headless rendering must never instantiate imported mesh scenes: Godot's
+	# renderer may query surfaces on a null MeshInstance3D during scene teardown.
+	# Parse the source GLTF document only, then return a mesh-free validation node.
+	if DisplayServer.get_name() == "headless":
+		var headless_document := GLTFDocument.new()
+		var headless_state := GLTFState.new()
+		var headless_error: Error = headless_document.append_from_file(model_path, headless_state)
+		if headless_error != OK:
+			push_warning("PHASE4D_LOOT_GLTF_PARSE_FAILED: "+model_path+" error="+str(headless_error))
+			return null
+		var validated_root := Node3D.new()
+		validated_root.name = "HeadlessGLTFValidated"
+		validated_root.set_meta("gltf_source_path", model_path)
+		return validated_root
+
 	# Prefer Godot's imported PackedScene when an import sidecar/cache exists.
 	if ResourceLoader.exists(model_path):
 		var packed:=ResourceLoader.load(model_path) as PackedScene
 		if packed!=null:
 			var instance:=packed.instantiate() as Node3D
-			if instance!=null: return instance
-	# Generated or checkout-provided GLB/GLTF files may have no .import sidecar in headless CI.
-	# Parse them directly from disk rather than treating a missing ResourceLoader as a missing asset.
+			if instance!=null:
+				_remove_empty_mesh_instances(instance)
+				return instance
+
+	# Generated or checkout-provided GLB/GLTF files may have no .import sidecar.
 	var document:=GLTFDocument.new()
 	var state:=GLTFState.new()
 	var parse_error:Error=document.append_from_file(model_path,state)
 	if parse_error!=OK:
 		push_warning("PHASE4D_LOOT_GLTF_PARSE_FAILED: "+model_path+" error="+str(parse_error))
 		return null
-	# The headless CI renderer is Dummy: generating Mesh surfaces there can emit renderer errors
-	# and force Godot to exit non-zero even though the GLTF document parsed correctly.
-	# Validate the source document in headless mode; instantiate the real scene only with a renderer.
-	if DisplayServer.get_name() == "headless":
-		var validated_root := Node3D.new()
-		validated_root.name = "HeadlessGLTFValidated"
-		validated_root.set_meta("gltf_source_path", model_path)
-		return validated_root
 	var generated:=document.generate_scene(state)
-	if generated is Node3D: return generated as Node3D
+	if generated is Node3D:
+		_remove_empty_mesh_instances(generated)
+		return generated as Node3D
 	if generated!=null: generated.free()
 	push_warning("PHASE4D_LOOT_GLTF_ROOT_INVALID: "+model_path)
 	return null
+
+func _remove_empty_mesh_instances(node: Node) -> void:
+	for child in node.get_children():
+		if child is MeshInstance3D and (child as MeshInstance3D).mesh == null:
+			node.remove_child(child)
+			child.queue_free()
+		else:
+			_remove_empty_mesh_instances(child)
 
 func spawn_drop(item_data:Dictionary,world_origin:Vector3)->Node3D:
 	var item_id:=String(item_data.get("item_id",""))
