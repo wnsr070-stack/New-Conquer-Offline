@@ -5,7 +5,7 @@ signal gameplay_camera_ready(camera: Camera3D)
 
 const ASSASSIN_HERO := "res://assets/mounts/hero_assassin.glb"
 const CLASS_MODEL_ROOT := "res://assets/imported_rpg/models/characters/"
-const CLASS_MODEL_FILES := {"archer":"Rogue.glb","oriental_assassin":"Rogue_Hooded.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
+const CLASS_MODEL_FILES := {"archer":"Rogue.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
 const WEAPON_ROOT := "res://assets/phase3b/weapons/"
 const CLASS_ORDER := ["archer", "trojan", "warrior", "taoist"]
 const CLASS_CLIPS := {"archer":"Attack","oriental_assassin":"Attack","trojan":"Attack","warrior":"Attack","taoist":"Attack"}
@@ -82,7 +82,18 @@ func _ready() -> void:
 	_setup_camera()
 	_setup_navigation()
 	_build_player_nameplate()
-	_switch_class("archer")
+	var initial_class := "archer"
+	var state_for_class := get_node_or_null("/root/GameState")
+	if state_for_class != null:
+		var saved_class := String(state_for_class.player_data.get("class", "archer")).to_lower()
+		if CLASS_CLIPS.has(saved_class):
+			initial_class = saved_class
+	var class_system := get_node_or_null("/root/ClassSystem")
+	if class_system != null:
+		var selected_class := String(class_system.get("active_class")).to_lower()
+		if selected_class != "archer" and CLASS_CLIPS.has(selected_class):
+			initial_class = selected_class
+	_switch_class(initial_class)
 	var equipment_manager := get_node_or_null("/root/EquipmentVisualManager")
 	if equipment_manager != null: equipment_manager.bind_hero(self)
 	var mount_system := get_node_or_null("/root/MountSystem")
@@ -94,7 +105,7 @@ func _ready() -> void:
 	_activate_gameplay_camera()
 	gameplay_camera_ready.emit(camera)
 	print("HERO_STAGE_TIMING: stage=post_model_setup elapsed_ms=", Time.get_ticks_msec() - setup_started_ms)
-	print("HERO_CONTROLLER_READY: classes=Archer,Trojan,Warrior,Taoist stamina=100 total_elapsed_ms=", Time.get_ticks_msec() - ready_started_ms)
+	print("HERO_CONTROLLER_READY: classes=Archer,OrientalAssassin(level40),Trojan,Warrior,Taoist stamina=100 total_elapsed_ms=", Time.get_ticks_msec() - ready_started_ms)
 
 func _sync_vitals_from_game_state() -> void:
 	var state := get_node_or_null("/root/GameState")
@@ -780,10 +791,15 @@ func _switch_class(class_id: String) -> void:
 		print("HERO_ASSASSIN_LOCKED_LEVEL_40")
 		return
 	if not CLASS_CLIPS.has(class_id): return
+	var assassin_rig_already_loaded := class_id == "oriental_assassin" and is_instance_valid(hero_model) and bool(hero_model.get_meta("hero_assassin_rig", false))
 	var class_changed := active_class != class_id or not (is_instance_valid(hero_model) and hero_model.has_meta("hero_class_model") and String(hero_model.get_meta("hero_class_model")) == class_id)
+	if assassin_rig_already_loaded:
+		class_changed = false
 	active_class = class_id
 	if class_changed:
 		call_deferred("_replace_class_model", class_id)
+	elif assassin_rig_already_loaded:
+		print("HERO_ASSASSIN_CLASS_MODEL_PRESERVED: source=", ASSASSIN_HERO, " native_animation_player=", is_instance_valid(animation_player))
 	if is_instance_valid(animation_player) and not _play_hero_animation("Idle"):
 		animation_player.stop()
 	_clear_weapons()
@@ -795,7 +811,16 @@ func _switch_class(class_id: String) -> void:
 
 
 func _replace_class_model(class_id: String) -> void:
-	var file_name := String(CLASS_MODEL_FILES.get(class_id, "Rogue_Hooded.glb"))
+	if class_id == "oriental_assassin":
+		if is_instance_valid(hero_model) and bool(hero_model.get_meta("hero_assassin_rig", false)):
+			print("HERO_ASSASSIN_CLASS_MODEL_PRESERVED: source=", ASSASSIN_HERO)
+			return
+		var previous_model := hero_model
+		await _load_assassin_hero()
+		if is_instance_valid(hero_model) and hero_model != previous_model and is_instance_valid(previous_model):
+			previous_model.queue_free()
+		return
+	var file_name := String(CLASS_MODEL_FILES.get(class_id, "Rogue.glb"))
 	var model_path := CLASS_MODEL_ROOT + file_name
 	if not ResourceLoader.exists(model_path):
 		push_warning("HERO_CLASS_MODEL_MISSING: " + model_path)

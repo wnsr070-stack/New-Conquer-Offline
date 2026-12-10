@@ -363,6 +363,19 @@ func _run_functional_tests() -> void:
         _check(false, "pre-transition HeroController camera sensitivity method and active camera are available")
         print("SETTINGS_CAMERA_PRE_TRANSITION_FAIL: rotation_test_skipped=true")
 
+    # Exercise the documented level-40 Path of Shadow promotion. The new scene's
+    # HeroController must preserve this selected class instead of hard-resetting to Archer.
+    var class_system := get_node_or_null("/root/ClassSystem")
+    var original_active_class := String(class_system.get("active_class")) if class_system != null else "archer"
+    var original_class_level := int(class_system.get("player_level")) if class_system != null else 1
+    var assassin_class_fixture_ready := false
+    if class_system != null:
+        assassin_class_fixture_ready = bool(class_system.call("select_class", "oriental_assassin", 40))
+    state.player_data["class"] = "oriental_assassin"
+    state.player_data["level"] = 40
+    _check(assassin_class_fixture_ready, "functional transition fixture selects Oriental Assassin through Path of Shadow at level 40")
+    print("SETTINGS_ASSASSIN_CLASS_FIXTURE: selected=", assassin_class_fixture_ready, " class=oriental_assassin level=40")
+
     # Complete the real unstuck transition, then verify the replacement HeroController exists.
     var transition_started_ms: int = Time.get_ticks_msec()
     print("SETTINGS_UNSTUCK_AWAIT_BEGIN: ticks_ms=", transition_started_ms)
@@ -454,6 +467,12 @@ func _run_functional_tests() -> void:
         " animation_player_ready=", is_instance_valid(replacement_animation_player),
         " native_animation_ready=", replacement_native_animation_ready,
         " success=", replacement_ready and replacement_assassin_model_ready and replacement_native_animation_ready)
+    # Restore the original save and class selection so the CI fixture cannot leak into later checks.
+    state.player_data = original_player_data
+    state.save_game()
+    if class_system != null:
+        class_system.set("active_class", original_active_class)
+        class_system.set("player_level", original_class_level)
     settings.set_setting("camera_sensitivity", float(original_settings.get("camera_sensitivity", 1.0)))
     camera_hero = null
     camera_pivot = null

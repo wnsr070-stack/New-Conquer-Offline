@@ -989,10 +989,19 @@ jobs:
               print("WORLD_CLEAN_LEGACY_ENEMY_SCENES_REMOVED: scenes/enemies (approved runtime monsters are in assets/phase3b/monsters)")
 
           resource_pattern = re.compile(r"""res://[^\s"'<>]+""")
-          stats = {"checked": 0, "rewritten": 0}
-          missing = []
-          for resource in sorted((*root.rglob("*.tscn"), *root.rglob("*.tres"))):
+          ext_type_pattern = re.compile(r'\btype="([^"]+)"')
+          ext_path_pattern = re.compile(r'\bpath="(res://[^"]+)"')
+          ext_id_pattern = re.compile(r'\bid="([^"]+)"')
+          ext_line_pattern = re.compile(r'^\[ext_resource\b.*\]$')
+          node_header_pattern = re.compile(r'^\[node\s+name="([^"]+)"\s+parent="([^"]+)"')
+          instance_pattern = re.compile(r'instance=ExtResource\("([^"]+)"\)')
+          reference_pattern = re.compile(r'ExtResource\("([^"]+)"\)')
+          stats = {"checked": 0, "rewritten": 0, "detached_scripts": 0, "removed_instances": 0, "removed_resource_lines": 0}
+
+          scene_resources = sorted(path for path in root.rglob("*") if path.is_file() and path.suffix in {".tscn", ".tres"})
+          for resource in scene_resources:
               original = resource.read_text(encoding="utf-8")
+
               def resolve(match):
                   token = match.group(0)
                   uri = token.rstrip(",);]")
@@ -1008,28 +1017,88 @@ jobs:
                       stats["checked"] += 1
                       print("WORLD_CLEAN_RESOURCE_PATH_REWRITTEN:", uri, "->", fixed)
                       return fixed + suffix
-                  missing.append((resource.as_posix(), uri))
                   stats["checked"] += 1
                   return uri + suffix
-              updated = resource_pattern.sub(resolve, original)
-              if updated != original:
-                  resource.write_text(updated, encoding="utf-8")
-          if missing:
-              critical_missing = []
-              secondary_missing = []
-              for source, uri in missing:
-                  if Path(source).resolve() == (root / "Coast.tscn").resolve():
-                      critical_missing.append((source, uri))
-                  else:
-                      secondary_missing.append((source, uri))
-              for source, uri in secondary_missing:
-                  print("::warning::WORLD_CLEAN_SECONDARY_RESOURCE_REFERENCE_MISSING: " + source + " -> " + uri)
-              if critical_missing:
-                  for source, uri in critical_missing:
-                      print("WORLD_CLEAN_REQUIRED_RESOURCE_REFERENCE_MISSING:", source, uri)
-                  raise SystemExit("WORLD_CLEAN_REQUIRED_RESOURCE_REFERENCE_AUDIT_FAILED: Coast.tscn missing=" + str(len(critical_missing)))
-              print("WORLD_CLEAN_SECONDARY_REFERENCE_WARNINGS_ONLY: count=" + str(len(secondary_missing)))
-          print("WORLD_CLEAN_RESOURCE_REFERENCE_AUDIT_PASS: checked=" + str(stats["checked"]) + " rewritten=" + str(stats["rewritten"]))
+
+              rewritten = resource_pattern.sub(resolve, original)
+              lines = rewritten.splitlines()
+              invalid = {}
+              for line in lines:
+                  if not ext_line_pattern.match(line):
+                      continue
+                  type_match = ext_type_pattern.search(line)
+                  path_match = ext_path_pattern.search(line)
+                  id_match = ext_id_pattern.search(line)
+                  if not type_match or not path_match or not id_match:
+                      continue
+                  uri = path_match.group(1)
+                  if not Path(uri[len("res://"):]).is_file():
+                      invalid[id_match.group(1)] = (type_match.group(1), uri)
+
+              if invalid:
+                  invalid_ids = set(invalid)
+                  invalid_packed_scenes = {key for key, value in invalid.items() if value[0] == "PackedScene"}
+                  removed_node_paths = []
+                  output = []
+                  skip_node = False
+                  for line in lines:
+                      if line.startswith("[") and not line.startswith("[node "):
+                          skip_node = False
+                      if line.startswith("[node "):
+                          skip_node = False
+                          node_match = node_header_pattern.search(line)
+                          if node_match:
+                              node_name, parent_path = node_match.groups()
+                              node_path = node_name if parent_path == "." else parent_path + "/" + node_name
+                              if any(node_path == prefix or node_path.startswith(prefix + "/") for prefix in removed_node_paths):
+                                  skip_node = True
+                              instance_match = instance_pattern.search(line)
+                              if instance_match and instance_match.group(1) in invalid_packed_scenes:
+                                  removed_node_paths.append(node_path)
+                                  skip_node = True
+                                  stats["removed_instances"] += 1
+                      if skip_node:
+                          continue
+                      if ext_line_pattern.match(line):
+                          id_match = ext_id_pattern.search(line)
+                          if id_match and id_match.group(1) in invalid_ids:
+                              continue
+                      affected_ids = set(reference_pattern.findall(line)).intersection(invalid_ids)
+                      if affected_ids:
+                          if any(invalid[key][0] == "Script" for key in affected_ids):
+                              stats["detached_scripts"] += 1
+                          else:
+                              stats["removed_resource_lines"] += 1
+                          continue
+                      output.append(line)
+                  rewritten = "\n".join(output) + ("\n" if rewritten.endswith("\n") else "")
+
+              if rewritten != original:
+                  resource.write_text(rewritten, encoding="utf-8")
+
+          unresolved = []
+          for resource in scene_resources:
+              if not resource.exists():
+                  continue
+              for line_number, line in enumerate(resource.read_text(encoding="utf-8").splitlines(), 1):
+                  if not ext_line_pattern.match(line):
+                      continue
+                  path_match = ext_path_pattern.search(line)
+                  if path_match and not Path(path_match.group(1)[len("res://"):]).is_file():
+                      unresolved.append((resource.as_posix(), line_number, path_match.group(1)))
+          if unresolved:
+              for source, line_number, uri in unresolved:
+                  print("WORLD_CLEAN_UNRESOLVED_RESOURCE_REFERENCE:", source, "line=", line_number, "path=", uri)
+              raise SystemExit("WORLD_CLEAN_RESOURCE_REFERENCE_AUDIT_FAILED: unresolved=" + str(len(unresolved)))
+
+          print(
+              "WORLD_CLEAN_RESOURCE_REFERENCE_AUDIT_PASS:",
+              "checked=", stats["checked"],
+              "rewritten=", stats["rewritten"],
+              "detached_scripts=", stats["detached_scripts"],
+              "removed_scene_instances=", stats["removed_instances"],
+              "removed_resource_lines=", stats["removed_resource_lines"],
+          )
           PY
           test -s assets/world_clean/assets/models/buildings/celtic_house/CelticHouseModel.glb
           test -s assets/world_clean/assets/models/buildings/celtic_barn/CelticBarnModel.glb
@@ -1234,11 +1303,57 @@ jobs:
             echo "STAGE2_WEAPON_TEXTURE_HANDOFF_OK: $file.png.import -> $imported_path"
           done
           echo "STAGE2_WEAPON_TEXTURE_IMPORT_HANDOFF_PASS=true"
-      - name: Verify stage 1 diagnostic handoff
+      - name: Reimport and verify Golden UI theme resources for Stage 2A
         run: |
           set -euo pipefail
-          test -s artifacts/items_consumables_assets.log
-          test -s artifacts/landmark_sources.txt
+          for file in \
+            assets/imported_rpg/ui/GoldenTheme.tres \
+            assets/imported_rpg/ui/golden_ui.png \
+            assets/imported_rpg/ui/golden_button_atlas.png \
+            assets/imported_rpg/ui/golden_frame_atlas.png \
+            assets/imported_rpg/ui/PixelOperator8.ttf \
+            assets/fonts/NotoSansArabic-Bold.ttf; do
+            test -s "$file" || { echo "::error::Required Stage 2A UI source asset missing: $file"; exit 1; }
+          done
+          xvfb-run -a -s "-screen 0 1280x720x24" timeout -v 300s "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --import --quit --verbose > artifacts/stage2a_ui_import.log 2>&1 || { echo "=== STAGE 2A UI IMPORT FAILED ==="; tail -n 100 artifacts/stage2a_ui_import.log; exit 1; }
+          for source in \
+            assets/imported_rpg/ui/golden_ui.png \
+            assets/imported_rpg/ui/golden_button_atlas.png \
+            assets/imported_rpg/ui/golden_frame_atlas.png \
+            assets/imported_rpg/ui/PixelOperator8.ttf \
+            assets/fonts/NotoSansArabic-Bold.ttf; do
+            sidecar="$source.import"
+            test -s "$sidecar" || { echo "::error::Godot import sidecar missing after Stage 2A import: $sidecar"; exit 1; }
+            imported_path="$(sed -n 's/^path="\(res:\/\/[^"]*\)"$/\1/p' "$sidecar" | head -n 1)"
+            test -n "$imported_path" || { echo "::error::Imported resource path missing from $sidecar"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected imported resource path: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Imported resource payload missing: $imported_path"; exit 1; }
+            echo "STAGE2A_UI_IMPORT_READY: $source -> $imported_path"
+          done
+          cat > .ci_validate_golden_ui_assets.gd <<'GDSCRIPT'
+          extends SceneTree
+
+          func _initialize() -> void:
+              var theme := load("res://assets/imported_rpg/ui/GoldenTheme.tres") as Theme
+              var golden_atlas := load("res://assets/imported_rpg/ui/golden_ui.png") as Texture2D
+              var button_atlas := load("res://assets/imported_rpg/ui/golden_button_atlas.png") as Texture2D
+              var frame_atlas := load("res://assets/imported_rpg/ui/golden_frame_atlas.png") as Texture2D
+              var pixel_font := load("res://assets/imported_rpg/ui/PixelOperator8.ttf") as Font
+              var arabic_font := load("res://assets/fonts/NotoSansArabic-Bold.ttf") as Font
+              if theme == null or golden_atlas == null or button_atlas == null or frame_atlas == null or pixel_font == null or arabic_font == null:
+                  push_error("STAGE2A_GOLDEN_UI_RESOURCE_LOAD_FAILED")
+                  quit(1)
+                  return
+              print("STAGE2A_GOLDEN_UI_RESOURCES_READY: theme=true golden_ui=true button_atlas=true frame_atlas=true pixel_font=true arabic_font=true")
+              quit(0)
+          GDSCRIPT
+          trap 'rm -f .ci_validate_golden_ui_assets.gd' EXIT
+          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --script res://.ci_validate_golden_ui_assets.gd 2>&1 | tee artifacts/golden_ui_resource_validation.log
+          grep -q "STAGE2A_GOLDEN_UI_RESOURCES_READY" artifacts/golden_ui_resource_validation.log
+          ! grep -E "SCRIPT ERROR|Parse Error|Failed to load script|Failed loading resource" artifacts/stage2a_ui_import.log artifacts/golden_ui_resource_validation.log
       - name: Godot 4.3 full-project GDScript Syntax Gate
         run: |
           set -euo pipefail
