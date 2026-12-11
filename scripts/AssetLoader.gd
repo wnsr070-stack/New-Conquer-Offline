@@ -64,6 +64,7 @@ static func release_spawned_models_by_name_tokens(tokens: Array[String]) -> int:
    released += 1
   elif is_instance_valid(model):
    _spawned_models.append(model)
+ return released
 
 static func _cache_root() -> String:
  var configured := OS.get_environment("HF_ASSET_CACHE_DIR")
@@ -91,7 +92,7 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
   actual_id = fallback_id
  if not catalog.has(actual_id): return null
  if _prototypes.has(actual_id):
-  var cached_prototype := _prototypes[actual_id]
+  var cached_prototype: Node = _prototypes[actual_id] as Node
   if not is_instance_valid(cached_prototype):
    _prototypes.erase(actual_id)
   else:
