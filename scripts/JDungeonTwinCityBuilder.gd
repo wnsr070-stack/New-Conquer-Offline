@@ -298,6 +298,24 @@ static func _nature_clearance(pos: Vector3) -> bool:
   if Vector2(pos.x-c.x,pos.z-c.z).length()<175.0: return false
  return true
 
+static func release_rock_prototypes() -> int:
+ var prototypes: Array[Node3D] = []
+ for value in _rock_cache.values():
+  if is_instance_valid(value) and value is Node3D:
+   prototypes.append(value as Node3D)
+ _rock_cache.clear()
+ var released := 0
+ for prototype in prototypes:
+  if not is_instance_valid(prototype):
+   continue
+  var parent := prototype.get_parent()
+  if is_instance_valid(parent):
+   parent.remove_child(prototype)
+  prototype.free()
+  released += 1
+ print("CONTINENT_ROCK_PROTOTYPES_RELEASED: count=",released," cache_cleared=true")
+ return released
+
 static func _rock_prototype(id: String) -> Node3D:
  if _rock_cache.has(id): return _rock_cache[id] as Node3D
  var path := ProjectSettings.globalize_path(ROCK_ROOT+id+".godot43.glb")

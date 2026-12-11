@@ -1,6 +1,7 @@
 extends SceneTree
 
 const AssetLoaderScript = preload("res://scripts/AssetLoader.gd")
+const JDungeonTwinCityBuilderScript = preload("res://scripts/JDungeonTwinCityBuilder.gd")
 class AuditCombatMob extends Node3D:
  var definition: Dictionary = {"id":"AuditCombatMonster","defense":0,"exp":0}
  var current_hp: int = 1000000
@@ -207,7 +208,10 @@ func _audit_aniimo_perf() -> void:
  var process_ms: float = Performance.get_monitor(Performance.TIME_PROCESS)*1000.0
  var draw_calls: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
  var orphan_nodes: int = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
- var spawners: Array[Node] = root.find_children("*","MonsterSpawner",true,false)
+ var spawners: Array[Node] = []
+ for candidate in root.find_children("*","Node",true,false):
+  if is_instance_valid(candidate) and candidate.is_in_group("monster_spawner"):
+   spawners.append(candidate)
  var camp_count: int = 0
  var active_mobs: int = 0
  var mob_cap: int = 0
@@ -251,18 +255,25 @@ func _audit_aniimo_perf() -> void:
  var android_mob_contract: bool = spawner_source.contains("_active_monster_cap = 6") and spawner_source.contains("_activation_distance_m = 25.0")
  var android_player_contract: bool = player_source.contains("active_player_limit = 5") and player_source.contains("_activation_radius_m = 30.0")
  # Drive the actual production proximity-spawn routines during the measured window.
- var live_spawner: Node = _world.get_node_or_null("MonsterSpawner") if _world != null else null
+ var live_spawner: Node = root.get_tree().get_first_node_in_group("monster_spawner") if is_instance_valid(root) and is_instance_valid(root.get_tree()) else null
  if is_instance_valid(live_spawner) and is_instance_valid(_hero) and live_spawner.has_method("_update_distance_activation") and live_spawner.has_method("_process_pending_spawns"):
+  live_spawner.set_process(false)
+  live_spawner.set_physics_process(false)
+  live_spawner.set("_active_monster_cap", 6)
+  live_spawner.set("hero",_hero)
+  if live_spawner.has_method("build_spawn_points") and (live_spawner.get("spawn_points") as Array).is_empty():
+   live_spawner.call("build_spawn_points")
   var spawn_points: Array = live_spawner.get("spawn_points")
   if not spawn_points.is_empty():
    var first_spawn_point: Variant = spawn_points[0]
-   if is_instance_valid(first_spawn_point) and first_spawn_point is Node3D and is_instance_valid(_hero):
+   if is_instance_valid(first_spawn_point) and first_spawn_point is Node3D:
     var test_point: Node3D = first_spawn_point as Node3D
     test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
-    live_spawner.set("_active_monster_cap", 6)
-    live_spawner.set("hero",_hero)
+    test_point.set_meta("distance_active", false)
+    test_point.set_meta("actors_spawned", false)
+    test_point.set_meta("spawn_queued", false)
     live_spawner.call("_update_distance_activation")
-    for spawn_frame in range(8):
+    for spawn_frame in range(12):
      if not is_instance_valid(live_spawner):
       break
      live_spawner.call("_process_pending_spawns")
@@ -277,10 +288,8 @@ func _audit_aniimo_perf() -> void:
    players.call("_spawn_pending_actors")
    await process_frame
  var live_mob_count: int = 0
- for spawner_node in spawners:
-  if spawner_node.has_method("get_spawn_summary"):
-   live_mob_count = int(spawner_node.call("get_spawn_summary").get("active_monsters",0))
-   break
+ if is_instance_valid(live_spawner) and live_spawner.has_method("get_spawn_summary"):
+  live_mob_count = int(live_spawner.call("get_spawn_summary").get("active_monsters",0))
  if players != null and players.has_method("get_population_summary"):
   var final_player_population: Dictionary = players.call("get_population_summary")
   player_active = int(final_player_population.get("active",0))
@@ -1101,14 +1110,31 @@ func _audit_full_touch_behavior() -> void:
  _touch_audit_passes = 0
  _touch_audit_failures = 0
 
+func _kill_active_tweens() -> int:
+ if not is_instance_valid(root):
+  return 0
+ var tree: SceneTree = root.get_tree()
+ if not is_instance_valid(tree):
+  return 0
+ var killed := 0
+ for tween_value in tree.get_processed_tweens():
+  if is_instance_valid(tween_value):
+   var tween := tween_value as Tween
+   if is_instance_valid(tween) and tween.is_running():
+    tween.kill()
+    killed += 1
+ return killed
+
 func _finish() -> void:
  var players: Node = _root_node("SimulatedPlayersSystem")
  if is_instance_valid(players) and players.has_method("clear_cache"):
   players.call("clear_cache")
- var spawner: Node = _world.get_node_or_null("MonsterSpawner") if is_instance_valid(_world) else null
+ var spawner: Node = root.get_tree().get_first_node_in_group("monster_spawner") if is_instance_valid(root) and is_instance_valid(root.get_tree()) else null
  if is_instance_valid(spawner) and spawner.has_method("clear_runtime_state"):
   spawner.call("clear_runtime_state")
  var rock_nodes_freed := 0
+ _kill_active_tweens()
+ rock_nodes_freed += JDungeonTwinCityBuilderScript.release_rock_prototypes()
  if is_instance_valid(_world) and _world.has_method("prepare_for_audit_cleanup"):
   rock_nodes_freed += int(_world.call("prepare_for_audit_cleanup"))
  rock_nodes_freed += _free_named_rock_nodes()
@@ -1133,10 +1159,11 @@ func _finish() -> void:
  else:
   current_scene = null
  await process_frame
+ _kill_active_tweens()
  await process_frame
  var orphan_nodes_after := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
- var cleanup_ok := orphan_nodes_after <= _orphan_baseline and rock_nodes_freed == 3
- print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," rock_nodes_freed=",rock_nodes_freed," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," cleanup_ok=",cleanup_ok)
+ var cleanup_ok := orphan_nodes_after == 0 and rock_nodes_freed == 3
+ print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," rock_nodes_freed=",rock_nodes_freed," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," active_tweens_killed_before_exit=true cleanup_ok=",cleanup_ok)
  if not cleanup_ok:
   _failures += 1
  print("[AUDIT_SUMMARY] findings=",_failures," checks=",_checks," mode=enforce")

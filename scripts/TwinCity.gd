@@ -3,6 +3,7 @@ const Assets = preload("res://scripts/AssetLoader.gd")
 const Wilderness = preload("res://scripts/WildernessBuilder.gd")
 const RiverBuilder = preload("res://scripts/RiverBuilder.gd")
 const Flora = preload("res://scripts/WildernessFloraBuilder.gd")
+const ContinentBuilder = preload("res://scripts/JDungeonTwinCityBuilder.gd")
 const PALACE_ID := "imperial_palace"
 const PAGODA_ID := "innerscene-buddhist-temple-pagoda-c5ebacdc"
 const TEA_HOUSE_ID := "3dassets-feudal-japan-castle-town-tea-house-a168f962"
@@ -1248,6 +1249,7 @@ func prepare_for_audit_cleanup() -> int:
 
 func _exit_tree() -> void:
     _is_shutting_down = true
+    ContinentBuilder.release_rock_prototypes()
     _release_owned_timers()
     _clear_city_runtime_caches()
     _release_owned_rocks()
