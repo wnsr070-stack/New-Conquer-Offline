@@ -36,8 +36,47 @@ func _initialize() -> void:
  call_deferred("_run_audit")
 
 func _track_node(node: Node) -> void:
- if node != null and not _audit_owned_nodes.has(node):
+ for index in range(_audit_owned_nodes.size() - 1, -1, -1):
+  if not is_instance_valid(_audit_owned_nodes[index]):
+   _audit_owned_nodes.remove_at(index)
+ if is_instance_valid(node) and not _audit_owned_nodes.has(node):
   _audit_owned_nodes.append(node)
+
+func _untrack_node(node: Node) -> void:
+ for index in range(_audit_owned_nodes.size() - 1, -1, -1):
+  var tracked: Node = _audit_owned_nodes[index]
+  if not is_instance_valid(tracked) or tracked == node:
+   _audit_owned_nodes.remove_at(index)
+
+func _free_named_rock_nodes() -> int:
+ var rock_tokens: Array[String] = ["rock_face_01", "rock_face_02", "boulder_01"]
+ var candidates: Array[Node] = []
+ if is_instance_valid(root):
+  if _node_name_matches_rock(root, rock_tokens):
+   candidates.append(root)
+  for candidate in root.find_children("*", "Node", true, false):
+   if is_instance_valid(candidate) and _node_name_matches_rock(candidate, rock_tokens):
+    candidates.append(candidate)
+ var released := 0
+ for candidate in candidates:
+  if not is_instance_valid(candidate):
+   continue
+  var parent := candidate.get_parent()
+  if is_instance_valid(parent):
+   parent.remove_child(candidate)
+  candidate.free()
+  released += 1
+ return released
+
+func _node_name_matches_rock(node: Node, tokens: Array[String]) -> bool:
+ if not is_instance_valid(node):
+  return false
+ var label := String(node.name)
+ var asset_id := String(node.get_meta("asset_loader_asset_id", ""))
+ for token in tokens:
+  if label.contains(token) or asset_id.contains(token):
+   return true
+ return false
 
 func _run_audit() -> void:
  print("[AUDIT_BEGIN] mode=enforce profile=Godot4_Mobile_3D_MMORPG reference=Conquer_Online_Mobile systems=20")
@@ -177,7 +216,7 @@ func _audit_aniimo_perf() -> void:
  var sleeping_cull: bool = false
  var spawn_throttle: bool = false
  for spawner in spawners:
-  if spawner.has_method("get_spawn_summary"):
+  if is_instance_valid(spawner) and spawner.has_method("get_spawn_summary"):
    var summary: Dictionary = spawner.call("get_spawn_summary")
    camp_count += int(summary.get("camp_count",0))
    active_mobs += int(summary.get("active_monsters",0))
@@ -213,17 +252,21 @@ func _audit_aniimo_perf() -> void:
  var android_player_contract: bool = player_source.contains("active_player_limit = 5") and player_source.contains("_activation_radius_m = 30.0")
  # Drive the actual production proximity-spawn routines during the measured window.
  var live_spawner: Node = _world.get_node_or_null("MonsterSpawner") if _world != null else null
- if live_spawner != null and _hero != null and live_spawner.has_method("_update_distance_activation") and live_spawner.has_method("_process_pending_spawns"):
+ if is_instance_valid(live_spawner) and is_instance_valid(_hero) and live_spawner.has_method("_update_distance_activation") and live_spawner.has_method("_process_pending_spawns"):
   var spawn_points: Array = live_spawner.get("spawn_points")
   if not spawn_points.is_empty():
-   var test_point: Node3D = spawn_points[0] as Node3D
-   test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
-   live_spawner.set("_active_monster_cap", 6)
-   live_spawner.set("hero",_hero)
-   live_spawner.call("_update_distance_activation")
-   for spawn_frame in range(8):
-    live_spawner.call("_process_pending_spawns")
-    await process_frame
+   var first_spawn_point: Variant = spawn_points[0]
+   if is_instance_valid(first_spawn_point) and first_spawn_point is Node3D and is_instance_valid(_hero):
+    var test_point: Node3D = first_spawn_point as Node3D
+    test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
+    live_spawner.set("_active_monster_cap", 6)
+    live_spawner.set("hero",_hero)
+    live_spawner.call("_update_distance_activation")
+    for spawn_frame in range(8):
+     if not is_instance_valid(live_spawner):
+      break
+     live_spawner.call("_process_pending_spawns")
+     await process_frame
  if players != null and _hero != null and players.has_method("_sync_active_actors") and players.has_method("_spawn_pending_actors"):
   players.set("_scene_root",_world)
   players.set("_last_city","TwinCity")
@@ -344,8 +387,10 @@ func _audit_scene_collision(scene_name: String, scene_root: Node3D) -> Dictionar
  var named_buildings: int = 0
  var protected: int = 0
  for candidate in meshes:
+  if not is_instance_valid(candidate) or not candidate is MeshInstance3D:
+   continue
   var mesh: MeshInstance3D = candidate as MeshInstance3D
-  if mesh.mesh == null or not _is_building_mesh(mesh):
+  if not is_instance_valid(mesh) or mesh.mesh == null or not _is_building_mesh(mesh):
    continue
   named_buildings += 1
   if _has_collision_ancestor(mesh,scene_root):
@@ -409,8 +454,8 @@ func _audit_conquer_worlds() -> void:
   if temporary and is_instance_valid(scene_root):
    if scene_root.is_inside_tree():
     root.remove_child(scene_root)
+   _untrack_node(scene_root)
    scene_root.free()
-   _audit_owned_nodes.erase(scene_root)
  var world_map: Node = _root_node("WorldMapManager")
  var navigation: Node = _root_node("WorldNavigationSystem")
  var destinations: Array[String] = []
@@ -640,8 +685,8 @@ func _audit_conquer_quest_ui() -> void:
      combat.emit_signal("monster_killed",monster)
     elif quest.has_method("_on_monster_killed"):
      quest.call("_on_monster_killed",monster)
+    _untrack_node(monster)
     monster.free()
-    _audit_owned_nodes.erase(monster)
     kills += 1
   var active_after: Dictionary = state.player_data.get("active_quests",{})
   var novice_2_record: Dictionary = active_after.get("novice_2",{})
@@ -657,8 +702,8 @@ func _audit_conquer_quest_ui() -> void:
  if test_npc != null and is_instance_valid(test_npc):
   if test_npc.get_parent() != null:
    test_npc.get_parent().remove_child(test_npc)
+  _untrack_node(test_npc)
   test_npc.free()
-  _audit_owned_nodes.erase(test_npc)
  if state != null:
   state.player_data = original_data
   state.set("gold",original_gold)
@@ -1057,30 +1102,32 @@ func _audit_full_touch_behavior() -> void:
  _touch_audit_failures = 0
 
 func _finish() -> void:
- AssetLoaderScript.clear_cached_prototypes()
- var rock_names: Array[String] = ["rock_face_01_godot43","rock_face_02_godot43","boulder_01_godot43"]
- var rock_nodes_freed := 0
- for candidate in root.find_children("*","Node",true,false):
-  if is_instance_valid(candidate) and String(candidate.name) in rock_names:
-   if candidate.get_parent() != null:
-    candidate.get_parent().remove_child(candidate)
-   candidate.free()
-   rock_nodes_freed += 1
  var players: Node = _root_node("SimulatedPlayersSystem")
- if players != null and players.has_method("clear_cache"):
+ if is_instance_valid(players) and players.has_method("clear_cache"):
   players.call("clear_cache")
  var spawner: Node = _world.get_node_or_null("MonsterSpawner") if is_instance_valid(_world) else null
- if spawner != null and spawner.has_method("clear_runtime_state"):
+ if is_instance_valid(spawner) and spawner.has_method("clear_runtime_state"):
   spawner.call("clear_runtime_state")
+ var rock_nodes_freed := 0
+ if is_instance_valid(_world) and _world.has_method("prepare_for_audit_cleanup"):
+  rock_nodes_freed += int(_world.call("prepare_for_audit_cleanup"))
+ rock_nodes_freed += _free_named_rock_nodes()
+ rock_nodes_freed += AssetLoaderScript.release_spawned_models_by_name_tokens(["rock_face_01", "rock_face_02", "boulder_01"])
+ AssetLoaderScript.clear_cached_prototypes()
+ rock_nodes_freed += _free_named_rock_nodes()
+ rock_nodes_freed += AssetLoaderScript.release_spawned_models_by_name_tokens(["rock_face_01", "rock_face_02", "boulder_01"])
  var freed_nodes := 0
  for index in range(_audit_owned_nodes.size() - 1, -1, -1):
   var owned: Node = _audit_owned_nodes[index]
-  if is_instance_valid(owned):
-   if owned.get_parent() != null:
-    owned.get_parent().remove_child(owned)
-   owned.free()
-   freed_nodes += 1
- _audit_owned_nodes.clear()
+  if not is_instance_valid(owned):
+   _audit_owned_nodes.remove_at(index)
+   continue
+  _audit_owned_nodes.remove_at(index)
+  var parent := owned.get_parent()
+  if is_instance_valid(parent):
+   parent.remove_child(owned)
+  owned.free()
+  freed_nodes += 1
  if is_instance_valid(_previous_scene):
   current_scene = _previous_scene
  else:
@@ -1088,7 +1135,7 @@ func _finish() -> void:
  await process_frame
  await process_frame
  var orphan_nodes_after := int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
- var cleanup_ok := orphan_nodes_after <= _orphan_baseline
+ var cleanup_ok := orphan_nodes_after <= _orphan_baseline and rock_nodes_freed == 3
  print("[AUDIT_CLEANUP] freed_nodes=",freed_nodes," rock_nodes_freed=",rock_nodes_freed," orphan_nodes_baseline=",_orphan_baseline," orphan_nodes_after=",orphan_nodes_after," cleanup_ok=",cleanup_ok)
  if not cleanup_ok:
   _failures += 1

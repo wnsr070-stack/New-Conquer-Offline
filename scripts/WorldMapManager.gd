@@ -81,7 +81,11 @@ func _ensure_city_physics(city_root: Node3D) -> void:
     var ground_ready := false
     var bodies: Array[Node] = city_root.find_children("*", "StaticBody3D", true, false)
     for body_node in bodies:
+        if not is_instance_valid(body_node) or not body_node is StaticBody3D:
+            continue
         var body := body_node as StaticBody3D
+        if not is_instance_valid(body):
+            continue
         var body_name := String(body.name).to_lower()
         if (body.has_meta("city_ground_collider") or "ground" in body_name or "floor" in body_name) and not body.find_children("*", "CollisionShape3D", true, false).is_empty():
             ground_ready = true
@@ -105,8 +109,10 @@ func _ensure_city_physics(city_root: Node3D) -> void:
     var building_meshes: Array[Node] = city_root.find_children("*", "MeshInstance3D", true, false)
     var protected_meshes := 0
     for mesh_node in building_meshes:
+        if not is_instance_valid(mesh_node) or not mesh_node is MeshInstance3D:
+            continue
         var mesh := mesh_node as MeshInstance3D
-        if mesh.mesh == null or not _is_named_building(mesh):
+        if not is_instance_valid(mesh) or mesh.mesh == null or not _is_named_building(mesh):
             continue
         var cursor: Node = mesh
         var authored_collision := false

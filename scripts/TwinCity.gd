@@ -29,6 +29,7 @@ var _android_building_nodes: Array[Node3D] = []
 var _android_decoration_nodes: Array[Node3D] = []
 var _android_static_nodes: Array[Node] = []
 var _android_actor_animation_entries: Array[Dictionary] = []
+var _owned_rock_nodes: Array[Node3D] = []
 var _android_culling_clock: float = 0.0
 var _android_process_sample_clock: float = 0.0
 
@@ -334,7 +335,7 @@ func _android_simplify_material(material: Material) -> Material:
     return simplified
 
 func _android_simplify_mesh_materials(mesh_instance: MeshInstance3D) -> void:
-    if mesh_instance.mesh == null:
+    if not is_instance_valid(mesh_instance) or mesh_instance.mesh == null:
         return
     if mesh_instance.material_override != null:
         mesh_instance.material_override = _android_simplify_material(mesh_instance.material_override)
@@ -877,7 +878,11 @@ func _place_width(asset_id: String, position: Vector3, target_width: float, rota
     node.position.y -= bounds.position.y * factor
     node.position += position
     node.rotation.y = rotation_y
-    node.set_meta("android_cull_kind", "decoration" if asset_id == "boulder_01" else "building")
+    node.set_meta("android_cull_kind", "decoration" if asset_id.contains("boulder") or asset_id.contains("rock_face") else "building")
+    if asset_id.contains("rock_face_01") or asset_id.contains("rock_face_02") or asset_id.contains("boulder_01"):
+        node.set_meta("twin_city_owned_rock", true)
+        if not _owned_rock_nodes.has(node):
+            _owned_rock_nodes.append(node)
     add_child(node)
     var building_body := StaticBody3D.new()
     building_body.name = "CityBuildingCollision"
@@ -1165,6 +1170,8 @@ func _build_city() -> bool:
     return true
 func _shutdown(exit_code: int) -> void:
     _is_shutting_down = true
+    _clear_city_runtime_caches()
+    var released_rocks := _release_owned_rocks()
     _release_owned_timers()
     var audio := get_node_or_null("/root/AudioManager")
     if audio != null and audio.has_method("shutdown_audio"):
@@ -1185,7 +1192,7 @@ func _shutdown(exit_code: int) -> void:
     for frame in range(2):
         await get_tree().process_frame
     RenderingServer.force_sync()
-    print("GODOT_RESOURCE_CLEANUP_COMPLETE: queued_scene_nodes=", queued_scene_nodes, " cached_gltf_prototypes_released=true audio_shutdown=true process_frames=6")
+    print("GODOT_RESOURCE_CLEANUP_COMPLETE: queued_scene_nodes=", queued_scene_nodes, " released_rocks=", released_rocks, " cached_gltf_prototypes_released=true audio_shutdown=true process_frames=6")
     get_tree().quit(exit_code)
 
 func _wait_owned_timer(duration: float) -> void:
@@ -1210,9 +1217,40 @@ func _release_owned_timers() -> void:
             timer.stop()
             timer.queue_free()
 
+func _clear_city_runtime_caches() -> void:
+    _android_building_nodes.clear()
+    _android_decoration_nodes.clear()
+    _android_static_nodes.clear()
+    _android_actor_animation_entries.clear()
+    _android_culling_clock = 0.0
+    _android_process_sample_clock = 0.0
+
+func _release_owned_rocks() -> int:
+    var owned: Array[Node3D] = []
+    for rock in _owned_rock_nodes:
+        if is_instance_valid(rock):
+            owned.append(rock)
+    _owned_rock_nodes.clear()
+    var released := 0
+    for rock in owned:
+        if not is_instance_valid(rock):
+            continue
+        var parent := rock.get_parent()
+        if is_instance_valid(parent):
+            parent.remove_child(rock)
+        rock.free()
+        released += 1
+    return released
+
+func prepare_for_audit_cleanup() -> int:
+    _clear_city_runtime_caches()
+    return _release_owned_rocks()
+
 func _exit_tree() -> void:
     _is_shutting_down = true
     _release_owned_timers()
+    _clear_city_runtime_caches()
+    _release_owned_rocks()
 
 func _camera() -> void:
     var camera := Camera3D.new()

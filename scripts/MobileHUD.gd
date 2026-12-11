@@ -16,6 +16,7 @@ const MENU_ICON_INDEX := {"bag":16,"character":7,"equipment":8,"quest":33,"merch
 const CHARACTER_PREVIEW_CAMERA_POSITION := Vector3(0,1.55,5.7)
 const CHARACTER_PREVIEW_CAMERA_TARGET := Vector3(0,1.05,0)
 const CHARACTER_PREVIEW_CAMERA_FOV := 42.0
+const ASSASSIN_HERO_MODEL_PATH := "res://assets/mounts/hero_assassin.glb"
 const WINDOW_NAMES := ["Inventory","Character","Quests","Daily Login","Map","Chat","Merchant","Warehouse","ArtisanMaster","Progression"]
 const FORGE_TABS := ["Plus +1…+12","Quality","Level","Sockets","Refinery","Anima"]
 var _hero: Node3D
@@ -1359,32 +1360,55 @@ func _build_character(layout: VBoxContainer) -> void:
     rim_light.light_energy = 0.45
     world.add_child(rim_light)
     var class_id := String(GameState.player_data.get("class", "archer")) if GameState != null else "archer"
-    var class_files := {"archer":"Rogue.glb","oriental_assassin":"Rogue_Hooded.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
-    var model_path := "res://assets/imported_rpg/models/characters/" + String(class_files.get(class_id, "Rogue.glb"))
-    if ResourceLoader.exists(model_path):
-        var packed_model := load(model_path) as PackedScene
-        _character_preview_model = packed_model.instantiate() as Node3D if packed_model != null else null
-        if _character_preview_model != null:
-            _character_preview_model.name = "ConquerClassPreview_" + class_id
-            world.add_child(_character_preview_model)
-            var bounds := AABB()
-            var has_bounds := false
-            for mesh_value in _character_preview_model.find_children("*", "MeshInstance3D", true, false):
-                var mesh := mesh_value as MeshInstance3D
-                if mesh.mesh == null: continue
-                var mesh_bounds: AABB = mesh.transform * mesh.get_aabb()
-                bounds = mesh_bounds if not has_bounds else bounds.merge(mesh_bounds)
-                has_bounds = true
-            if has_bounds and bounds.size.y > 0.001:
-                _character_preview_model.scale = Vector3.ONE * (1.8 / bounds.size.y)
-            print("PHASE5A_CLASS_PREVIEW_MODEL_BOUND: class=", class_id, " model=", model_path, " target_height_m=1.8")
-    if _character_preview_model == null:
-        push_error("PHASE5A_CHARACTER_PREVIEW_MODEL_MISSING: " + model_path)
+    var character_root := "res://assets/imported_rpg/models/characters/"
+    var class_files := {"archer":"Rogue.glb","oriental_assassin":"Rogue.glb","ninja":"Rogue.glb","trojan":"Barbarian.glb","warrior":"Knight.glb","taoist":"Mage.glb"}
+    var fallback_model_path := character_root + String(class_files.get(class_id, "Rogue.glb"))
+    var model_candidates: Array[String] = []
+    if class_id in ["archer", "oriental_assassin", "ninja"]:
+        if ResourceLoader.exists(ASSASSIN_HERO_MODEL_PATH):
+            model_candidates.append(ASSASSIN_HERO_MODEL_PATH)
+        model_candidates.append(fallback_model_path)
+    else:
+        model_candidates.append(fallback_model_path)
+    var model_path := ""
+    for candidate_path in model_candidates:
+        if not ResourceLoader.exists(candidate_path):
+            continue
+        var packed_model := ResourceLoader.load(candidate_path) as PackedScene
+        if packed_model == null:
+            push_warning("PHASE5A_CHARACTER_PREVIEW_PACKED_SCENE_INVALID: " + candidate_path)
+            continue
+        var candidate_model := packed_model.instantiate() as Node3D
+        if not is_instance_valid(candidate_model):
+            push_warning("PHASE5A_CHARACTER_PREVIEW_INSTANCE_INVALID: " + candidate_path)
+            continue
+        _character_preview_model = candidate_model
+        model_path = candidate_path
+        break
+    if is_instance_valid(_character_preview_model):
+        _character_preview_model.name = "ConquerClassPreview_" + class_id
+        world.add_child(_character_preview_model)
+        var bounds := AABB()
+        var has_bounds := false
+        for mesh_value in _character_preview_model.find_children("*", "MeshInstance3D", true, false):
+            if not is_instance_valid(mesh_value) or not mesh_value is MeshInstance3D:
+                continue
+            var mesh := mesh_value as MeshInstance3D
+            if mesh.mesh == null:
+                continue
+            var mesh_bounds: AABB = mesh.transform * mesh.get_aabb()
+            bounds = mesh_bounds if not has_bounds else bounds.merge(mesh_bounds)
+            has_bounds = true
+        if has_bounds and bounds.size.y > 0.001:
+            _character_preview_model.scale = Vector3.ONE * (1.8 / bounds.size.y)
+        print("PHASE5A_CLASS_PREVIEW_MODEL_BOUND: class=", class_id, " model=", model_path, " target_height_m=1.8")
+    if not is_instance_valid(_character_preview_model):
+        push_error("PHASE5A_CHARACTER_PREVIEW_MODEL_MISSING: tried=" + str(model_candidates))
     else:
         _character_preview_model.rotation.y = deg_to_rad(22.0)
         _center_character_preview_camera()
         var idle_started := _play_character_idle_animation(_character_preview_model)
-        print("PHASE5A_CHARACTER_PREVIEW_MODEL_READY: class=", class_id, " viewport=480x270 touch_drag=true mouse_drag=true idle=", idle_started)
+        print("PHASE5A_CHARACTER_PREVIEW_MODEL_READY: class=", class_id, " model=", model_path, " viewport=480x270 touch_drag=true mouse_drag=true idle=", idle_started)
     var selected: Dictionary = equipped.get(_selected_equipment_slot,{})
     var details := PanelContainer.new()
     details.custom_minimum_size = Vector2(480,62)
@@ -1444,6 +1468,8 @@ func _center_character_preview_camera() -> void:
     var bounds := AABB()
     var has_bounds := false
     for mesh_node in _character_preview_model.find_children("*", "MeshInstance3D", true, false):
+        if not is_instance_valid(mesh_node) or not mesh_node is MeshInstance3D:
+            continue
         var mesh := mesh_node as MeshInstance3D
         if mesh.mesh == null:
             continue
@@ -2855,6 +2881,11 @@ func _cleanup_character_preview() -> void:
         viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
         viewport.msaa_3d = Viewport.MSAA_DISABLED
         viewport.world_3d = null
+    if is_instance_valid(_character_preview_model):
+        var model_parent := _character_preview_model.get_parent()
+        if is_instance_valid(model_parent):
+            model_parent.remove_child(_character_preview_model)
+        _character_preview_model.free()
     if is_instance_valid(_character_preview_container):
         _character_preview_container.queue_free()
     elif is_instance_valid(viewport):

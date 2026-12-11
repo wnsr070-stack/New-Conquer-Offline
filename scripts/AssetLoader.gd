@@ -10,8 +10,60 @@ static func _track_spawned_model(model: Node) -> void:
  for index in range(_spawned_models.size() - 1, -1, -1):
   if not is_instance_valid(_spawned_models[index]):
    _spawned_models.remove_at(index)
- if model != null and is_instance_valid(model):
+ if is_instance_valid(model):
   _spawned_models.append(model)
+
+static func _free_node_tree(node: Node) -> void:
+ if not is_instance_valid(node):
+  return
+ var children: Array[Node] = []
+ for child in node.get_children():
+  if is_instance_valid(child):
+   children.append(child)
+ for child in children:
+  if not is_instance_valid(child):
+   continue
+  if child.get_parent() == node:
+   node.remove_child(child)
+  _free_node_tree(child)
+ var parent := node.get_parent()
+ if is_instance_valid(parent):
+  parent.remove_child(node)
+ node.free()
+
+static func _node_tree_matches_tokens(root: Node, tokens: Array[String]) -> bool:
+ if not is_instance_valid(root):
+  return false
+ var stack: Array[Node] = [root]
+ while not stack.is_empty():
+  var current: Node = stack.pop_back()
+  if not is_instance_valid(current):
+   continue
+  var node_name := String(current.name)
+  var asset_id := String(current.get_meta("asset_loader_asset_id", ""))
+  for token in tokens:
+   if node_name.contains(token) or asset_id.contains(token):
+    return true
+  for child in current.get_children():
+   if is_instance_valid(child):
+    stack.append(child)
+ return false
+
+static func release_spawned_models_by_name_tokens(tokens: Array[String]) -> int:
+ var released := 0
+ var tracked: Array[Node] = []
+ for model in _spawned_models:
+  if is_instance_valid(model):
+   tracked.append(model)
+ _spawned_models.clear()
+ for model in tracked:
+  if not is_instance_valid(model):
+   continue
+  if _node_tree_matches_tokens(model, tokens):
+   _free_node_tree(model)
+   released += 1
+  elif is_instance_valid(model):
+   _spawned_models.append(model)
 
 static func _cache_root() -> String:
  var configured := OS.get_environment("HF_ASSET_CACHE_DIR")
@@ -39,16 +91,25 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
   actual_id = fallback_id
  if not catalog.has(actual_id): return null
  if _prototypes.has(actual_id):
-  var cached_instance := (_prototypes[actual_id] as Node3D).duplicate(0) as Node3D
-  if cached_instance != null:
-   _track_spawned_model(cached_instance)
-  return cached_instance
+  var cached_prototype := _prototypes[actual_id]
+  if not is_instance_valid(cached_prototype):
+   _prototypes.erase(actual_id)
+  else:
+   var cached_instance := (cached_prototype as Node3D).duplicate(0) as Node3D
+   if is_instance_valid(cached_instance):
+    cached_instance.set_meta("asset_loader_asset_id", actual_id)
+    _track_spawned_model(cached_instance)
+   return cached_instance
  var path := String(catalog[actual_id].get("path",""))
  var instance := _load_gltf(path)
  if instance == null and not fallback_id.is_empty() and actual_id != fallback_id:
   return load_model(fallback_id,"")
  if instance == null: return null
- _prototypes[actual_id] = instance.duplicate(0)
+ instance.set_meta("asset_loader_asset_id", actual_id)
+ var prototype := instance.duplicate(0) as Node3D
+ if is_instance_valid(prototype):
+  prototype.set_meta("asset_loader_asset_id", actual_id)
+  _prototypes[actual_id] = prototype
  _track_spawned_model(instance)
  return instance
 
@@ -99,9 +160,9 @@ static func _apply_vertex_color_pbr(root: Node) -> void:
  var stack: Array[Node] = [root]
  while not stack.is_empty():
   var current: Node = stack.pop_back()
-  if current is MeshInstance3D:
+  if is_instance_valid(current) and current is MeshInstance3D:
    var mesh_instance := current as MeshInstance3D
-   if mesh_instance.mesh != null:
+   if is_instance_valid(mesh_instance) and mesh_instance.mesh != null:
     for surface in range(mesh_instance.mesh.get_surface_count()):
      var arrays: Array = mesh_instance.mesh.surface_get_arrays(surface)
      var has_vertex_colors := arrays.size() > Mesh.ARRAY_COLOR and arrays[Mesh.ARRAY_COLOR] != null
@@ -122,17 +183,21 @@ static func _apply_vertex_color_pbr(root: Node) -> void:
    stack.append(child)
 
 static func clear_cached_prototypes() -> void:
+ var spawned_to_release: Array[Node] = []
  for spawned_model in _spawned_models:
   if is_instance_valid(spawned_model):
-   if spawned_model.get_parent() != null:
-    spawned_model.get_parent().remove_child(spawned_model)
-   spawned_model.free()
+   spawned_to_release.append(spawned_model)
  _spawned_models.clear()
+ var prototypes_to_release: Array[Node] = []
  for prototype in _prototypes.values():
   if is_instance_valid(prototype):
-   (prototype as Node).free()
+   prototypes_to_release.append(prototype)
  _prototypes.clear()
  _catalog.clear()
+ for spawned_model in spawned_to_release:
+  _free_node_tree(spawned_model)
+ for prototype in prototypes_to_release:
+  _free_node_tree(prototype)
 
 static func _force_skeleton_transforms(node: Node) -> void:
  # force_update_transform is valid only for Node3D instances inside the SceneTree.
@@ -172,10 +237,12 @@ static func fit_height(model: Node3D, target_height: float) -> float:
  return factor
 
 static func _measure_bounds(node: Node, parent_xform: Transform3D) -> AABB:
+ if not is_instance_valid(node):
+  return AABB()
  var result := AABB()
  var has_bounds := false
  var xform: Transform3D = parent_xform * node.transform if node is Node3D else parent_xform
- if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+ if is_instance_valid(node) and node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
   var a := (node as MeshInstance3D).get_aabb()
   for i in range(8):
    var corner := a.position + Vector3((a.size.x if (i&1)!=0 else 0.0),(a.size.y if (i&2)!=0 else 0.0),(a.size.z if (i&4)!=0 else 0.0))
