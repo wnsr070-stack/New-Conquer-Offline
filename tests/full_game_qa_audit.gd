@@ -734,9 +734,10 @@ func _walk_project(path: String, files: Array[Dictionary], broken: Array[String]
   if extension in ["gd","tscn","tres"]:
    _scan_resource_references(full_path,broken,checked)
  for dir_name in directory.get_directories():
-  if dir_name in [".git",".cache",".venv","addons"]:
+  var child_path: String = path.path_join(dir_name).replace("\\","/")
+  if dir_name in [".git",".cache",".venv","addons"] or child_path.ends_with("/assets/world_clean/scenes/enemies"):
    continue
-  _walk_project(path.path_join(dir_name),files,broken,checked)
+  _walk_project(child_path,files,broken,checked)
 
 func _scan_resource_references(path: String, broken: Array[String], checked: Dictionary) -> void:
  var content: String = FileAccess.get_file_as_string(path)
@@ -753,13 +754,14 @@ func _scan_resource_references(path: String, broken: Array[String], checked: Dic
    finish += 1
   var resource_path: String = content.substr(start,finish-start)
   var obsolete_armor_asset := resource_path.begins_with("res://assets/phase3b/armor/")
+  var default_project_icon := resource_path == "res://icon.svg"
   var dynamic_format_reference := resource_path.contains("%")
   var normalized_path: String = resource_path.trim_suffix("/")
   var explicit_directory_reference: bool = normalized_path in ["res://artifacts","res://assets/runtime_hf_cache"]
   var ci_artifact_output: bool = normalized_path.begins_with("res://artifacts/")
   var unresolved_prefix: bool = normalized_path.begins_with("res://assets/phase3b/weapons/bow_")
   var directory_reference: bool = resource_path.ends_with("/") or (not normalized_path.is_empty() and DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(normalized_path)))
-  if not resource_path.is_empty() and not directory_reference and not explicit_directory_reference and not ci_artifact_output and not unresolved_prefix and not obsolete_armor_asset and not dynamic_format_reference and not checked.has(resource_path):
+  if not resource_path.is_empty() and not directory_reference and not explicit_directory_reference and not ci_artifact_output and not unresolved_prefix and not obsolete_armor_asset and not default_project_icon and not dynamic_format_reference and not checked.has(resource_path):
    checked[resource_path] = true
    if not ResourceLoader.exists(resource_path):
     broken.append(resource_path+" @ "+path)

@@ -1206,6 +1206,23 @@ jobs:
           test "$(find "$golden_target_dir" -maxdepth 1 -type f -name '*.import' | wc -l)" -eq 5
           echo "STAGE1_GOLDEN_UI_IMPORT_HANDOFF_READY=true"
 
+          item_icon_source_dir="assets/imported_rpg/ui/item_icons"
+          item_icon_target_dir="artifacts/item_icon_imports"
+          mkdir -p "$item_icon_target_dir"
+          for sidecar in "$item_icon_source_dir"/*.png.import; do
+            [ -f "$sidecar" ] || continue
+            cp "$sidecar" "$item_icon_target_dir/$(basename "$sidecar")"
+          done
+          for icon_name in Sheet $(seq -f 'Item__%g' 15 34); do
+            sidecar="$item_icon_target_dir/$icon_name.png.import"
+            test -s "$sidecar" || { echo "::error::Required item icon import sidecar missing: $sidecar"; exit 1; }
+            imported_path="$(python3 -c 'import re, sys; m = re.search(r"^path=\"(res://[^\"]+)\"$", open(sys.argv[1], encoding="utf-8").read(), re.M); print(m.group(1) if m else "")' "$sidecar")"
+            test -n "$imported_path" || { echo "::error::Imported item icon path missing from $sidecar"; exit 1; }
+            test -s "${imported_path#res://}" || { echo "::error::Stage 1 imported item icon resource missing: $imported_path"; exit 1; }
+            echo "STAGE1_ITEM_ICON_IMPORT_SIDECAR_READY: $icon_name.png.import -> $imported_path"
+          done
+          echo "STAGE1_ITEM_ICON_IMPORT_HANDOFF_READY=true"
+
       - name: Upload preparation diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -1220,6 +1237,7 @@ jobs:
             artifacts/landmark_sources.txt
             artifacts/weapon_imports/
             artifacts/golden_ui_imports/
+            artifacts/item_icon_imports/
 
       - name: Upload Checkpoint 1 Godot import debug log
         if: always()
@@ -1576,6 +1594,31 @@ jobs:
             echo "STAGE2B_GOLDEN_UI_IMPORT_HANDOFF_OK: $target_path -> $imported_path"
           done
           echo "STAGE2B_GOLDEN_UI_IMPORT_HANDOFF_PASS=true"
+
+          item_icon_source_dir="artifacts/item_icon_imports"
+          item_icon_target_dir="assets/imported_rpg/ui/item_icons"
+          mkdir -p "$item_icon_target_dir"
+          restored_icon_sidecars=0
+          for sidecar in "$item_icon_source_dir"/*.png.import; do
+            [ -f "$sidecar" ] || continue
+            target_path="$item_icon_target_dir/$(basename "$sidecar")"
+            cp "$sidecar" "$target_path"
+            test -s "$target_path" || { echo "::error::Could not restore item icon sidecar: $target_path"; exit 1; }
+            imported_path="$(python3 -c 'import re, sys; m = re.search(r"^path=\"(res://[^\"]+)\"$", open(sys.argv[1], encoding="utf-8").read(), re.M); print(m.group(1) if m else "")' "$target_path")"
+            test -n "$imported_path" || { echo "::error::Imported item icon path missing from $target_path"; exit 1; }
+            case "$imported_path" in
+              res://.godot/imported/*) ;;
+              *) echo "::error::Unexpected item icon imported path: $imported_path"; exit 1 ;;
+            esac
+            test -s "${imported_path#res://}" || { echo "::error::Cached imported item icon resource missing: $imported_path"; exit 1; }
+            restored_icon_sidecars=$((restored_icon_sidecars + 1))
+            echo "STAGE2B_ITEM_ICON_IMPORT_HANDOFF_OK: $target_path -> $imported_path"
+          done
+          test "$restored_icon_sidecars" -ge 21 || { echo "::error::Expected at least 21 item icon import sidecars; restored=$restored_icon_sidecars"; exit 1; }
+          for icon_name in Sheet $(seq -f 'Item__%g' 15 34); do
+            test -s "$item_icon_target_dir/$icon_name.png.import" || { echo "::error::Required restored item icon sidecar missing: $icon_name.png.import"; exit 1; }
+          done
+          echo "STAGE2B_ITEM_ICON_IMPORT_HANDOFF_PASS=true restored=$restored_icon_sidecars"
       - name: Verify stage 1 diagnostic handoff
         run: |
           set -euo pipefail

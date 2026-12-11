@@ -4,6 +4,14 @@ class_name AssetLoader
 const DEFAULT_FALLBACK_ID := "boulder_01"
 static var _catalog: Dictionary = {}
 static var _prototypes: Dictionary = {}
+static var _spawned_models: Array[Node] = []
+
+static func _track_spawned_model(model: Node) -> void:
+ for index in range(_spawned_models.size() - 1, -1, -1):
+  if not is_instance_valid(_spawned_models[index]):
+   _spawned_models.remove_at(index)
+ if model != null and is_instance_valid(model):
+  _spawned_models.append(model)
 
 static func _cache_root() -> String:
  var configured := OS.get_environment("HF_ASSET_CACHE_DIR")
@@ -30,13 +38,18 @@ static func load_model(asset_id: String, fallback_id: String = DEFAULT_FALLBACK_
   push_warning("AssetLoader: missing '%s'; trying explicit fallback '%s'." % [asset_id,fallback_id])
   actual_id = fallback_id
  if not catalog.has(actual_id): return null
- if _prototypes.has(actual_id): return (_prototypes[actual_id] as Node3D).duplicate(0) as Node3D
+ if _prototypes.has(actual_id):
+  var cached_instance := (_prototypes[actual_id] as Node3D).duplicate(0) as Node3D
+  if cached_instance != null:
+   _track_spawned_model(cached_instance)
+  return cached_instance
  var path := String(catalog[actual_id].get("path",""))
  var instance := _load_gltf(path)
  if instance == null and not fallback_id.is_empty() and actual_id != fallback_id:
   return load_model(fallback_id,"")
  if instance == null: return null
  _prototypes[actual_id] = instance.duplicate(0)
+ _track_spawned_model(instance)
  return instance
 
 static func _load_gltf(path: String) -> Node3D:
@@ -109,6 +122,12 @@ static func _apply_vertex_color_pbr(root: Node) -> void:
    stack.append(child)
 
 static func clear_cached_prototypes() -> void:
+ for spawned_model in _spawned_models:
+  if is_instance_valid(spawned_model):
+   if spawned_model.get_parent() != null:
+    spawned_model.get_parent().remove_child(spawned_model)
+   spawned_model.free()
+ _spawned_models.clear()
  for prototype in _prototypes.values():
   if is_instance_valid(prototype):
    (prototype as Node).free()
