@@ -336,12 +336,15 @@ func _android_simplify_material(material: Material) -> Material:
     return simplified
 
 func _android_simplify_mesh_materials(mesh_instance: MeshInstance3D) -> void:
-    if not is_instance_valid(mesh_instance) or mesh_instance.mesh == null:
+    if not is_instance_valid(mesh_instance):
+        return
+    var source_mesh: Mesh = mesh_instance.mesh
+    if source_mesh == null:
         return
     if mesh_instance.material_override != null:
         mesh_instance.material_override = _android_simplify_material(mesh_instance.material_override)
         return
-    for surface_index in range(mesh_instance.mesh.get_surface_count()):
+    for surface_index in range(source_mesh.get_surface_count()):
         var source: Material = mesh_instance.get_active_material(surface_index)
         if source is StandardMaterial3D:
             mesh_instance.set_surface_override_material(surface_index, _android_simplify_material(source))
