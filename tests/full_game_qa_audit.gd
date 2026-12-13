@@ -269,7 +269,34 @@ func _audit_aniimo_perf() -> void:
   if original_spawn_points.is_empty() and live_spawner.has_method("build_spawn_points"):
    live_spawner.call("build_spawn_points")
   var spawn_points: Array = live_spawner.get("spawn_points")
-  var test_point: Node3D = spawn_points[0] as Node3D if not spawn_points.is_empty() and is_instance_valid(spawn_points[0]) else null
+  var test_point: Node3D = null
+  for candidate_point in spawn_points:
+   if is_instance_valid(candidate_point):
+    test_point = candidate_point as Node3D
+    if is_instance_valid(test_point):
+     break
+  var temporary_test_point: bool = not is_instance_valid(test_point)
+  if temporary_test_point:
+   var definitions: Dictionary = live_spawner.get("_definitions")
+   var definition_ids: Array = definitions.keys()
+   if not definition_ids.is_empty():
+    var definition_id: String = String(definition_ids[0])
+    var definition: Dictionary = definitions[definition_id]
+    test_point = Node3D.new()
+    test_point.name = "AuditTemporaryMonsterSpawnPoint"
+    test_point.add_to_group("monster_spawn_point")
+    test_point.set_meta("spawn_kind","monster_camp")
+    test_point.set_meta("monster_id",definition_id)
+    test_point.set_meta("max_npc",6)
+    test_point.set_meta("king_count",0)
+    test_point.set_meta("level",int(definition.get("level",1)))
+    test_point.set_meta("hp",int(definition.get("hp",1)))
+    test_point.set_meta("damage",int(definition.get("damage",0)))
+    test_point.set_meta("exp",int(definition.get("exp",0)))
+    test_point.set_meta("rest_secs",float(definition.get("rest_secs",0.0)))
+    live_spawner.add_child(test_point)
+    spawn_points.append(test_point)
+    _track_node(test_point)
   var original_point_position: Vector3 = test_point.global_position if is_instance_valid(test_point) else Vector3.ZERO
   var original_point_children: Array[Node] = []
   if is_instance_valid(test_point):
@@ -280,7 +307,7 @@ func _audit_aniimo_perf() -> void:
    for meta_key in point_meta_keys:
     original_point_meta[meta_key] = {"present":test_point.has_meta(meta_key),"value":test_point.get_meta(meta_key) if test_point.has_meta(meta_key) else null}
    test_point.global_position = _hero.global_position + Vector3(0.0,0.0,-6.0)
-   test_point.set_meta("distance_active",false)
+   test_point.set_meta("distance_active",true)
    test_point.set_meta("actors_spawned",false)
    test_point.set_meta("spawn_queued",false)
    test_point.set_meta("sleeping",false)
@@ -316,13 +343,18 @@ func _audit_aniimo_perf() -> void:
    for spawned_child in test_point.get_children():
     if spawned_child.get_script() == MonsterActorScript and not original_point_children.has(spawned_child):
      spawned_child.queue_free()
-   test_point.global_position = original_point_position
-   for meta_key in point_meta_keys:
-    var meta_state: Dictionary = original_point_meta.get(meta_key,{})
-    if bool(meta_state.get("present",false)):
-     test_point.set_meta(meta_key,meta_state.get("value"))
-    else:
-     test_point.remove_meta(meta_key)
+   if temporary_test_point:
+    spawn_points.erase(test_point)
+    live_spawner.set("spawn_points",spawn_points)
+    test_point.queue_free()
+   else:
+    test_point.global_position = original_point_position
+    for meta_key in point_meta_keys:
+     var meta_state: Dictionary = original_point_meta.get(meta_key,{})
+     if bool(meta_state.get("present",false)):
+      test_point.set_meta(meta_key,meta_state.get("value"))
+     else:
+      test_point.remove_meta(meta_key)
   if is_instance_valid(live_spawner):
    live_spawner.set("_pending_spawn_jobs",previous_pending_jobs)
    live_spawner.set("_active_monster_cap",previous_mob_cap)
