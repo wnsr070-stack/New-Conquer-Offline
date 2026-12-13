@@ -271,7 +271,9 @@ func _audit_aniimo_perf() -> void:
   var spawn_points: Array = live_spawner.get("spawn_points")
   var test_point: Node3D = spawn_points[0] as Node3D if not spawn_points.is_empty() and is_instance_valid(spawn_points[0]) else null
   var original_point_position: Vector3 = test_point.global_position if is_instance_valid(test_point) else Vector3.ZERO
-  var original_point_children: Array[Node] = test_point.get_children() if is_instance_valid(test_point) else []
+  var original_point_children: Array[Node] = []
+  if is_instance_valid(test_point):
+   original_point_children.assign(test_point.get_children())
   var point_meta_keys: Array[String] = ["distance_active","actors_spawned","spawn_queued","sleeping","active_population"]
   var original_point_meta: Dictionary = {}
   if is_instance_valid(test_point):
