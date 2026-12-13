@@ -144,7 +144,9 @@ func _cleanup_capture_nodes() -> void:
 		child.queue_free()
 	# Release AssetLoader-owned spawned models and cached GLB prototypes on
 	# both successful and failed capture paths before the SceneTree exits.
-	AssetLoader.clear_cached_prototypes()
+	var asset_loader_script: GDScript = preload("res://scripts/AssetLoader.gd")
+	if asset_loader_script != null:
+		asset_loader_script.clear_cached_prototypes()
 	for frame_index in range(3):
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
