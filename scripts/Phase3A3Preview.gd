@@ -63,9 +63,16 @@ func capture_all() -> void:
 
 		# City builders place each city under OpenWorldDatabase at its world
 		# center. Aim relative to that generated city node, not world origin.
-		var city_focus := city.find_child(String(shot.city), true, false) as Node3D
+		var city_focus: Node3D = null
+		var city_name := String(shot.city)
+		if is_instance_valid(city) and String(city.name) == city_name:
+			city_focus = city as Node3D
+		if city_focus == null and is_instance_valid(city):
+			city_focus = city.find_child(city_name, true, false) as Node3D
+		if city_focus == null:
+			city_focus = city as Node3D
 		if not is_instance_valid(city_focus):
-			await _fail_capture(city, String(shot.file), "generated_city_node_missing name=%s" % String(shot.city))
+			await _fail_capture(city, String(shot.file), "generated_city_node_missing name=%s" % city_name)
 			return
 
 		camera.global_position = city_focus.global_position + shot.pos
@@ -135,6 +142,9 @@ func _cleanup_capture_nodes() -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
+	# Release AssetLoader-owned spawned models and cached GLB prototypes on
+	# both successful and failed capture paths before the SceneTree exits.
+	AssetLoader.clear_cached_prototypes()
 	for frame_index in range(3):
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
