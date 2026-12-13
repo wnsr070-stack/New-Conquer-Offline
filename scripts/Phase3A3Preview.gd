@@ -1,37 +1,141 @@
 extends Node3D
-const SHOTS=[
-{"scene":"res://scenes/cities/PhoenixCastle.tscn","file":"city_phoenix_castle.png","pos":Vector3(90,100,90),"target":Vector3(0,12,0),"fov":52.0},
-{"scene":"res://scenes/cities/ApeMountain.tscn","file":"city_ape_mountain.png","pos":Vector3(90,108,90),"target":Vector3(0,18,0),"fov":52.0},
-{"scene":"res://scenes/cities/DesertCity.tscn","file":"city_desert_city.png","pos":Vector3(110,100,90),"target":Vector3(80,10,0),"fov":52.0},
-{"scene":"res://scenes/cities/BirdIsland.tscn","file":"city_bird_island.png","pos":Vector3(90,105,90),"target":Vector3(0,5,0),"fov":52.0},
-{"scene":"res://scenes/cities/DesertCity.tscn","file":"city_desert_oasis_closeup.png","pos":Vector3(80,100,80),"target":Vector3(410,8,-65),"fov":42.0},
-{"scene":"res://scenes/cities/BirdIsland.tscn","file":"city_bird_island_bridges_closeup.png","pos":Vector3(90,105,90),"target":Vector3(0,5,0),"fov":42.0}]
-var camera:Camera3D
-func _ready()->void:
-    var envnode=WorldEnvironment.new(); var env=Environment.new(); env.background_mode=Environment.BG_SKY
-    env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color=Color(0.72,0.76,0.82); env.ambient_light_energy=0.8
-    envnode.environment=env; add_child(envnode)
-    var sun=DirectionalLight3D.new(); sun.rotation_degrees=Vector3(-52,-32,0); sun.light_energy=1.25; add_child(sun)
-    camera=Camera3D.new(); camera.current=true; add_child(camera)
-    if OS.get_environment("CI_CAPTURE")=="1": await capture_all()
-    else:
-        var packed=load(SHOTS[0].scene) as PackedScene
-        if packed!=null:add_child(packed.instantiate())
-func capture_all()->void:
-    var dir=ProjectSettings.globalize_path("res://artifacts"); DirAccess.make_dir_recursive_absolute(dir)
-    for shot in SHOTS:
-        var packed=load(shot.scene) as PackedScene
-        if packed==null:push_error("PHASE3A3_CAPTURE_FAILED: "+shot.scene); get_tree().quit(1); return
-        var city:Node3D=packed.instantiate() as Node3D
-        if city==null:push_error("PHASE3A3_CAPTURE_FAILED: invalid root "+shot.scene); get_tree().quit(1); return
-        add_child(city); await get_tree().process_frame
-        camera.position=shot.pos; camera.fov=shot.fov; camera.look_at(shot.target,Vector3.UP)
-        for i in range(3):await get_tree().process_frame; await RenderingServer.frame_post_draw
-        var img=get_viewport().get_texture().get_image(); var path=dir.path_join(shot.file)
-        if img==null or img.is_empty() or img.save_png(path)!=OK:push_error("PHASE3A3_CAPTURE_FAILED: "+shot.file); get_tree().quit(1); return
-        var f=FileAccess.open(path,FileAccess.READ); var bytes=f.get_length() if f!=null else 0
-        if f!=null:f.close()
-        if bytes<=15000:push_error("PHASE3A3_CAPTURE_FAILED: "+shot.file); get_tree().quit(1); return
-        print("PHASE3A3_CAPTURE_DONE: ",shot.file," bytes=",bytes)
-        remove_child(city); city.queue_free(); await get_tree().process_frame
-    print("PHASE3A3_ALL_SIX_CAPTURES_COMPLETE"); get_tree().quit(0)
+
+const SHOTS := [
+	{"scene":"res://scenes/cities/PhoenixCastle.tscn","city":"PhoenixCastle","file":"city_phoenix_castle.png","pos":Vector3(90,100,90),"target":Vector3(0,12,0),"fov":52.0},
+	{"scene":"res://scenes/cities/ApeMountain.tscn","city":"ApeMountain","file":"city_ape_mountain.png","pos":Vector3(90,108,90),"target":Vector3(0,18,0),"fov":52.0},
+	{"scene":"res://scenes/cities/DesertCity.tscn","city":"DesertCity","file":"city_desert_city.png","pos":Vector3(110,100,90),"target":Vector3(80,10,0),"fov":52.0},
+	{"scene":"res://scenes/cities/BirdIsland.tscn","city":"BirdIsland","file":"city_bird_island.png","pos":Vector3(90,105,90),"target":Vector3(0,5,0),"fov":52.0},
+	{"scene":"res://scenes/cities/DesertCity.tscn","city":"DesertCity","file":"city_desert_oasis_closeup.png","pos":Vector3(80,100,80),"target":Vector3(410,8,-65),"fov":42.0},
+	{"scene":"res://scenes/cities/BirdIsland.tscn","city":"BirdIsland","file":"city_bird_island_bridges_closeup.png","pos":Vector3(90,105,90),"target":Vector3(0,5,0),"fov":42.0}
+]
+
+var camera: Camera3D
+
+
+func _ready() -> void:
+	var envnode := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.72, 0.76, 0.82)
+	env.ambient_light_energy = 0.8
+	envnode.environment = env
+	add_child(envnode)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -32, 0)
+	sun.light_energy = 1.25
+	add_child(sun)
+
+	camera = Camera3D.new()
+	camera.current = true
+	add_child(camera)
+
+	if OS.get_environment("CI_CAPTURE") == "1":
+		await capture_all()
+	else:
+		var packed := load(SHOTS[0].scene) as PackedScene
+		if packed != null:
+			add_child(packed.instantiate())
+
+
+func capture_all() -> void:
+	var output_dir := ProjectSettings.globalize_path("res://artifacts")
+	var mkdir_error := DirAccess.make_dir_recursive_absolute(output_dir)
+	if mkdir_error != OK and not DirAccess.dir_exists_absolute(output_dir):
+		await _fail_capture(null, "artifacts", "cannot_create_output_directory error=%s" % error_string(mkdir_error))
+		return
+
+	for shot: Dictionary in SHOTS:
+		var packed := load(String(shot.scene)) as PackedScene
+		if packed == null:
+			await _fail_capture(null, String(shot.file), "scene_load_failed path=%s" % String(shot.scene))
+			return
+
+		var city := packed.instantiate() as Node3D
+		if city == null:
+			await _fail_capture(null, String(shot.file), "scene_root_is_not_Node3D path=%s" % String(shot.scene))
+			return
+
+		add_child(city)
+		await get_tree().process_frame
+		await get_tree().process_frame
+
+		# City builders place each city under OpenWorldDatabase at its world
+		# center. Aim relative to that generated city node, not world origin.
+		var city_focus := city.find_child(String(shot.city), true, false) as Node3D
+		if not is_instance_valid(city_focus):
+			await _fail_capture(city, String(shot.file), "generated_city_node_missing name=%s" % String(shot.city))
+			return
+
+		camera.global_position = city_focus.global_position + shot.pos
+		camera.fov = float(shot.fov)
+		camera.look_at(city_focus.global_position + shot.target, Vector3.UP)
+		print("PHASE3A3_CAMERA_TARGET: city=", shot.city, " origin=", city_focus.global_position, " camera=", camera.global_position)
+
+		for frame_index in range(4):
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+
+		var viewport_texture := get_viewport().get_texture()
+		if viewport_texture == null:
+			await _fail_capture(city, String(shot.file), "viewport_texture_is_null")
+			return
+		var img := viewport_texture.get_image()
+		if img == null or img.is_empty():
+			await _fail_capture(city, String(shot.file), "viewport_image_empty")
+			return
+		if img.get_width() < 960 or img.get_height() < 540:
+			await _fail_capture(city, String(shot.file), "unexpected_image_dimensions=%sx%s" % [img.get_width(), img.get_height()])
+			return
+
+		var output_path := output_dir.path_join(String(shot.file))
+		var save_error: Error = img.save_png(output_path)
+		if save_error != OK:
+			await _fail_capture(city, String(shot.file), "save_png_failed error=%s" % error_string(save_error))
+			return
+
+		var file := FileAccess.open(output_path, FileAccess.READ)
+		var byte_count := file.get_length() if file != null else 0
+		if file != null:
+			file.close()
+		if byte_count <= 15000:
+			await _fail_capture(city, String(shot.file), "png_below_size_gate bytes=%s" % byte_count)
+			return
+
+		print("PHASE3A3_CAPTURE_DONE: ", shot.file, " bytes=", byte_count, " dimensions=", img.get_width(), "x", img.get_height())
+		img = null
+		remove_child(city)
+		city.queue_free()
+		city = null
+		packed = null
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+
+	print("PHASE3A3_ALL_SIX_CAPTURES_COMPLETE")
+	await _cleanup_capture_nodes()
+	get_tree().quit(0)
+
+
+func _fail_capture(city: Node3D, file_name: String, reason: String) -> void:
+	push_error("PHASE3A3_CAPTURE_FAILED: %s reason=%s" % [file_name, reason])
+	if is_instance_valid(city):
+		var parent := city.get_parent()
+		if parent != null:
+			parent.remove_child(city)
+		city.queue_free()
+	await _cleanup_capture_nodes()
+	get_tree().quit(1)
+
+
+func _cleanup_capture_nodes() -> void:
+	if is_instance_valid(camera):
+		camera.current = false
+		camera = null
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+	for frame_index in range(3):
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+	print("PHASE3A3_CAPTURE_CLEANUP_OK: owned_scene_nodes=0 render_frames=3")
