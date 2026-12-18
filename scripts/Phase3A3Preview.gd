@@ -75,10 +75,20 @@ func capture_all() -> void:
 			await _fail_capture(city, String(shot.file), "generated_city_node_missing name=%s" % city_name)
 			return
 
-		camera.global_position = city_focus.global_position + shot.pos
+		var city_bounds := _get_city_world_aabb(city_focus)
+		if city_bounds.size == Vector3.ZERO:
+			await _fail_capture(city, String(shot.file), "city_mesh_aabb_empty name=%s" % city_name)
+			return
+
+		var city_center: Vector3 = city_bounds.get_center()
+		var city_extent := maxf(city_bounds.size.x, maxf(city_bounds.size.y, city_bounds.size.z))
+		var camera_distance := clampf(city_extent * 0.75, 85.0, 110.0)
+		var camera_direction: Vector3 = Vector3(shot.pos).normalized()
+		var camera_offset: Vector3 = camera_direction * camera_distance
+		camera.global_position = city_center + camera_offset
 		camera.fov = float(shot.fov)
-		camera.look_at(city_focus.global_position + shot.target, Vector3.UP)
-		print("PHASE3A3_CAMERA_TARGET: city=", shot.city, " origin=", city_focus.global_position, " camera=", camera.global_position)
+		camera.look_at(city_center, Vector3.UP)
+		print("PHASE3A3_CAMERA_TARGET: city=", shot.city, " origin=", city_center, " bounds=", city_bounds, " distance=", camera_distance, " camera=", camera.global_position)
 
 		for frame_index in range(4):
 			await get_tree().process_frame
@@ -122,6 +132,29 @@ func capture_all() -> void:
 	print("PHASE3A3_ALL_SIX_CAPTURES_COMPLETE")
 	await _cleanup_capture_nodes()
 	get_tree().quit(0)
+
+
+func _get_city_world_aabb(city_root: Node3D) -> AABB:
+	var combined_bounds := AABB()
+	var has_mesh := false
+	var pending_nodes: Array[Node] = [city_root]
+
+	while not pending_nodes.is_empty():
+		var current: Node = pending_nodes.pop_back()
+		if current is MeshInstance3D:
+			var mesh_instance := current as MeshInstance3D
+			if mesh_instance.mesh != null:
+				var mesh_bounds: AABB = mesh_instance.get_aabb() * mesh_instance.global_transform
+				if has_mesh:
+					combined_bounds = combined_bounds.merge(mesh_bounds)
+				else:
+					combined_bounds = mesh_bounds
+					has_mesh = true
+
+		for child: Node in current.get_children():
+			pending_nodes.append(child)
+
+	return combined_bounds if has_mesh else AABB()
 
 
 func _fail_capture(city: Node3D, file_name: String, reason: String) -> void:
