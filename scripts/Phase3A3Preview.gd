@@ -9,6 +9,15 @@ const SHOTS := [
 	{"scene":"res://scenes/cities/BirdIsland.tscn","city":"BirdIsland","file":"city_bird_island_bridges_closeup.png","pos":Vector3(90,105,90),"target":Vector3(0,5,0),"fov":42.0}
 ]
 
+const CITY_CENTERS := {
+	"TwinCity": Vector3(0, 0, 0),
+	"PhoenixCastle": Vector3(950, 0, 950),
+	"ApeMountain": Vector3(0, 0, -1150),
+	"DesertCity": Vector3(-1150, 0, 150),
+	"BirdIsland": Vector3(1150, 0, -350),
+	"Market": Vector3(-850, 0, 950)
+}
+
 var camera: Camera3D
 
 
@@ -61,34 +70,65 @@ func capture_all() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 
-		# City builders place each city under OpenWorldDatabase at its world
-		# center. Aim relative to that generated city node, not world origin.
-		var city_focus: Node3D = null
+		# The continent city is stored by OpenWorldDatabase and only streamed
+		# into the scene when an OWDBPosition requests its world chunk.
 		var city_name := String(shot.city)
-		if is_instance_valid(city) and String(city.name) == city_name:
-			city_focus = city as Node3D
-		if city_focus == null and is_instance_valid(city):
-			city_focus = city.find_child(city_name, true, false) as Node3D
+		var city_center: Vector3 = CITY_CENTERS.get(city_name, Vector3.ZERO)
+		var owdb := city.find_child("OpenWorldDatabase", true, false)
+		var capture_position: Node3D = null
+		var batch_processor: Variant = null
+		if owdb != null:
+			var position_script := load("res://addons/open-world-database/src/OWDBPosition.gd") as Script
+			if position_script != null:
+				capture_position = Node3D.new()
+				capture_position.name = "Phase3A3CaptureOWDBPosition"
+				capture_position.position = city_center
+				capture_position.set_script(position_script)
+				owdb.add_child(capture_position)
+				batch_processor = owdb.get("batch_processor")
+				await get_tree().process_frame
+				if is_instance_valid(capture_position):
+					capture_position.call("force_update")
+				if batch_processor != null:
+					batch_processor.call("force_process_queues")
+				for frame_index in range(5):
+					await get_tree().process_frame
+					if batch_processor != null:
+						batch_processor.call("force_process_queues")
+					await RenderingServer.frame_post_draw
+				print("PHASE3A3_CITY_STREAM_READY: city=", city_name,
+					" center=", city_center,
+					" active_positions=", owdb.call("get_active_position_count"),
+					" loaded_nodes=", owdb.call("get_currently_loaded_nodes"),
+					" database_nodes=", owdb.call("get_total_database_nodes"))
+			else:
+				push_warning("PHASE3A3_OWDB_POSITION_SCRIPT_MISSING: city=%s; using center fallback" % city_name)
+		else:
+			push_warning("PHASE3A3_OWDB_MISSING: city=%s; using center fallback" % city_name)
+
+		# The generated city may have no streamed meshes yet; its registered
+		# world center remains a valid camera target and must not abort capture.
+		var city_focus: Node3D = city.find_child(city_name, true, false) as Node3D
 		if city_focus == null:
-			city_focus = city as Node3D
-		if not is_instance_valid(city_focus):
-			await _fail_capture(city, String(shot.file), "generated_city_node_missing name=%s" % city_name)
-			return
-
+			city_focus = city
 		var city_bounds := _get_city_world_aabb(city_focus)
-		if city_bounds.size == Vector3.ZERO:
-			await _fail_capture(city, String(shot.file), "city_mesh_aabb_empty name=%s" % city_name)
-			return
-
-		var city_center: Vector3 = city_bounds.get_center()
-		var city_extent := maxf(city_bounds.size.x, maxf(city_bounds.size.y, city_bounds.size.z))
-		var camera_distance := clampf(city_extent * 0.75, 85.0, 110.0)
+		var city_extent := 220.0
+		if city_bounds.size != Vector3.ZERO:
+			city_extent = maxf(220.0, maxf(city_bounds.size.x, city_bounds.size.z))
+		var camera_distance := clampf(city_extent * 1.15, 150.0, 260.0)
 		var camera_direction: Vector3 = Vector3(shot.pos).normalized()
 		var camera_offset: Vector3 = camera_direction * camera_distance
+		var target_offset: Vector3 = Vector3(shot.target)
+		if Vector2(target_offset.x, target_offset.z).length() > maxf(city_extent * 0.45, 45.0):
+			target_offset = Vector3(0.0, 12.0, 0.0)
+		var camera_target: Vector3 = city_center + target_offset
 		camera.global_position = city_center + camera_offset
 		camera.fov = float(shot.fov)
-		camera.look_at(city_center, Vector3.UP)
-		print("PHASE3A3_CAMERA_TARGET: city=", shot.city, " origin=", city_center, " bounds=", city_bounds, " distance=", camera_distance, " camera=", camera.global_position)
+		camera.look_at(camera_target, Vector3.UP)
+		print("PHASE3A3_CAMERA_TARGET: city=", shot.city, " origin=", city_center,
+			" bounds=", city_bounds, " fallback_center=", city_bounds.size == Vector3.ZERO,
+			" target=", camera_target, " offset=", camera_offset,
+			" distance=", camera_distance, " camera=", camera.global_position)
 
 		for frame_index in range(4):
 			await get_tree().process_frame
@@ -122,6 +162,8 @@ func capture_all() -> void:
 
 		print("PHASE3A3_CAPTURE_DONE: ", shot.file, " bytes=", byte_count, " dimensions=", img.get_width(), "x", img.get_height())
 		img = null
+		if is_instance_valid(capture_position):
+			capture_position.queue_free()
 		remove_child(city)
 		city.queue_free()
 		city = null
