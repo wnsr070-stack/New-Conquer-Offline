@@ -79,55 +79,78 @@ func capture_all() -> void:
 		var batch_processor: Variant = null
 		if owdb != null:
 			var position_script := load("res://addons/open-world-database/src/OWDBPosition.gd") as Script
-			if position_script != null:
+			batch_processor = owdb.get("batch_processor")
+			if position_script != null and owdb.get("chunk_manager") != null:
 				capture_position = Node3D.new()
 				capture_position.name = "Phase3A3CaptureOWDBPosition"
-				capture_position.position = city_center
 				capture_position.set_script(position_script)
 				owdb.add_child(capture_position)
-				batch_processor = owdb.get("batch_processor")
-				await get_tree().process_frame
-				if is_instance_valid(capture_position):
-					capture_position.call("force_update")
-				if batch_processor != null:
-					batch_processor.call("force_process_queues")
-				for frame_index in range(5):
-					await get_tree().process_frame
+				# OWDBPosition._find_owdb() relies on SceneTree.current_scene. The
+				# preview runner can instantiate city scenes without a current_scene,
+				# so explicitly bind and register it when its _ready() did not.
+				capture_position.global_position = city_center
+				capture_position.set("owdb", owdb)
+				var chunk_manager: Variant = owdb.get("chunk_manager")
+				if String(capture_position.get("position_id")).is_empty():
+					capture_position.set("position_id", chunk_manager.call("register_position", capture_position))
+				capture_position.call("force_update")
+				chunk_manager.call("update_position_chunks",
+					String(capture_position.get("position_id")), capture_position.global_position)
+				# Drain OWDB's batch queue while allowing deferred scene instantiation
+				# and render registration to complete for each streamed city.
+				var active_positions := 0
+				var loaded_nodes := 0
+				for frame_index in range(60):
 					if batch_processor != null:
 						batch_processor.call("force_process_queues")
+					await get_tree().process_frame
 					await RenderingServer.frame_post_draw
+					active_positions = int(owdb.call("get_active_position_count"))
+					loaded_nodes = int(owdb.call("get_currently_loaded_nodes"))
+					if active_positions >= 1 and loaded_nodes > 1:
+						break
+				if batch_processor != null:
+					batch_processor.call("force_process_queues")
 				print("PHASE3A3_CITY_STREAM_READY: city=", city_name,
 					" center=", city_center,
-					" active_positions=", owdb.call("get_active_position_count"),
-					" loaded_nodes=", owdb.call("get_currently_loaded_nodes"),
+					" active_positions=", active_positions,
+					" loaded_nodes=", loaded_nodes,
 					" database_nodes=", owdb.call("get_total_database_nodes"))
+				if active_positions < 1 or loaded_nodes <= 1:
+					await _fail_capture(city, String(shot.file),
+						"city_stream_incomplete active_positions=%s loaded_nodes=%s database_nodes=%s" % [
+							active_positions, loaded_nodes, owdb.call("get_total_database_nodes")])
+					return
 			else:
-				push_warning("PHASE3A3_OWDB_POSITION_SCRIPT_MISSING: city=%s; using center fallback" % city_name)
+				await _fail_capture(city, String(shot.file),
+					"owdb_position_registration_unavailable chunk_manager=%s script=%s" % [
+						owdb.get("chunk_manager") != null, position_script != null])
+				return
 		else:
-			push_warning("PHASE3A3_OWDB_MISSING: city=%s; using center fallback" % city_name)
+			await _fail_capture(city, String(shot.file), "open_world_database_missing")
+			return
 
-		# The generated city may have no streamed meshes yet; its registered
-		# world center remains a valid camera target and must not abort capture.
-		var city_focus: Node3D = city.find_child(city_name, true, false) as Node3D
-		if city_focus == null:
-			city_focus = city
-		var city_bounds := _get_city_world_aabb(city_focus)
-		var city_extent := 220.0
-		if city_bounds.size != Vector3.ZERO:
-			city_extent = maxf(220.0, maxf(city_bounds.size.x, city_bounds.size.z))
+		# Streamed OWD nodes are children of OpenWorldDatabase, not necessarily
+		# descendants of the city scene root. Include that subtree in the bounds.
+		var city_bounds := _get_city_world_aabb(owdb)
+		if city_bounds.size == Vector3.ZERO:
+			await _fail_capture(city, String(shot.file), "loaded_city_mesh_aabb_empty loaded_nodes=%s" % owdb.call("get_currently_loaded_nodes"))
+			return
+		var city_extent := maxf(220.0, maxf(city_bounds.size.x, city_bounds.size.z))
 		var camera_distance := clampf(city_extent * 1.15, 150.0, 260.0)
 		var camera_direction: Vector3 = Vector3(shot.pos).normalized()
 		var camera_offset: Vector3 = camera_direction * camera_distance
+		var bounds_center: Vector3 = city_bounds.get_center()
 		var target_offset: Vector3 = Vector3(shot.target)
 		if Vector2(target_offset.x, target_offset.z).length() > maxf(city_extent * 0.45, 45.0):
-			target_offset = Vector3(0.0, 12.0, 0.0)
-		var camera_target: Vector3 = city_center + target_offset
-		camera.global_position = city_center + camera_offset
+			target_offset = Vector3.ZERO
+		var camera_target: Vector3 = bounds_center + target_offset
+		camera.global_position = camera_target + camera_offset
 		camera.fov = float(shot.fov)
 		camera.look_at(camera_target, Vector3.UP)
 		print("PHASE3A3_CAMERA_TARGET: city=", shot.city, " origin=", city_center,
-			" bounds=", city_bounds, " fallback_center=", city_bounds.size == Vector3.ZERO,
-			" target=", camera_target, " offset=", camera_offset,
+			" bounds=", city_bounds, " bounds_center=", bounds_center,
+			" fallback_center=false target=", camera_target, " offset=", camera_offset,
 			" distance=", camera_distance, " camera=", camera.global_position)
 
 		for frame_index in range(4):
