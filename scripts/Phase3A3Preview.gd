@@ -100,26 +100,31 @@ func capture_all() -> void:
 				# and render registration to complete for each streamed city.
 				var active_positions := 0
 				var loaded_nodes := 0
-				for frame_index in range(60):
+				var city_bounds := AABB()
+				# Streamed buildings can appear well after the first OWDB node is
+				# registered. Keep draining every queue and wait for real mesh bounds.
+				for frame_index in range(180):
 					if batch_processor != null:
 						batch_processor.call("force_process_queues")
 					await get_tree().process_frame
+					if batch_processor != null:
+						batch_processor.call("force_process_queues")
 					await RenderingServer.frame_post_draw
 					active_positions = int(owdb.call("get_active_position_count"))
 					loaded_nodes = int(owdb.call("get_currently_loaded_nodes"))
-					if active_positions >= 1 and loaded_nodes > 1:
+					city_bounds = _get_city_world_aabb(owdb)
+					if active_positions >= 1 and city_bounds.size != Vector3.ZERO:
 						break
-				if batch_processor != null:
-					batch_processor.call("force_process_queues")
 				print("PHASE3A3_CITY_STREAM_READY: city=", city_name,
 					" center=", city_center,
 					" active_positions=", active_positions,
 					" loaded_nodes=", loaded_nodes,
-					" database_nodes=", owdb.call("get_total_database_nodes"))
-				if active_positions < 1 or loaded_nodes <= 1:
+					" database_nodes=", owdb.call("get_total_database_nodes"),
+					" mesh_aabb=", city_bounds)
+				if active_positions < 1 or city_bounds.size == Vector3.ZERO:
 					await _fail_capture(city, String(shot.file),
-						"city_stream_incomplete active_positions=%s loaded_nodes=%s database_nodes=%s" % [
-							active_positions, loaded_nodes, owdb.call("get_total_database_nodes")])
+						"city_stream_incomplete active_positions=%s loaded_nodes=%s database_nodes=%s mesh_aabb=%s" % [
+							active_positions, loaded_nodes, owdb.call("get_total_database_nodes"), city_bounds])
 					return
 			else:
 				await _fail_capture(city, String(shot.file),
