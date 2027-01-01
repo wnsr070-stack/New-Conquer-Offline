@@ -199,16 +199,16 @@ func capture_all() -> void:
 	get_tree().quit(0)
 
 
-func _get_city_world_aabb(city_root: Node3D) -> AABB:
+func _get_city_world_aabb(root_node: Node) -> AABB:
 	var combined_bounds := AABB()
 	var has_mesh := false
-	var pending_nodes: Array[Node] = [city_root]
+	var pending_nodes: Array[Node] = [root_node]
 
 	while not pending_nodes.is_empty():
 		var current: Node = pending_nodes.pop_back()
 		if current is MeshInstance3D:
 			var mesh_instance := current as MeshInstance3D
-			if mesh_instance.mesh != null:
+			if mesh_instance.mesh != null and mesh_instance.is_inside_tree():
 				var mesh_bounds: AABB = mesh_instance.get_aabb() * mesh_instance.global_transform
 				if has_mesh:
 					combined_bounds = combined_bounds.merge(mesh_bounds)
@@ -229,8 +229,8 @@ func _fail_capture(city: Node3D, file_name: String, reason: String) -> void:
 		if parent != null:
 			parent.remove_child(city)
 		city.queue_free()
-	await _cleanup_capture_nodes()
 	get_tree().quit(1)
+	await _cleanup_capture_nodes()
 
 
 func _cleanup_capture_nodes() -> void:
